@@ -3,7 +3,7 @@
 Ce guide pas à pas vous accompagne depuis un répertoire vide jusqu'à un blog fonctionnel doté d'une interface d'administration éditoriale : une arborescence de pages, deux types de pages, un corps en Markdown stocké dans sa propre table de base de données, et des pages publiques servies à partir de modèles (templates) que vous contrôlez. Aucun serveur de base de données n'est à installer — tout fonctionne ici avec SQLite.
 
 > **Durée :** environ 20 minutes, dont la majeure partie est consacrée à l'attente de la première compilation.
-> **Version exécutable :** chaque étape ci-dessous génère le projet disponible dans [suspicious link removed]. Si quelque chose vous semble anormal, comparez votre code avec cet exemple.
+> **Version exécutable :** chaque étape ci-dessous génère le projet disponible dans [`examples/cms_demo`](../examples/cms_demo). Si quelque chose vous semble anormal, comparez votre code avec cet exemple.
 
 ---
 

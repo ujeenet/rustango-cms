@@ -35,7 +35,7 @@ rcms new myblog --dir ~/projects --template blog
 
 ```
 
-L'option `--template blog` fournit une page d'accueil ainsi qu'un type d'article doté d'un véritable corps en Markdown. (L'autre option, `--template minimal`, crée les mêmes deux types de pages sans champs typés — pratique lorsque vous souhaitez concevoir vos propres modèles de zéro.)
+L'option `--template blog` fournit une page d'accueil ainsi qu'un type d'article doté d'un véritable corps en Markdown. (L'autre option, `--template minimal`, crée les mêmes deux types de pages sans champs typés — pratique lorsque vous souhaitez concevoir vos propres modèles de zéro.).
 
 > **Vous préférez un site prêt à l'emploi ?** Les options `--theme blog`, `--theme news`, `--theme portfolio` ou `--theme blog-portfolio` créent un site complet avec des pages, des menus et des couleurs, sans modèles Rust à écrire. Consultez [Thèmes de démarrage](themes.md). Ce guide construit un site manuellement afin de vous montrer comment chaque élément fonctionne.
 

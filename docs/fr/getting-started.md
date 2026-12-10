@@ -127,7 +127,7 @@ Si vous relancez cette commande plus tard, elle ignorera ce qui existe déjà et
 
 > **L'envoi d'e-mails depuis les formulaires** nécessite un paramètre supplémentaire. Ajoutez une longue ligne aléatoire `RUSTANGO_SECRET_KEY=...` dans `.env` : elle chiffre les secrets stockés par le site, tels que les jetons de notification. Conservez la même clé d'un redémarrage à l'autre.
 
-Laissez le serveur tourner et ouvrez [http://demo.localhost:8080/login](https://www.google.com/search?q=http://demo.localhost:8080/login). Le nom d'hôte a son importance : c'est ainsi que le serveur sait quel site vous demandez. `demo.localhost` pointe vers votre propre machine sans avoir à modifier le fichier `/etc/hosts`.
+Laissez le serveur tourner et ouvrez [http://demo.localhost:8080/login](http://demo.localhost:8080/login). Le nom d'hôte a son importance : c'est ainsi que le serveur sait quel site vous demandez. `demo.localhost` pointe vers votre propre machine sans avoir à modifier le fichier `/etc/hosts`.
 
 Connectez-vous en tant que `admin` avec le mot de passe que vous avez choisi. Vous arrivez sur le tableau de bord :
 
@@ -198,7 +198,7 @@ Saisissez du texte en Markdown dans le corps de l'article et cliquez sur **Save 
 
 ## Étape 6 : Consulter le site
 
-Ouvrez [http://demo.localhost:8080/my-blog](https://www.google.com/search?q=http://demo.localhost:8080/my-blog) :
+Ouvrez [http://demo.localhost:8080/my-blog](http://demo.localhost:8080/my-blog) :
 
 L'article apparaît dans la liste parce que `templates/home_page.html` parcourt la variable `children`, que le CMS injecte dans le contexte de chaque page :
 

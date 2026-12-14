@@ -34,6 +34,7 @@
 use rustango::mcp::{McpContext, McpError};
 
 mod tools_read;
+mod tools_structure;
 mod tools_templates;
 mod tools_workflow;
 mod tools_write;

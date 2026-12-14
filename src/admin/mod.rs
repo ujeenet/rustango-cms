@@ -58,6 +58,7 @@ pub use handlers::issue_password_reset_link;
 
 pub mod chooser;
 mod handlers;
+pub(crate) mod page_ops;
 pub(crate) mod workflow_actions;
 mod i18n;
 

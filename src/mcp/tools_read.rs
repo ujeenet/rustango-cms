@@ -105,6 +105,10 @@ rustango::register_mcp_tool!(
                 "verbose_name": pt.verbose_name,
                 "is_creatable": pt.is_creatable,
                 "has_code_handler": handler.is_some(),
+                // Admin-made types can be changed with update_page_type;
+                // code types are read-only here, as in the admin.
+                "editable": handler.is_none(),
+                "workflow": pt.workflow,
                 "has_builder_schema": builder_schema.is_some(),
                 // Does this type accept a stream `body` argument? When false,
                 // create_page/update_page reject a `body` payload.

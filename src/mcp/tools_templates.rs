@@ -234,6 +234,22 @@ impl OpenApiSchema for AssignInput {
     }
 }
 
+/// A template a page type may render with: one this tenant can render,
+/// and a sensible thing for a page — the same rule the admin picker
+/// applies. Without the second half an agent could point a page type at
+/// the CMS's own chrome, which resolves fine and renders nonsense.
+pub(super) fn check_page_template(ctx: &McpContext, name: &str) -> Result<(), McpError> {
+    let renderable = store()?.for_tenant(&ctx.agent.tenant).get_template_names().any(|n| n == name);
+    if renderable && crate::admin::template_offerable(name) {
+        Ok(())
+    } else {
+        Err(McpError::invalid_params(format!(
+            "`{name}` is not a template this tenant can render as a page — \
+             list_templates shows the valid names",
+        )))
+    }
+}
+
 rustango::register_mcp_tool!(
     "set_page_type_template",
     "Point a page type at a template. The name must be one this tenant can \
@@ -246,7 +262,7 @@ rustango::register_mcp_tool!(
 
         let actor = require_actor(&ctx).await?;
         require_codename(&ctx.pool, &actor, TEMPLATE_EDIT_CODENAME).await?;
-        let tt = store()?;
+        store()?;
 
         let mut row: crate::page_type_model::PageType =
             crate::page_type_model::PageType::objects()
@@ -263,20 +279,7 @@ rustango::register_mcp_tool!(
 
         let chosen = input.template.trim().to_owned();
         if !chosen.is_empty() {
-            // Must be renderable *and* a sensible thing for a page type —
-            // the same rule the admin picker applies. Without the second
-            // half an agent could point a page type at the CMS's own
-            // chrome, which resolves fine and renders nonsense.
-            let renderable = tt
-                .for_tenant(&ctx.agent.tenant)
-                .get_template_names()
-                .any(|n| n == chosen);
-            if !renderable || !crate::admin::template_offerable(&chosen) {
-                return Err(McpError::invalid_params(format!(
-                    "`{chosen}` is not a template this tenant can render as a \
-                     page — list_templates shows the valid names",
-                )));
-            }
+            check_page_template(&ctx, &chosen)?;
         }
 
         let previous = row.default_template.clone();

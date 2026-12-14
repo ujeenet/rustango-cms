@@ -10,8 +10,9 @@ repository.
 
 ## 0.5.1 — unreleased
 
-Agents can take a page through review, and renaming a page through MCP
-keeps its old address working.
+Agents can take a page through review, create page types, move a page
+onto another type and delete pages, and renaming a page through MCP
+reports the redirects it made.
 
 ### Added
 
@@ -21,6 +22,17 @@ keeps its old address working.
   workflow now points at `submit_for_review`. A new built-in skill,
   `cms-review`, grants the approve and reject tools; `cms-write` gains
   submit and cancel.
+- MCP tools `create_page_type` and `update_page_type` (admin-made types,
+  with the page-type form's checks), `change_page_type` (keeps the page's
+  id, URL, template override and history; checks placement; names the
+  fields the old type stored in `dropped`) and `delete_page` (the admin's
+  rules: not while archived, with children, or serving a hostname). New
+  built-in skills `cms-structure` and `cms-delete` grant them.
+  `list_page_types` marks which types are `editable`.
+- `PageTypeHandler::drop_extension`: removes a page's extension row when
+  the page changes type. `#[derive(PageType)]` implements it; a
+  hand-written handler keeps the default, which refuses the change while
+  the page has stored fields.
 - `get_page` returns the page's review state under `workflow`: the
   current step, the reviewer role, and whether the key's user may decide
   it.

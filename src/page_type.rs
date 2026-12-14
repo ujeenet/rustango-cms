@@ -722,6 +722,19 @@ pub trait PageTypeHandler: Send + Sync + 'static {
         Ok(())
     }
 
+    /// Remove this type's extension row for `page_id`, when the page moves
+    /// to another type. Returns `false` when the row holds data this
+    /// handler can't remove, so the type change is refused instead of
+    /// leaving it behind. The default removes nothing and reports `true`
+    /// only when [`Self::load_extension`] finds nothing stored;
+    /// `#[derive(PageType)]` deletes its row.
+    ///
+    /// # Errors
+    /// Driver / query failures.
+    async fn drop_extension(&self, pool: &Pool, page_id: i64) -> Result<bool, ExecError> {
+        Ok(self.load_extension(pool, page_id).await?.is_null())
+    }
+
     /// Handler-contributed tabs appended to the page-editor's tab
     /// strip after the built-in `Content` / `Promote` / `Theme` /
     /// `Revisions` ones. Each [`TabSpec`] carries a stable `name`

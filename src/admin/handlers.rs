@@ -2435,31 +2435,6 @@ async fn insert_workflow_choices(ctx: &mut Context, pool: &rustango::sql::Pool) 
     ctx.insert("workflows", &names);
 }
 
-/// A comma-separated list of type identifiers as the JSON array a page-type
-/// row stores (empty = no rule).
-fn type_list_json(raw: &str) -> serde_json::Value {
-    serde_json::Value::Array(
-        raw.split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| serde_json::Value::String(s.to_owned()))
-            .collect(),
-    )
-}
-
-/// An admin-made page type by id; `None` for a missing or code type, whose
-/// settings are re-seeded from its handler at every boot.
-async fn ui_page_type(
-    pool: &rustango::sql::Pool,
-    id: i64,
-) -> Result<Option<crate::page_type_model::PageType>, AdminError> {
-    Ok(crate::page_type_model::PageType::objects()
-        .where_(crate::page_type_model::PageType::id.eq(id))
-        .first(pool)
-        .await?
-        .filter(|t| crate::page_type::find_handler(&t.type_name).is_none()))
-}
-
 /// GET /cms-admin/page-types/{id}/edit — an admin-made type's settings.
 pub async fn page_type_edit_form(
     State(state): State<super::AdminState>,
@@ -2471,7 +2446,7 @@ pub async fn page_type_edit_form(
     if let Some(r) = ensure_builder_access(&tenant, session_user.as_ref()).await {
         return Ok(r);
     }
-    let Some(pt) = ui_page_type(tenant.pool(), id).await? else {
+    let Some(pt) = super::page_ops::ui_page_type(tenant.pool(), id).await? else {
         return Err(AdminError::NotFound(id));
     };
     let mut ctx = Context::new();
@@ -2500,17 +2475,9 @@ pub async fn page_type_update(
     if let Some(r) = ensure_builder_access(&tenant, session_user.as_ref()).await {
         return Ok(r);
     }
-    let Some(mut pt) = ui_page_type(tenant.pool(), id).await? else {
-        return Err(AdminError::NotFound(id));
-    };
-    if form.verbose_name.trim().is_empty() {
-        return Err(AdminError::Validation("Name is required.".to_owned()));
+    if let Err(msg) = super::page_ops::update_page_type(tenant.pool(), id, &form.as_input()).await? {
+        return Err(AdminError::Validation(msg));
     }
-    pt.verbose_name = form.verbose_name.trim().to_owned();
-    pt.allowed_parent_types = type_list_json(&form.allowed_parents);
-    pt.allowed_child_types = type_list_json(&form.allowed_children);
-    pt.workflow = form.workflow.trim().to_owned();
-    pt.save(tenant.pool()).await?;
     redirect_named_with_message(
         "rcms-admin:page-types",
         MsgLevel::Success,
@@ -2532,88 +2499,27 @@ pub async fn page_type_create(
     if let Some(r) = ensure_builder_access(&tenant, session_user.as_ref()).await {
         return Ok(r);
     }
-    // Blank identifier derives from the name — `slugify_key` is a FIELD-key
-    // slugifier whose empty-input fallback is the literal "field", which made
-    // every no-identifier type `cms_ui.field` (and the second one collide).
-    let ident_src = if form.type_name.trim().is_empty() {
-        form.verbose_name.as_str()
-    } else {
-        form.type_name.as_str()
-    };
-    let slug = crate::forms::schema::slugify_key(ident_src);
-    let err: Option<String> = if form.verbose_name.trim().is_empty() {
-        Some("Name is required.".to_owned())
-    } else if !crate::forms::schema::is_valid_key(&slug) {
-        Some(
-            "Identifier is invalid — use letters/digits/underscores, starting with a letter."
-                .to_owned(),
-        )
-    } else if crate::page_type_model::PageType::objects()
-        .where_(crate::page_type_model::PageType::type_name.eq(slug.clone()))
-        .first(tenant.pool())
-        .await?
-        .is_some()
-        || crate::page_type::find_handler(&slug).is_some()
-    {
-        Some(format!(
-            "A page type with identifier `{slug}` already exists."
-        ))
-    } else {
-        None
-    };
-    if let Some(msg) = err {
-        let mut ctx = Context::new();
-        add_chrome(&mut ctx, &tenant, "page-types", session_user.as_ref()).await;
-        add_admin_theme(&mut ctx, tenant.pool()).await;
-        ctx.insert("list_url", "/cms-admin/page-types");
-        ctx.insert("error", &msg);
-        ctx.insert("form_verbose_name", &form.verbose_name);
-        ctx.insert("form_type_name", &form.type_name);
-        ctx.insert("form_allowed_parents", &form.allowed_parents);
-        ctx.insert("form_allowed_children", &form.allowed_children);
-        ctx.insert("form_workflow", &form.workflow);
-        insert_workflow_choices(&mut ctx, tenant.pool()).await;
-        return render_with_csrf(&state, &headers, "rcms_admin/page_type_form.html", &mut ctx);
-    }
-    // An API type has no HTML representation, so it gets the blank
-    // template sentinel rather than the generic schema template —
-    // otherwise `page_view::resolve_kind` would see a template and
-    // never reach the JSON branch.
-    let view_mode = crate::page_view::PageViewMode::parse(&form.view_mode);
-    let default_template = if view_mode == crate::page_view::PageViewMode::Api {
-        String::new()
-    } else {
-        crate::page_builder::DEFAULT_SCHEMA_TEMPLATE.to_owned()
-    };
-    let mut row = crate::page_type_model::PageType {
-        id: rustango::sql::Auto::Unset,
-        app_label: "cms_ui".to_owned(),
-        type_name: slug.clone(),
-        verbose_name: form.verbose_name.trim().to_owned(),
-        default_template,
-        view_mode: view_mode.as_str().to_owned(),
-        is_creatable: true,
-        allowed_parent_types: type_list_json(&form.allowed_parents),
-        allowed_child_types: type_list_json(&form.allowed_children),
-        workflow: form.workflow.trim().to_owned(),
-        created_at: rustango::sql::Auto::Unset,
-        updated_at: rustango::sql::Auto::Unset,
-    };
-    row.insert(tenant.pool()).await?;
-    let new_id = row.id.get().copied().unwrap_or_default();
-    // Seed an empty draft schema so the builder opens cleanly.
     let created_by = session_user.as_ref().and_then(|u| u.id.get().copied());
-    crate::page_builder::model::save_draft(
-        tenant.pool(),
-        new_id,
-        serde_json::json!({ "nodes": [] }),
-        created_by,
-    )
-    .await
-        .log_warn("empty builder draft not seeded");
+    let row = match super::page_ops::create_page_type(tenant.pool(), &form.as_input(), created_by).await? {
+        Ok(row) => row,
+        Err(msg) => {
+            let mut ctx = Context::new();
+            add_chrome(&mut ctx, &tenant, "page-types", session_user.as_ref()).await;
+            add_admin_theme(&mut ctx, tenant.pool()).await;
+            ctx.insert("list_url", "/cms-admin/page-types");
+            ctx.insert("error", &msg);
+            ctx.insert("form_verbose_name", &form.verbose_name);
+            ctx.insert("form_type_name", &form.type_name);
+            ctx.insert("form_allowed_parents", &form.allowed_parents);
+            ctx.insert("form_allowed_children", &form.allowed_children);
+            ctx.insert("form_workflow", &form.workflow);
+            insert_workflow_choices(&mut ctx, tenant.pool()).await;
+            return render_with_csrf(&state, &headers, "rcms_admin/page_type_form.html", &mut ctx);
+        }
+    };
     redirect_named_with_params_and_message(
         "rcms-admin:page-types:build",
-        &[("id", new_id.to_string())],
+        &[("id", row.id.get().copied().unwrap_or_default().to_string())],
         MsgLevel::Success,
         "Page type created — design its body, then Publish.",
         &headers,
@@ -6999,140 +6905,48 @@ pub async fn page_delete_submit(
     rustango::extractors::SessionUser(_session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let page = Page::objects()
-        .where_(Page::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-
-    // #556 — archived pages are frozen against deletion (archive is a
-    // preservation lock, not a step toward removal). The editor must
-    // unarchive first.
-    if page.status == crate::page::PageStatus::Archived.as_str() {
-        return redirect_named_with_message_args(
+    let slug = tenant_key(&tenant.org)?;
+    match super::page_ops::delete_page(tenant.pool(), &slug, &_state.cache_invalidator, id).await? {
+        Err(super::page_ops::DeleteRefusal::Archived { title }) => redirect_named_with_message_args(
             "rcms-admin:pages:list",
             MsgLevel::Error,
             "Can't delete “{title}” while archived — unarchive it first.",
-            &[("title", page.title.as_str())],
+            &[("title", title.as_str())],
             &headers,
-        );
-    }
-
-    let child_count: Vec<Page> = Page::objects()
-        .where_(Page::parent_id.eq(id))
-        .fetch(tenant.pool())
-        .await?;
-    if !child_count.is_empty() {
-        let count = child_count.len().to_string();
-        return redirect_named_with_message_plural(
-            "rcms-admin:pages:list",
-            MsgLevel::Error,
-            "Can't delete “{title}” — it has {count} child page(s). Delete or move them first.",
-            child_count.len() as i64,
-            &[("title", page.title.as_str()), ("count", count.as_str())],
-            &headers,
-        );
-    }
-
-    // A hostname pointing at this root has a foreign key to it, so the
-    // delete would fail with an opaque FK error. Refuse with the names
-    // instead — and refuse rather than dropping the mapping, because a
-    // live domain quietly falling back to a different site is a change
-    // only visitors would notice.
-    let serving_hosts = crate::site::hosts_for_root(tenant.pool(), id).await?;
-    if !serving_hosts.is_empty() {
-        let hosts = serving_hosts.join(", ");
-        return redirect_named_with_message_args(
+        ),
+        Err(super::page_ops::DeleteRefusal::HasChildren { title, count }) => {
+            let n = count.to_string();
+            redirect_named_with_message_plural(
+                "rcms-admin:pages:list",
+                MsgLevel::Error,
+                "Can't delete “{title}” — it has {count} child page(s). Delete or move them first.",
+                count as i64,
+                &[("title", title.as_str()), ("count", n.as_str())],
+                &headers,
+            )
+        }
+        Err(super::page_ops::DeleteRefusal::ServesHosts { title, hosts }) => redirect_named_with_message_args(
             "rcms-admin:pages:list",
             MsgLevel::Error,
             "Can't delete “{title}” — it is the root served by {hosts}. Change that on the Sites screen first.",
-            &[("title", page.title.as_str()), ("hosts", hosts.as_str())],
+            &[("title", title.as_str()), ("hosts", hosts.as_str())],
             &headers,
-        );
-    }
-
-    // #75 — promote any aliases of this page to standalone pages
-    // before deleting the source. Each alias inherits a snapshot of
-    // the source's content (title / SEO / status / theme) so its
-    // public URL keeps rendering coherent content after the source
-    // is gone. Without this step the FK guard would refuse the
-    // delete, or worse — aliases would point at a dead row.
-    let aliases: Vec<Page> = Page::objects()
-        .where_(Page::alias_of.eq(id))
-        .fetch(tenant.pool())
-        .await?;
-    let alias_count = aliases.len();
-    let title = page.title.clone();
-    let url_path = page.url_path.clone();
-
-    // #317 — alias promotion + the delete run in one `atomic!` block,
-    // so a failure can't leave aliases promoted against a still-present
-    // source. The #78 cache purge is registered via `on_commit`, so it
-    // fires only once the delete commits — a rollback never evicts a
-    // still-valid public render. The purge runs detached, so the next
-    // visitor sees a 404, not a stale 200, without blocking this
-    // response on the cache round-trip.
-    let invalidator = _state.cache_invalidator.clone();
-    let tenant_slug = tenant_key(&tenant.org)?;
-    let purge_url = url_path.clone();
-    rustango::atomic!(tenant.pool(), |tx| {
-        let mut guard = tx.lock().await?;
-        let tx = &mut *guard;
-        for mut alias in aliases {
-            alias.alias_of = None;
-            alias.title = page.title.clone();
-            alias.seo_title = page.seo_title.clone();
-            alias.seo_description = page.seo_description.clone();
-            alias.status = page.status.clone();
-            alias.published_at = page.published_at;
-            alias.last_published_at = page.last_published_at;
-            alias.theme_id = page.theme_id;
-            alias.show_in_menus = page.show_in_menus;
-            alias.save_tx(tx).await?;
-        }
-        // Revisions, tags, logs… point at the page with no ON DELETE
-        // action; clear them first or the delete fails.
-        crate::page_delete::clear_page_references_tx(tx, id).await?;
-        page.delete_tx(tx).await?;
-        crate::cache_invalidate::invalidate_urls_on_commit(
-            invalidator,
-            tenant_slug,
-            vec![purge_url],
-        );
-        Ok(())
-    })
-    .await?;
-    // #408 — drop the deleted page from the external search index
-    // (no-op when no backend is installed).
-    crate::task_queue::remove_page_search(&tenant.org.slug, id).await;
-    // #553 — redirect rules linked to this page must not keep serving.
-    // Best-effort; the delete already committed.
-    if let Err(e) = crate::redirect::disable_for_page(
-        tenant.pool(),
-        id,
-        &format!("Linked page “{title}” was deleted"),
-    )
-    .await
-    {
-        tracing::warn!(page_id = id, error = %e, "failed to disable redirects for deleted page");
-    }
-    if alias_count > 0 {
-        redirect_named_with_message_plural(
+        ),
+        Ok(done) if done.promoted_aliases > 0 => redirect_named_with_message_plural(
             "rcms-admin:pages:list",
             MsgLevel::Success,
             "Deleted “{title}”. Promoted {count} alias(es) to standalone page(s) with the source's last content.",
-            alias_count as i64,
-            &[("title", title.as_str()), ("count", &alias_count.to_string())],
+            done.promoted_aliases as i64,
+            &[("title", done.title.as_str()), ("count", &done.promoted_aliases.to_string())],
             &headers,
-        )
-    } else {
-        redirect_named_with_message_args(
+        ),
+        Ok(done) => redirect_named_with_message_args(
             "rcms-admin:pages:list",
             MsgLevel::Success,
             "Deleted “{title}”.",
-            &[("title", title.as_str())],
+            &[("title", done.title.as_str())],
             &headers,
-        )
+        ),
     }
 }
 
@@ -12095,6 +11909,20 @@ pub struct FormPageTypeCreate {
     /// Workflow name, or empty to publish directly.
     #[serde(default)]
     pub workflow: String,
+}
+
+impl FormPageTypeCreate {
+    fn as_input(&self) -> super::page_ops::PageTypeInput<'_> {
+        let list = |raw: &str| raw.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
+        super::page_ops::PageTypeInput {
+            verbose_name: &self.verbose_name,
+            type_name: &self.type_name,
+            allowed_parents: list(&self.allowed_parents),
+            allowed_children: list(&self.allowed_children),
+            view_mode: &self.view_mode,
+            workflow: &self.workflow,
+        }
+    }
 }
 
 /// Component builder submit: builder `schema` (a `{nodes:[…]}` blob)

@@ -486,6 +486,28 @@ const MCP_SKILLS: &[McpSkillSpec] = &[
         &["cms_page.view"],
     ),
     (
+        "cms-structure",
+        "CMS structure",
+        "Create and change page types, and move a page onto another type.",
+        "Check list_page_types first: reuse a type that fits before creating \
+         one, and only types with `editable: true` can be changed. \
+         change_page_type keeps the page's address and history but drops the \
+         fields the new type lacks; it lists them in `dropped`, so tell the \
+         user what went.",
+        &["create_page_type", "update_page_type", "change_page_type"],
+        &["cms_page_type.build"],
+    ),
+    (
+        "cms-delete",
+        "CMS delete",
+        "Delete pages.",
+        "Deleting is permanent. Confirm with the user first, and prefer \
+         update_page with status `draft` or `archived` when the page may be \
+         wanted again.",
+        &["delete_page"],
+        &["cms_page.delete"],
+    ),
+    (
         "cms-publish",
         "CMS publish",
         "Publish pages to the live site.",

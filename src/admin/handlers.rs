@@ -13720,7 +13720,7 @@ fn step_already_decided(page_id: i64, headers: &HeaderMap) -> Result<Response, A
     )
 }
 
-async fn user_is_in_role(
+pub(super) async fn user_is_in_role(
     pool: &rustango::sql::Pool,
     user_id: i64,
     role_id: i64,
@@ -13736,138 +13736,123 @@ async fn user_is_in_role(
     Ok(!rows.is_empty())
 }
 
+/// The admin's view of a workflow transition: the session user acts,
+/// and the outcome becomes a flash message on the page editor.
+fn workflow_env<'a>(
+    state: &'a super::AdminState,
+    pool: &'a rustango::sql::Pool,
+    tenant: &'a rustango::tenancy::TenantSlug,
+) -> super::workflow_actions::WorkflowEnv<'a> {
+    super::workflow_actions::WorkflowEnv {
+        pool,
+        tenant,
+        invalidator: &state.cache_invalidator,
+        mailer: state.mailer.as_deref(),
+        mailer_from: &state.mailer_from,
+    }
+}
+
+fn workflow_flash(
+    id: i64,
+    outcome: Result<super::workflow_actions::WorkflowDone, super::workflow_actions::WorkflowRefusal>,
+    headers: &HeaderMap,
+) -> Result<Response, AdminError> {
+    use super::workflow_actions::{WorkflowDone as D, WorkflowRefusal as R};
+    let edit = [("id", id.to_string())];
+    let flash = |level: MsgLevel, msg: &str, args: &[(&str, &str)]| {
+        redirect_named_with_params_and_message_args("rcms-admin:pages:edit", &edit, level, msg, args, headers)
+    };
+    match outcome {
+        Ok(D::Submitted { first_task }) => flash(
+            MsgLevel::Success,
+            "Submitted for review — first step: “{name}”.",
+            &[("name", first_task.as_str())],
+        ),
+        Ok(D::Advanced { task, next_task }) => redirect_named_with_params_and_message(
+            "rcms-admin:pages:edit",
+            &edit,
+            MsgLevel::Success,
+            &format!("Approved “{task}” — moved to “{next_task}”."),
+            headers,
+        ),
+        Ok(D::Finished { task }) => redirect_named_with_params_and_message(
+            "rcms-admin:pages:edit",
+            &edit,
+            MsgLevel::Success,
+            &format!("Approved “{task}” — workflow complete, page published."),
+            headers,
+        ),
+        Ok(D::Rejected { task }) => flash(
+            MsgLevel::Success,
+            "Rejected “{name}” — page returned to author for changes.",
+            &[("name", task.as_str())],
+        ),
+        Ok(D::Cancelled) => flash(MsgLevel::Success, "Workflow cancelled.", &[]),
+        Err(R::PageTypeMissing) => flash(MsgLevel::Error, "Page type row not found.", &[]),
+        Err(R::NotBound) => flash(
+            MsgLevel::Error,
+            "This page type isn't bound to a workflow — nothing to submit.",
+            &[],
+        ),
+        Err(R::WorkflowMissing { slug }) => flash(
+            MsgLevel::Error,
+            "Workflow `{slug}` not found or inactive — ask an admin to enable it.",
+            &[("slug", slug.as_str())],
+        ),
+        Err(R::NoSteps) => flash(
+            MsgLevel::Error,
+            "Workflow has no review steps yet — ask an admin to add at least one step.",
+            &[],
+        ),
+        Err(R::AlreadyInReview) => flash(MsgLevel::Warning, "This page is already under review.", &[]),
+        Err(R::NoActiveReview) => flash(MsgLevel::Error, "No active workflow on this page.", &[]),
+        Err(R::NoCurrentTask) => flash(
+            MsgLevel::Error,
+            "Workflow has no current task — refresh the page.",
+            &[],
+        ),
+        Err(R::NotInRole { task, approving: true }) => flash(
+            MsgLevel::Error,
+            "Only members of the task's role can approve “{name}”.",
+            &[("name", task.as_str())],
+        ),
+        Err(R::NotInRole { task, approving: false }) => flash(
+            MsgLevel::Error,
+            "Only members of the task's role can reject “{name}”.",
+            &[("name", task.as_str())],
+        ),
+        Err(R::AlreadyDecided) => step_already_decided(id, headers),
+        Err(R::CommentRequired) => flash(
+            MsgLevel::Error,
+            "Say what should change — the author sees it in the review history.",
+            &[],
+        ),
+    }
+}
+
 pub async fn page_workflow_submit(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let Some(viewer_id) = session_user.as_ref().and_then(|u| u.id.get().copied()) else {
+    let Some(user) = session_user.as_ref() else {
         return Ok(unauthorized_no_session());
     };
-    let page = Page::objects()
-        .where_(Page::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    // Resolve the page-type → workflow slug.
-    let pts: Vec<PageType> = PageType::objects()
-        .where_(PageType::id.eq(page.page_type_id))
-        .fetch(tenant.pool())
-        .await?;
-    let Some(pt) = pts.into_iter().next() else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Page type row not found.",
-            &headers,
-        );
+    let actor = super::workflow_actions::WorkflowActor {
+        id: user.id.get().copied().unwrap_or_default(),
+        username: &user.username,
+        is_superuser: user.is_superuser,
     };
-    let Some(slug) = pt.workflow_name() else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "This page type isn't bound to a workflow — nothing to submit.",
-            &headers,
-        );
-    };
-    let Some(workflow) = crate::workflow::find_by_name(tenant.pool(), &slug).await? else {
-        return redirect_named_with_params_and_message_args(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Workflow `{slug}` not found or inactive — ask an admin to enable it.",
-            &[("slug", slug.as_str())],
-            &headers,
-        );
-    };
-    let tasks = crate::workflow::tasks_for(
-        tenant.pool(),
-        workflow.id.get().copied().unwrap_or_default(),
-    )
-    .await?;
-    if tasks.is_empty() {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Workflow has no review steps yet — ask an admin to add at least one step.",
-            &headers,
-        );
-    }
-    // Only block when an in-progress review already exists. A
-    // `needs_changes` row means the prior cycle was rejected; the
-    // author is allowed to resubmit, which leaves the rejected row
-    // as audit history and starts a fresh cycle.
-    if let Some(active) = crate::workflow::active_state_for_page(tenant.pool(), id).await? {
-        if active.status == crate::workflow::WorkflowStatus::InProgress.as_str() {
-            return redirect_named_with_params_and_message(
-                "rcms-admin:pages:edit",
-                &[("id", id.to_string())],
-                MsgLevel::Warning,
-                "This page is already under review.",
-                &headers,
-            );
-        }
-    }
-    crate::workflow::submit_for_review(tenant.pool(), id, &workflow, &tasks, viewer_id).await?;
-    // The submitter waits for the verdict now; their edit lock would
-    // only stop the reviewer from editing.
-    crate::lock::release(tenant.pool(), id, viewer_id)
-        .await
-        .log_warn("editor lock not released on submit");
-
-    // #192 — audit log the workflow submission.
-    crate::page_log::record_or_warn(
-        tenant.pool(),
-        id,
-        crate::page_log::ACTION_WORKFLOW_SUBMIT,
-        Some(viewer_id),
-        format!(
-            "Submitted for review — workflow “{}”, first step “{}”.",
-            workflow.name, tasks[0].name
-        ),
-        Some(serde_json::json!({
-            "workflow_id": workflow.id.get().copied(),
-            "workflow_name": workflow.name,
-            "first_task": tasks[0].name,
-        })),
-    )
-    .await;
-
-    // #85 — notify the first task's reviewers that a review is
-    // waiting. No-op when no mailer is wired into AdminState.
-    notify_workflow(
-        _state.mailer.as_deref(),
-        &_state.mailer_from,
-        tenant.pool(),
-        &tenant.org.slug,
-        "submit",
-        &workflow.name,
-        &page.title,
-        id,
-        Some(&tasks[0].name),
-        session_user.as_ref().map(|u| u.username.as_str()),
-        None,
-        WorkflowRecipients::Role(tasks[0].role_id),
-    )
-    .await;
-
-    redirect_named_with_params_and_message_args(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        "Submitted for review — first step: “{name}”.",
-        &[("name", tasks[0].name.as_str())],
-        &headers,
-    )
+    let slug = tenant_key(&tenant.org)?;
+    let outcome =
+        super::workflow_actions::submit(&workflow_env(&state, tenant.pool(), &slug), &actor, id).await?;
+    workflow_flash(id, outcome, &headers)
 }
 
 /// Recipient selector for [`notify_workflow`].
-enum WorkflowRecipients {
+pub(super) enum WorkflowRecipients {
     /// Members of a single role (reviewers on the active task).
     Role(i64),
     /// A single user — used to notify the original submitter on
@@ -13880,7 +13865,7 @@ enum WorkflowRecipients {
 /// body, and hands off to the framework's `Mailer`. No-op if the
 /// AdminState has no mailer attached.
 #[allow(clippy::too_many_arguments)]
-async fn notify_workflow(
+pub(super) async fn notify_workflow(
     mailer: Option<&dyn rustango::email::Mailer>,
     from: &str,
     pool: &rustango::sql::Pool,
@@ -13934,439 +13919,82 @@ async fn notify_workflow(
 }
 
 pub async fn page_workflow_approve(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
     Form(form): Form<WorkflowDecisionForm>,
 ) -> Result<Response, AdminError> {
-    let Some(viewer) = session_user.as_ref() else {
+    let Some(user) = session_user.as_ref() else {
         return Ok(unauthorized_no_session());
     };
-    let viewer_id = viewer.id.get().copied().unwrap_or_default();
-    let Some(mut state) = crate::workflow::active_state_for_page(tenant.pool(), id).await? else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "No active workflow on this page.",
-            &headers,
-        );
+    let actor = super::workflow_actions::WorkflowActor {
+        id: user.id.get().copied().unwrap_or_default(),
+        username: &user.username,
+        is_superuser: user.is_superuser,
     };
-    let tasks = crate::workflow::tasks_for(tenant.pool(), state.workflow_id).await?;
-    let Some(current_task) = state
-        .current_task_id
-        .and_then(|tid| tasks.iter().find(|t| t.id.get().copied() == Some(tid)))
-    else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Workflow has no current task — refresh the page.",
-            &headers,
-        );
-    };
-    if !viewer.is_superuser
-        && !user_is_in_role(tenant.pool(), viewer_id, current_task.role_id).await?
-    {
-        return redirect_named_with_params_and_message_args(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Only members of the task's role can approve “{name}”.",
-            &[("name", current_task.name.as_str())],
-            &headers,
-        );
-    }
-    if form.task_id.is_some_and(|t| current_task.id.get().copied() != Some(t)) {
-        return step_already_decided(id, &headers);
-    }
-    // Capture submitter_id + page title BEFORE the transition so we
-    // can route the notification on Finished.
-    let submitter_id = state.requested_by;
-    let page_title: String = Page::objects()
-        .where_(Page::id.eq(id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|p| p.title)
-        .unwrap_or_else(|| format!("page #{id}"));
-    let workflow_name: String = crate::workflow::Workflow::objects()
-        .where_(crate::workflow::Workflow::id.eq(state.workflow_id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|w| w.name)
-        .unwrap_or_else(|| "Workflow".to_owned());
-    let outcome = crate::workflow::approve_current(
-        tenant.pool(),
-        &mut state,
-        &tasks,
-        viewer_id,
-        &form.comment,
-    )
-    .await?;
-    let msg = match outcome {
-        crate::workflow::ApproveOutcome::AlreadyDecided => {
-            return step_already_decided(id, &headers);
-        }
-        crate::workflow::ApproveOutcome::Advanced { next_task_id } => {
-            let next = tasks
-                .iter()
-                .find(|t| t.id.get().copied() == Some(next_task_id));
-            let next_name = next.map(|t| t.name.as_str()).unwrap_or("next step");
-            // #85 — notify reviewers of the new current step.
-            if let Some(nt) = next {
-                notify_workflow(
-                    _state.mailer.as_deref(),
-                    &_state.mailer_from,
-                    tenant.pool(),
-                    &tenant.org.slug,
-                    "approve_advance",
-                    &workflow_name,
-                    &page_title,
-                    id,
-                    Some(&nt.name),
-                    Some(&viewer.username),
-                    Some(&form.comment),
-                    WorkflowRecipients::Role(nt.role_id),
-                )
-                .await;
-            }
-            // #192 — audit log the approve-advance.
-            crate::page_log::record_or_warn(
-                tenant.pool(),
-                id,
-                crate::page_log::ACTION_WORKFLOW_APPROVE,
-                Some(viewer_id),
-                format!(
-                    "Approved “{}” — advanced to “{next_name}”.",
-                    current_task.name
-                ),
-                Some(serde_json::json!({
-                    "outcome": "advanced",
-                    "task_name": current_task.name,
-                    "next_task_name": next_name,
-                    "comment": form.comment,
-                })),
-            )
-            .await;
-            format!("Approved “{}” — moved to “{next_name}”.", current_task.name)
-        }
-        crate::workflow::ApproveOutcome::Finished => {
-            // Changes to the live page held for this review go live now,
-            // through the normal save path.
-            if let Some(pending) = crate::pending_change::for_page(tenant.pool(), id).await? {
-                match apply_page_edit(
-                    tenant.pool(),
-                    &tenant_key(&tenant.org)?,
-                    &_state.cache_invalidator,
-                    _state.mailer.as_deref(),
-                    &_state.mailer_from,
-                    false,
-                    id,
-                    &pending.form_map(),
-                    None,
-                )
-                .await
-                {
-                    Ok(Ok(_)) => crate::pending_change::discard(tenant.pool(), id).await?,
-                    Ok(Err(_)) | Err(_) => {
-                        tracing::warn!(page_id = id, "held change could not be applied on approval");
-                    }
-                }
-            }
-            // Auto-publish on workflow completion.
-            if let Some(mut page) = Page::objects()
-                .where_(Page::id.eq(id))
-                .first(tenant.pool())
-                .await?
-            {
-                page.status = crate::page::PageStatus::Published.as_str().to_owned();
-                let now = chrono::Utc::now();
-                if page.published_at.is_none() {
-                    page.published_at = Some(now);
-                }
-                // #251 — workflow-finish publish bumps last-publish.
-                page.last_published_at = Some(now);
-                page.save(tenant.pool()).await?;
-                // #692 — the same go-live effects as any other publish
-                // (search index + after_publish_page hooks), and the page's
-                // cached URL goes too: it used to keep serving the old copy.
-                crate::page::went_live_effects(tenant.pool(), &tenant.org.slug, &page, Some(viewer_id)).await;
-                crate::task_queue::purge_urls(
-                    _state.cache_invalidator.clone(),
-                    tenant_key(&tenant.org)?,
-                    vec![page.url_path.clone()],
-                )
-                .await;
-                // #115 — notify-on-publish subscribers.
-                crate::page_subscription::notify_publish(
-                    _state.mailer.as_deref(),
-                    &_state.mailer_from,
-                    tenant.pool(),
-                    &tenant.org.slug,
-                    id,
-                    &page.title,
-                    &page.url_path,
-                    Some(&viewer.username),
-                )
-                .await;
-            }
-            // #85 — notify the submitter that their submission shipped.
-            notify_workflow(
-                _state.mailer.as_deref(),
-                &_state.mailer_from,
-                tenant.pool(),
-                &tenant.org.slug,
-                "approve_finish",
-                &workflow_name,
-                &page_title,
-                id,
-                Some(&current_task.name),
-                Some(&viewer.username),
-                Some(&form.comment),
-                WorkflowRecipients::User(submitter_id),
-            )
-            .await;
-            // #192 — audit log the workflow-finish approval + the
-            // auto-publish it triggered.
-            crate::page_log::record_or_warn(
-                tenant.pool(),
-                id,
-                crate::page_log::ACTION_WORKFLOW_APPROVE,
-                Some(viewer_id),
-                format!(
-                    "Approved “{}” — workflow complete; page auto-published.",
-                    current_task.name
-                ),
-                Some(serde_json::json!({
-                    "outcome": "finished",
-                    "task_name": current_task.name,
-                    "comment": form.comment,
-                })),
-            )
-            .await;
-            crate::page_log::record_or_warn(
-                tenant.pool(),
-                id,
-                crate::page_log::ACTION_PUBLISH,
-                Some(viewer_id),
-                "Published via workflow approval.",
-                Some(serde_json::json!({ "via": "workflow" })),
-            )
-            .await;
-            format!(
-                "Approved “{}” — workflow complete, page published.",
-                current_task.name
-            )
-        }
-    };
-    redirect_named_with_params_and_message(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        &msg,
-        &headers,
-    )
+    let slug = tenant_key(&tenant.org)?;
+    let env = workflow_env(&state, tenant.pool(), &slug);
+    let outcome = super::workflow_actions::approve(&env, &actor, id, &form.comment, form.task_id).await?;
+    workflow_flash(id, outcome, &headers)
 }
 
 pub async fn page_workflow_reject(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
     Form(form): Form<WorkflowDecisionForm>,
 ) -> Result<Response, AdminError> {
-    let Some(viewer) = session_user.as_ref() else {
+    let Some(user) = session_user.as_ref() else {
         return Ok(unauthorized_no_session());
     };
-    let viewer_id = viewer.id.get().copied().unwrap_or_default();
-    let Some(mut state) = crate::workflow::active_state_for_page(tenant.pool(), id).await? else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "No active workflow on this page.",
-            &headers,
-        );
+    let actor = super::workflow_actions::WorkflowActor {
+        id: user.id.get().copied().unwrap_or_default(),
+        username: &user.username,
+        is_superuser: user.is_superuser,
     };
-    let tasks = crate::workflow::tasks_for(tenant.pool(), state.workflow_id).await?;
-    let Some(current_task) = state
-        .current_task_id
-        .and_then(|tid| tasks.iter().find(|t| t.id.get().copied() == Some(tid)))
-    else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Workflow has no current task — refresh the page.",
-            &headers,
-        );
-    };
-    if !viewer.is_superuser
-        && !user_is_in_role(tenant.pool(), viewer_id, current_task.role_id).await?
-    {
-        return redirect_named_with_params_and_message_args(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Only members of the task's role can reject “{name}”.",
-            &[("name", current_task.name.as_str())],
-            &headers,
-        );
-    }
-    if form.task_id.is_some_and(|t| current_task.id.get().copied() != Some(t)) {
-        return step_already_decided(id, &headers);
-    }
-    if form.comment.trim().is_empty() {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Say what should change — the author sees it in the review history.",
-            &headers,
-        );
-    }
-    let submitter_id = state.requested_by;
-    let workflow_id = state.workflow_id;
-    if !crate::workflow::reject_current(tenant.pool(), &mut state, viewer_id, &form.comment).await? {
-        return step_already_decided(id, &headers);
-    }
-    // #192 — audit log the rejection.
-    crate::page_log::record_or_warn(
-        tenant.pool(),
-        id,
-        crate::page_log::ACTION_WORKFLOW_REJECT,
-        Some(viewer_id),
-        format!("Rejected “{}” — changes requested.", current_task.name),
-        Some(serde_json::json!({
-            "task_name": current_task.name,
-            "comment": form.comment,
-        })),
-    )
-    .await;
-    // #85 — notify the submitter that changes are requested.
-    let workflow_name: String = crate::workflow::Workflow::objects()
-        .where_(crate::workflow::Workflow::id.eq(workflow_id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|w| w.name)
-        .unwrap_or_else(|| "Workflow".to_owned());
-    let page_title: String = Page::objects()
-        .where_(Page::id.eq(id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|p| p.title)
-        .unwrap_or_else(|| format!("page #{id}"));
-    notify_workflow(
-        _state.mailer.as_deref(),
-        &_state.mailer_from,
-        tenant.pool(),
-        &tenant.org.slug,
-        "reject",
-        &workflow_name,
-        &page_title,
-        id,
-        Some(&current_task.name),
-        Some(&viewer.username),
-        Some(&form.comment),
-        WorkflowRecipients::User(submitter_id),
-    )
-    .await;
-    redirect_named_with_params_and_message_args(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        "Rejected “{name}” — page returned to author for changes.",
-        &[("name", current_task.name.as_str())],
-        &headers,
-    )
+    let slug = tenant_key(&tenant.org)?;
+    let env = workflow_env(&state, tenant.pool(), &slug);
+    let outcome = super::workflow_actions::reject(&env, &actor, id, &form.comment, form.task_id).await?;
+    workflow_flash(id, outcome, &headers)
 }
 
 pub async fn page_workflow_cancel(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let Some(viewer_id) = session_user.as_ref().and_then(|u| u.id.get().copied()) else {
+    let Some(user) = session_user.as_ref() else {
         return Ok(unauthorized_no_session());
     };
-    let Some(mut state) = crate::workflow::active_state_for_page(tenant.pool(), id).await? else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Warning,
-            "This page isn't currently under review.",
-            &headers,
-        );
+    let actor = super::workflow_actions::WorkflowActor {
+        id: user.id.get().copied().unwrap_or_default(),
+        username: &user.username,
+        is_superuser: user.is_superuser,
     };
-    let submitter_id = state.requested_by;
-    let workflow_id = state.workflow_id;
-    crate::workflow::cancel(tenant.pool(), &mut state, viewer_id).await?;
-    // #192 — audit log the cancellation.
-    crate::page_log::record_or_warn(
-        tenant.pool(),
-        id,
-        crate::page_log::ACTION_WORKFLOW_CANCEL,
-        Some(viewer_id),
-        "Workflow cancelled.",
-        Some(serde_json::json!({ "workflow_id": workflow_id })),
-    )
-    .await;
-    // #85 — notify the submitter the review was cancelled. No-op
-    // when the submitter is the canceller themselves (the mailer
-    // still sends but the user's inbox is the audit trail).
-    let workflow_name: String = crate::workflow::Workflow::objects()
-        .where_(crate::workflow::Workflow::id.eq(workflow_id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|w| w.name)
-        .unwrap_or_else(|| "Workflow".to_owned());
-    let page_title: String = Page::objects()
-        .where_(Page::id.eq(id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|p| p.title)
-        .unwrap_or_else(|| format!("page #{id}"));
-    let actor_username = session_user.as_ref().map(|u| u.username.as_str());
-    notify_workflow(
-        _state.mailer.as_deref(),
-        &_state.mailer_from,
-        tenant.pool(),
-        &tenant.org.slug,
-        "cancel",
-        &workflow_name,
-        &page_title,
-        id,
-        None,
-        actor_username,
-        None,
-        WorkflowRecipients::User(submitter_id),
-    )
-    .await;
-    redirect_named_with_params_and_message(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        "Workflow cancelled.",
-        &headers,
-    )
+    let slug = tenant_key(&tenant.org)?;
+    let outcome =
+        super::workflow_actions::cancel(&workflow_env(&state, tenant.pool(), &slug), &actor, id).await?;
+    match outcome {
+        // Cancelling with no review open was a warning here, not an error.
+        Err(super::workflow_actions::WorkflowRefusal::NoActiveReview) => {
+            redirect_named_with_params_and_message(
+                "rcms-admin:pages:edit",
+                &[("id", id.to_string())],
+                MsgLevel::Warning,
+                "This page isn't currently under review.",
+                &headers,
+            )
+        }
+        other => workflow_flash(id, other, &headers),
+    }
 }
+
 
 // =====================================================================
 // Per-page audit log CSV export (#192)

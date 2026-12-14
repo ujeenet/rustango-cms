@@ -8,6 +8,30 @@ Issue numbers such as `#258` in entries written before the public release
 refer to the project's earlier, private tracker, not to issues in this
 repository.
 
+## 0.5.1 — unreleased
+
+Agents can take a page through review, and renaming a page through MCP
+keeps its old address working.
+
+### Added
+
+- MCP tools `submit_for_review`, `approve_review`, `reject_review` and
+  `cancel_review`: the admin's review rules, page log and reviewer email,
+  acting as the key's user. `publish_page` on a page type with a review
+  workflow now points at `submit_for_review`. A new built-in skill,
+  `cms-review`, grants the approve and reject tools; `cms-write` gains
+  submit and cancel.
+- `get_page` returns the page's review state under `workflow`: the
+  current step, the reviewer role, and whether the key's user may decide
+  it.
+
+### Fixed
+
+- MCP `update_page` reports the redirects a slug change created
+  (`redirects_created`), as the admin does after a rename.
+- `serde_json` 1.0.157 and `aws-smithy-json` 0.62.7 in the lockfile, for
+  RUSTSEC-2026-0649, -0650, -0659 and -0661.
+
 ## 0.5.0 — 2026-11-24
 
 Rustango 0.69, member email confirmation and password reset, a reliable

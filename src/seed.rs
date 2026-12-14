@@ -457,7 +457,8 @@ const MCP_SKILLS: &[McpSkillSpec] = &[
         "CMS write",
         "Create and edit pages, upload media, put media onto a page, and \
          manage snippets.",
-        "Create drafts unless the user explicitly asks to publish. Reuse \
+        "Create drafts unless the user explicitly asks to publish. On a page \
+         type with a review workflow, submit_for_review is the way live. Reuse \
          existing media via list_media before uploading duplicates. \
          Uploading a file only files it in the library — call attach_media \
          to actually put it on a page, either into a chooser field or as an \
@@ -468,8 +469,21 @@ const MCP_SKILLS: &[McpSkillSpec] = &[
             "upload_media",
             "attach_media",
             "upsert_snippet",
+            "submit_for_review",
+            "cancel_review",
         ],
         &["cms_page.edit", "cms_page.add"],
+    ),
+    (
+        "cms-review",
+        "CMS review",
+        "Approve or reject pages waiting on a review step.",
+        "Read the page with get_page first: its `workflow` says the current \
+         step and whether this key's user may decide it. Approving the last \
+         step publishes the page. A rejection needs a comment telling the \
+         author what to change.",
+        &["approve_review", "reject_review"],
+        &["cms_page.view"],
     ),
     (
         "cms-publish",

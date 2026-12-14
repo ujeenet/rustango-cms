@@ -291,6 +291,11 @@ rustango::register_mcp_tool!(
             json!(pt.as_ref().map(|t| t.type_name.clone())),
         );
 
+        obj.insert(
+            "workflow".into(),
+            json!(super::tools_workflow::review_state(&ctx.pool, &actor, input.page_id).await?),
+        );
+
         if input.include_body.unwrap_or(true) {
             if let Some(pt) = &pt {
                 if let Some(handler) = crate::page_type::find_handler(&pt.type_name) {

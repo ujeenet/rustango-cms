@@ -331,7 +331,7 @@ async fn run_page_edit(
         )),
         Err(crate::admin::PageEditRefusal::ReviewRequired { workflow }) => Err(McpError::new(
             FORBIDDEN,
-            format!("page {page_id} goes live through the review workflow “{workflow}”: save it as a draft and submit it for review"),
+            format!("page {page_id} goes live through the review workflow “{workflow}”: save it as a draft and call submit_for_review"),
         )),
         // Unreachable today: MCP posts carry no signed `_baseline`.
         Err(crate::admin::PageEditRefusal::Conflict { conflicts, .. }) => Err(McpError::invalid_params(
@@ -347,6 +347,11 @@ async fn run_page_edit(
 /// review says so, since the page it returns is the unchanged live one.
 fn edit_result(outcome: &crate::admin::PageEditOutcome, action: &str) -> Value {
     let mut out = page_result(&outcome.page, action);
+    // #979 — a slug change keeps the old address alive with a 301, as in
+    // the admin; say so, so the agent need not add redirects itself.
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("redirects_created".to_owned(), json!(outcome.redirects_created));
+    }
     if outcome.unchanged {
         if let Some(obj) = out.as_object_mut() {
             obj.insert("unchanged".to_owned(), json!(true));

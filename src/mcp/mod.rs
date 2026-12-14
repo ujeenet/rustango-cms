@@ -33,8 +33,14 @@
 
 use rustango::mcp::{McpContext, McpError};
 
+mod tools_lifecycle;
+mod tools_media;
+mod tools_content;
 mod tools_read;
+mod tools_redirects;
+mod tools_structure;
 mod tools_templates;
+mod tools_workflow;
 mod tools_write;
 
 /// Where the MCP endpoint mounts, on every tenant host. Host apps must

@@ -499,6 +499,16 @@ impl Page {
         tenant: &Tenant,
         new_parent: Option<&Page>,
     ) -> Result<(), TreeError> {
+        self.move_to_pool(tenant.pool(), new_parent).await
+    }
+
+    /// Backend-agnostic [`Self::move_to`] — takes a `&Pool` directly, for
+    /// callers with no request `Tenant` (MCP tools, scripts).
+    pub async fn move_to_pool(
+        &mut self,
+        pool: &Pool,
+        new_parent: Option<&Page>,
+    ) -> Result<(), TreeError> {
         let self_id = page_id(self)?;
 
         if let Some(np) = new_parent {
@@ -506,7 +516,7 @@ impl Page {
             if np_id == self_id || np.path.starts_with(&self.path) {
                 return Err(TreeError::CycleAttempt);
             }
-            validate_child_placement(tenant.pool(), np.page_type_id, self.page_type_id).await?;
+            validate_child_placement(pool, np.page_type_id, self.page_type_id).await?;
         }
 
         let new_id_path = match new_parent {
@@ -517,8 +527,8 @@ impl Page {
             return Ok(());
         }
 
-        let subtree = self.descendants(tenant.pool()).await?;
-        let mut tx = write_transaction(tenant.pool()).await?;
+        let subtree = self.descendants(pool).await?;
+        let mut tx = write_transaction(pool).await?;
         self.move_to_in_tx(new_parent, subtree, &mut tx).await?;
         tx.commit().await?;
         Ok(())

@@ -173,6 +173,13 @@ impl crate::PageTypeHandler for ErrorPage {
         }
         Ok(())
     }
+
+    async fn drop_extension(&self, pool: &Pool, page_id: i64) -> Result<bool, ExecError> {
+        if let Some(row) = fetch_ext(pool, page_id).await? {
+            row.delete(pool).await?;
+        }
+        Ok(true)
+    }
 }
 
 crate::register_page_type!(ErrorPage);

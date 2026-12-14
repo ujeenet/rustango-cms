@@ -277,6 +277,14 @@ async fn every_tool_refuses_a_user_who_holds_nothing() {
         ("attach_media", json!({ "page_id": p, "media_id": 1 })),
         ("upsert_translations", json!({ "page_id": p, "locale": "fr", "updates": [] })),
         ("upsert_snippet", json!({ "type_name": "form", "title": "New" })),
+        ("get_library_item", json!({ "id": 1 })),
+        ("revert_library_item", json!({ "id": 1, "sequence": 1 })),
+        ("list_forms", json!({})),
+        ("list_form_submissions", json!({ "form_id": 1 })),
+        ("publish_form", json!({ "form_id": 1 })),
+        ("list_taxonomies", json!({})),
+        ("upsert_category", json!({ "taxonomy": "category", "name": "X" })),
+        ("set_page_categories", json!({ "page_id": p, "category_ids": [] })),
     ];
     let mut allowed = Vec::new();
     for (tool, args) in calls {

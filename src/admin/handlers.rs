@@ -15,7 +15,7 @@ use axum::Json;
 use rustango::core::Column as _;
 use rustango::extractors::Tenant;
 use rustango::messages::Level as MsgLevel;
-use rustango::sql::{transaction_pool, CounterPool as _, FetcherPool as _, FetcherTx as _};
+use rustango::sql::{CounterPool as _, FetcherPool as _, FetcherTx as _};
 use serde::Deserialize;
 use std::sync::OnceLock;
 use tera::Context;
@@ -57,11 +57,6 @@ async fn sanitized_extension_form(
     }
     out
 }
-
-/// How long a preview token stays valid: long enough for an editor to
-/// click through and iterate, short enough that a URL pasted into a chat
-/// stops working before it becomes a way in.
-const PREVIEW_TOKEN_TTL_SECS: i64 = 3600;
 
 /// Render a CMS-admin Tera template with the CSRF token + drained
 /// flash messages stamped into the context. Returns a `Response`
@@ -870,25 +865,19 @@ pub async fn collections_create(
     rustango::extractors::SessionUser(_session_user): rustango::extractors::SessionUser,
     Form(form): Form<CollectionForm>,
 ) -> Result<Response, AdminError> {
-    let name = form.name.trim().to_owned();
-    if name.is_empty() {
-        return Err(AdminError::Validation(
-            "Collection name is required.".to_owned(),
-        ));
-    }
-    let mut row = crate::media::MediaCollection {
-        id: rustango::sql::Auto::Unset,
-        name: name.clone(),
+    let input = super::media_ops::CollectionInput {
+        name: &form.name,
         parent_id: form.parent_id,
-        sort_order: form.sort_order.unwrap_or(100),
-        created_at: rustango::sql::Auto::Unset,
+        sort_order: form.sort_order,
     };
-    row.insert(tenant.pool()).await?;
+    let row = super::media_ops::save_collection(tenant.pool(), None, &input)
+        .await?
+        .map_err(|msg| AdminError::Validation(msg.to_owned()))?;
     redirect_named_with_message_args(
         "rcms-admin:media:collections",
         MsgLevel::Success,
         "Collection “{name}” created.",
-        &[("name", name.as_str())],
+        &[("name", row.name.as_str())],
         &headers,
     )
 }
@@ -904,30 +893,14 @@ pub async fn collections_edit(
     Path(id): Path<i64>,
     Form(form): Form<CollectionForm>,
 ) -> Result<Response, AdminError> {
-    let mut row = crate::media::MediaCollection::objects()
-        .where_(crate::media::MediaCollection::id.eq(id))
-        .first(tenant.pool())
+    let input = super::media_ops::CollectionInput {
+        name: &form.name,
+        parent_id: form.parent_id,
+        sort_order: form.sort_order,
+    };
+    super::media_ops::save_collection(tenant.pool(), Some(id), &input)
         .await?
-        .ok_or(AdminError::NotFound(id))?;
-    let name = form.name.trim().to_owned();
-    if name.is_empty() {
-        return Err(AdminError::Validation(
-            "Collection name is required.".to_owned(),
-        ));
-    }
-    // Guard against parent_id = self (would orphan the row from
-    // the tree walk).
-    if form.parent_id == Some(id) {
-        return Err(AdminError::Validation(
-            "A collection cannot be its own parent.".to_owned(),
-        ));
-    }
-    row.name = name;
-    row.parent_id = form.parent_id;
-    if let Some(so) = form.sort_order {
-        row.sort_order = so;
-    }
-    row.save(tenant.pool()).await?;
+        .map_err(|msg| AdminError::Validation(msg.to_owned()))?;
     redirect_named_with_message(
         "rcms-admin:media:collections",
         MsgLevel::Success,
@@ -1020,6 +993,34 @@ fn opt_i64_from_form(form: &std::collections::HashMap<String, String>, key: &str
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .and_then(|s| s.parse::<i64>().ok())
+}
+
+/// A category's base fields as the category form posts them.
+fn category_from_form(form: &std::collections::HashMap<String, String>) -> category_model::NewCategory {
+    category_model::NewCategory {
+        name: form.get("name").cloned().unwrap_or_default().trim().to_owned(),
+        slug: form.get("slug").cloned().unwrap_or_default(),
+        description: form.get("description").cloned().unwrap_or_default(),
+        featured_image_id: opt_i64_from_form(form, "featured_image_id"),
+        thumbnail_id: opt_i64_from_form(form, "thumbnail_id"),
+        parent_id: opt_i64_from_form(form, "parent_id"),
+    }
+}
+
+/// Back to the category tree with a refused save's message.
+fn category_refused(
+    slug: &str,
+    headers: &HeaderMap,
+    refusal: &super::content_ops::CategoryRefusal,
+) -> Result<Response, AdminError> {
+    match refusal {
+        super::content_ops::CategoryRefusal::NameRequired => {
+            category_tree_redirect(slug, headers, MsgLevel::Error, "Category name is required.", &[])
+        }
+        super::content_ops::CategoryRefusal::Invalid(e) => {
+            category_tree_redirect(slug, headers, MsgLevel::Error, &e.to_string(), &[])
+        }
+    }
 }
 
 /// The category editor's base fields as widgets (rendered via
@@ -1139,10 +1140,7 @@ pub async fn category_tree(
     Query(paging): Query<crate::admin::pagination::PageQuery>,
     axum::extract::RawQuery(raw_query): axum::extract::RawQuery,
 ) -> Result<Response, AdminError> {
-    let tax = crate::category::find_taxonomy(tenant.pool(), &slug)
-        .await
-        .map_err(|e| AdminError::Validation(e.to_string()))?
-        .ok_or_else(|| AdminError::Validation(format!("unknown taxonomy `{slug}`")))?;
+    let tax = super::content_ops::taxonomy(tenant.pool(), &slug).await?;
     // Paged in `path` order (#629): a vocabulary can grow to hundreds of
     // categories. A page may start inside a branch; depth still indents.
     let in_tax = || {
@@ -1189,10 +1187,7 @@ pub async fn category_new_form(
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(slug): Path<String>,
 ) -> Result<Response, AdminError> {
-    let tax = crate::category::find_taxonomy(tenant.pool(), &slug)
-        .await
-        .map_err(|e| AdminError::Validation(e.to_string()))?
-        .ok_or_else(|| AdminError::Validation(format!("unknown taxonomy `{slug}`")))?;
+    let tax = super::content_ops::taxonomy(tenant.pool(), &slug).await?;
     let tid = tax.id.get().copied().unwrap_or_default();
     let mut fields = if tax.hierarchical {
         category_base_widgets(
@@ -1226,34 +1221,8 @@ pub async fn category_create(
     Path(slug): Path<String>,
     Form(form): Form<std::collections::HashMap<String, String>>,
 ) -> Result<Response, AdminError> {
-    let tax = crate::category::find_taxonomy(tenant.pool(), &slug)
-        .await
-        .map_err(|e| AdminError::Validation(e.to_string()))?
-        .ok_or_else(|| AdminError::Validation(format!("unknown taxonomy `{slug}`")))?;
-    let tid = tax.id.get().copied().unwrap_or_default();
-    let new = category_model::NewCategory {
-        name: form
-            .get("name")
-            .cloned()
-            .unwrap_or_default()
-            .trim()
-            .to_owned(),
-        slug: form.get("slug").cloned().unwrap_or_default(),
-        description: form.get("description").cloned().unwrap_or_default(),
-        featured_image_id: opt_i64_from_form(&form, "featured_image_id"),
-        thumbnail_id: opt_i64_from_form(&form, "thumbnail_id"),
-        parent_id: opt_i64_from_form(&form, "parent_id"),
-    };
-    if new.name.is_empty() {
-        return category_tree_redirect(
-            &slug,
-            &headers,
-            MsgLevel::Error,
-            "Category name is required.",
-            &[],
-        );
-    }
-    match category_model::create(tenant.pool(), tid, new).await {
+    let tax = super::content_ops::taxonomy(tenant.pool(), &slug).await?;
+    match super::content_ops::create_category(tenant.pool(), &tax, category_from_form(&form)).await {
         Ok(cat) => {
             let id = cat.id.get().copied().unwrap_or_default();
             let body = super::i18n::tr(
@@ -1270,7 +1239,7 @@ pub async fn category_create(
                 &url,
             ))
         }
-        Err(e) => category_tree_redirect(&slug, &headers, MsgLevel::Error, &e.to_string(), &[]),
+        Err(refusal) => category_refused(&slug, &headers, &refusal),
     }
 }
 
@@ -1283,10 +1252,7 @@ pub async fn category_edit_form(
     Path((slug, id)): Path<(String, i64)>,
     Query(q): Query<EditQuery>,
 ) -> Result<Response, AdminError> {
-    let tax = crate::category::find_taxonomy(tenant.pool(), &slug)
-        .await
-        .map_err(|e| AdminError::Validation(e.to_string()))?
-        .ok_or_else(|| AdminError::Validation(format!("unknown taxonomy `{slug}`")))?;
+    let tax = super::content_ops::taxonomy(tenant.pool(), &slug).await?;
     let tid = tax.id.get().copied().unwrap_or_default();
     let cat = Category::objects()
         .where_(Category::id.eq(id))
@@ -1369,10 +1335,7 @@ pub async fn category_translate_submit(
         .await?
         .ok_or_else(|| AdminError::Validation(format!("unknown locale `{code}`")))?;
     let locale_id = locale.id.get().copied().unwrap_or_default();
-    let tax = crate::category::find_taxonomy(tenant.pool(), &slug)
-        .await
-        .map_err(|e| AdminError::Validation(e.to_string()))?
-        .ok_or_else(|| AdminError::Validation(format!("unknown taxonomy `{slug}`")))?;
+    let tax = super::content_ops::taxonomy(tenant.pool(), &slug).await?;
     Category::objects()
         .where_(Category::id.eq(id))
         .where_(Category::taxonomy_id.eq(tax.id.get().copied().unwrap_or_default()))
@@ -1427,49 +1390,12 @@ pub async fn category_update(
     Path((slug, id)): Path<(String, i64)>,
     Form(form): Form<std::collections::HashMap<String, String>>,
 ) -> Result<Response, AdminError> {
-    let tax = crate::category::find_taxonomy(tenant.pool(), &slug)
-        .await
-        .map_err(|e| AdminError::Validation(e.to_string()))?
-        .ok_or_else(|| AdminError::Validation(format!("unknown taxonomy `{slug}`")))?;
-    let tid = tax.id.get().copied().unwrap_or_default();
-    let new = category_model::NewCategory {
-        name: form
-            .get("name")
-            .cloned()
-            .unwrap_or_default()
-            .trim()
-            .to_owned(),
-        slug: form.get("slug").cloned().unwrap_or_default(),
-        description: form.get("description").cloned().unwrap_or_default(),
-        featured_image_id: opt_i64_from_form(&form, "featured_image_id"),
-        thumbnail_id: opt_i64_from_form(&form, "thumbnail_id"),
-        parent_id: opt_i64_from_form(&form, "parent_id"),
-    };
-    if new.name.is_empty() {
-        return category_tree_redirect(
-            &slug,
-            &headers,
-            MsgLevel::Error,
-            "Category name is required.",
-            &[],
-        );
+    let tax = super::content_ops::taxonomy(tenant.pool(), &slug).await?;
+    // The form carries the vocabulary's extension fields too.
+    match super::content_ops::update_category(tenant.pool(), &tax, id, category_from_form(&form), Some(&form)).await {
+        Ok(_) => category_tree_redirect(&slug, &headers, MsgLevel::Success, "Category saved.", &[]),
+        Err(refusal) => category_refused(&slug, &headers, &refusal),
     }
-    let new_parent = new.parent_id;
-    if let Err(e) = category_model::update(tenant.pool(), tid, id, new).await {
-        return category_tree_redirect(&slug, &headers, MsgLevel::Error, &e.to_string(), &[]);
-    }
-    // Re-parent if the parent changed (cycle-guarded inside move_to;
-    // a no-op when the parent is unchanged).
-    if let Err(e) = category_model::move_to(tenant.pool(), tid, id, new_parent).await {
-        return category_tree_redirect(&slug, &headers, MsgLevel::Error, &e.to_string(), &[]);
-    }
-    // Extension row (custom vocabularies).
-    if let Some(handler) = crate::category::find_handler(&slug) {
-        if let Err(e) = handler.save_ext(tenant.pool(), id, &form).await {
-            tracing::warn!(category_id = id, error = %e, "category extension save failed");
-        }
-    }
-    category_tree_redirect(&slug, &headers, MsgLevel::Success, "Category saved.", &[])
 }
 
 /// POST /cms-admin/taxonomies/{slug}/categories/{id}/delete.
@@ -1480,10 +1406,7 @@ pub async fn category_delete(
     rustango::extractors::SessionUser(_session_user): rustango::extractors::SessionUser,
     Path((slug, id)): Path<(String, i64)>,
 ) -> Result<Response, AdminError> {
-    let tax = crate::category::find_taxonomy(tenant.pool(), &slug)
-        .await
-        .map_err(|e| AdminError::Validation(e.to_string()))?
-        .ok_or_else(|| AdminError::Validation(format!("unknown taxonomy `{slug}`")))?;
+    let tax = super::content_ops::taxonomy(tenant.pool(), &slug).await?;
     let tid = tax.id.get().copied().unwrap_or_default();
     match category_model::delete(tenant.pool(), tid, id, false).await {
         Ok(_) => {
@@ -2435,31 +2358,6 @@ async fn insert_workflow_choices(ctx: &mut Context, pool: &rustango::sql::Pool) 
     ctx.insert("workflows", &names);
 }
 
-/// A comma-separated list of type identifiers as the JSON array a page-type
-/// row stores (empty = no rule).
-fn type_list_json(raw: &str) -> serde_json::Value {
-    serde_json::Value::Array(
-        raw.split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| serde_json::Value::String(s.to_owned()))
-            .collect(),
-    )
-}
-
-/// An admin-made page type by id; `None` for a missing or code type, whose
-/// settings are re-seeded from its handler at every boot.
-async fn ui_page_type(
-    pool: &rustango::sql::Pool,
-    id: i64,
-) -> Result<Option<crate::page_type_model::PageType>, AdminError> {
-    Ok(crate::page_type_model::PageType::objects()
-        .where_(crate::page_type_model::PageType::id.eq(id))
-        .first(pool)
-        .await?
-        .filter(|t| crate::page_type::find_handler(&t.type_name).is_none()))
-}
-
 /// GET /cms-admin/page-types/{id}/edit — an admin-made type's settings.
 pub async fn page_type_edit_form(
     State(state): State<super::AdminState>,
@@ -2471,7 +2369,7 @@ pub async fn page_type_edit_form(
     if let Some(r) = ensure_builder_access(&tenant, session_user.as_ref()).await {
         return Ok(r);
     }
-    let Some(pt) = ui_page_type(tenant.pool(), id).await? else {
+    let Some(pt) = super::page_ops::ui_page_type(tenant.pool(), id).await? else {
         return Err(AdminError::NotFound(id));
     };
     let mut ctx = Context::new();
@@ -2500,17 +2398,9 @@ pub async fn page_type_update(
     if let Some(r) = ensure_builder_access(&tenant, session_user.as_ref()).await {
         return Ok(r);
     }
-    let Some(mut pt) = ui_page_type(tenant.pool(), id).await? else {
-        return Err(AdminError::NotFound(id));
-    };
-    if form.verbose_name.trim().is_empty() {
-        return Err(AdminError::Validation("Name is required.".to_owned()));
+    if let Err(msg) = super::page_ops::update_page_type(tenant.pool(), id, &form.as_input()).await? {
+        return Err(AdminError::Validation(msg));
     }
-    pt.verbose_name = form.verbose_name.trim().to_owned();
-    pt.allowed_parent_types = type_list_json(&form.allowed_parents);
-    pt.allowed_child_types = type_list_json(&form.allowed_children);
-    pt.workflow = form.workflow.trim().to_owned();
-    pt.save(tenant.pool()).await?;
     redirect_named_with_message(
         "rcms-admin:page-types",
         MsgLevel::Success,
@@ -2532,88 +2422,27 @@ pub async fn page_type_create(
     if let Some(r) = ensure_builder_access(&tenant, session_user.as_ref()).await {
         return Ok(r);
     }
-    // Blank identifier derives from the name — `slugify_key` is a FIELD-key
-    // slugifier whose empty-input fallback is the literal "field", which made
-    // every no-identifier type `cms_ui.field` (and the second one collide).
-    let ident_src = if form.type_name.trim().is_empty() {
-        form.verbose_name.as_str()
-    } else {
-        form.type_name.as_str()
-    };
-    let slug = crate::forms::schema::slugify_key(ident_src);
-    let err: Option<String> = if form.verbose_name.trim().is_empty() {
-        Some("Name is required.".to_owned())
-    } else if !crate::forms::schema::is_valid_key(&slug) {
-        Some(
-            "Identifier is invalid — use letters/digits/underscores, starting with a letter."
-                .to_owned(),
-        )
-    } else if crate::page_type_model::PageType::objects()
-        .where_(crate::page_type_model::PageType::type_name.eq(slug.clone()))
-        .first(tenant.pool())
-        .await?
-        .is_some()
-        || crate::page_type::find_handler(&slug).is_some()
-    {
-        Some(format!(
-            "A page type with identifier `{slug}` already exists."
-        ))
-    } else {
-        None
-    };
-    if let Some(msg) = err {
-        let mut ctx = Context::new();
-        add_chrome(&mut ctx, &tenant, "page-types", session_user.as_ref()).await;
-        add_admin_theme(&mut ctx, tenant.pool()).await;
-        ctx.insert("list_url", "/cms-admin/page-types");
-        ctx.insert("error", &msg);
-        ctx.insert("form_verbose_name", &form.verbose_name);
-        ctx.insert("form_type_name", &form.type_name);
-        ctx.insert("form_allowed_parents", &form.allowed_parents);
-        ctx.insert("form_allowed_children", &form.allowed_children);
-        ctx.insert("form_workflow", &form.workflow);
-        insert_workflow_choices(&mut ctx, tenant.pool()).await;
-        return render_with_csrf(&state, &headers, "rcms_admin/page_type_form.html", &mut ctx);
-    }
-    // An API type has no HTML representation, so it gets the blank
-    // template sentinel rather than the generic schema template —
-    // otherwise `page_view::resolve_kind` would see a template and
-    // never reach the JSON branch.
-    let view_mode = crate::page_view::PageViewMode::parse(&form.view_mode);
-    let default_template = if view_mode == crate::page_view::PageViewMode::Api {
-        String::new()
-    } else {
-        crate::page_builder::DEFAULT_SCHEMA_TEMPLATE.to_owned()
-    };
-    let mut row = crate::page_type_model::PageType {
-        id: rustango::sql::Auto::Unset,
-        app_label: "cms_ui".to_owned(),
-        type_name: slug.clone(),
-        verbose_name: form.verbose_name.trim().to_owned(),
-        default_template,
-        view_mode: view_mode.as_str().to_owned(),
-        is_creatable: true,
-        allowed_parent_types: type_list_json(&form.allowed_parents),
-        allowed_child_types: type_list_json(&form.allowed_children),
-        workflow: form.workflow.trim().to_owned(),
-        created_at: rustango::sql::Auto::Unset,
-        updated_at: rustango::sql::Auto::Unset,
-    };
-    row.insert(tenant.pool()).await?;
-    let new_id = row.id.get().copied().unwrap_or_default();
-    // Seed an empty draft schema so the builder opens cleanly.
     let created_by = session_user.as_ref().and_then(|u| u.id.get().copied());
-    crate::page_builder::model::save_draft(
-        tenant.pool(),
-        new_id,
-        serde_json::json!({ "nodes": [] }),
-        created_by,
-    )
-    .await
-        .log_warn("empty builder draft not seeded");
+    let row = match super::page_ops::create_page_type(tenant.pool(), &form.as_input(), created_by).await? {
+        Ok(row) => row,
+        Err(msg) => {
+            let mut ctx = Context::new();
+            add_chrome(&mut ctx, &tenant, "page-types", session_user.as_ref()).await;
+            add_admin_theme(&mut ctx, tenant.pool()).await;
+            ctx.insert("list_url", "/cms-admin/page-types");
+            ctx.insert("error", &msg);
+            ctx.insert("form_verbose_name", &form.verbose_name);
+            ctx.insert("form_type_name", &form.type_name);
+            ctx.insert("form_allowed_parents", &form.allowed_parents);
+            ctx.insert("form_allowed_children", &form.allowed_children);
+            ctx.insert("form_workflow", &form.workflow);
+            insert_workflow_choices(&mut ctx, tenant.pool()).await;
+            return render_with_csrf(&state, &headers, "rcms_admin/page_type_form.html", &mut ctx);
+        }
+    };
     redirect_named_with_params_and_message(
         "rcms-admin:page-types:build",
-        &[("id", new_id.to_string())],
+        &[("id", row.id.get().copied().unwrap_or_default().to_string())],
         MsgLevel::Success,
         "Page type created — design its body, then Publish.",
         &headers,
@@ -4736,7 +4565,7 @@ async fn render_page_edit_form(
         let token = crate::preview_token::mint(
             &tenant_key(org)?,
             id,
-            chrono::Utc::now().timestamp() + PREVIEW_TOKEN_TTL_SECS,
+            chrono::Utc::now().timestamp() + super::page_lifecycle::PREVIEW_TOKEN_TTL_SECS,
         );
         crate::preview_url::for_page(
             site_preview_base.as_deref(),
@@ -5967,6 +5796,86 @@ pub(crate) fn tenant_key(org: &rustango::tenancy::Org) -> Result<rustango::tenan
         .ok_or_else(|| AdminError::Validation(format!("tenant `{}` has no id", org.slug)))
 }
 
+/// Whether `actor` may not save page `id` right now: the page is mid-review
+/// on a step whose role `actor` lacks, or another editor holds its lock.
+/// Shared by every write that changes a page's content or status.
+pub(crate) async fn edit_policy_refusal(
+    pool: &rustango::sql::Pool,
+    id: i64,
+    actor: &PageEditActor,
+) -> Result<Option<PageEditRefusal>, AdminError> {
+    // #73 PR 3 — workflow lock. While the page is in_progress on a
+    // workflow, only members of the current task's role (and
+    // superusers) can save edits. Submitter waits for the verdict;
+    // non-reviewers can't sneak fixes in mid-review. Checked BEFORE
+    // the editor lock — workflow restrictions outrank concurrency.
+    if let Some(active) = crate::workflow::active_state_for_page(pool, id).await? {
+        if active.status == crate::workflow::WorkflowStatus::InProgress.as_str() && !actor.is_superuser {
+            let tasks = crate::workflow::tasks_for(pool, active.workflow_id).await?;
+            if let Some(current_task) = active
+                .current_task_id
+                .and_then(|tid| tasks.iter().find(|t| t.id.get().copied() == Some(tid)))
+            {
+                if !user_is_in_role(pool, actor.id, current_task.role_id).await? {
+                    return Ok(Some(PageEditRefusal::WorkflowReview { task_name: current_task.name.clone() }));
+                }
+            }
+        }
+    }
+    // #72 — refuse the write if the page is locked by someone else.
+    // The GET path acquires the lock for the viewer; if they got
+    // through, this is a no-op. If a second editor saves anyway
+    // (race or curl), they hit a 409-flavored redirect with a flash
+    // explaining who holds the lock. Force-unlock is a separate
+    // POST so accidental clobbers stay impossible.
+    if let Ok(Some(lock)) = crate::lock::current(pool, id).await {
+        if lock.user_id != actor.id {
+            let holder = rustango::tenancy::auth::User::objects()
+                .where_(rustango::tenancy::auth::User::id.eq(lock.user_id))
+                .fetch(pool)
+                .await
+                .ok()
+                .and_then(|v| v.into_iter().next())
+                .map(|u| u.username)
+                .unwrap_or_else(|| format!("user#{}", lock.user_id));
+            return Ok(Some(PageEditRefusal::LockedBy { holder }));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether moving `page` from `old_status` to its current status puts it
+/// live without `actor` being allowed to: its type goes live through a
+/// review workflow, or `actor` lacks the publish right (#761).
+pub(crate) async fn go_live_refusal(
+    pool: &rustango::sql::Pool,
+    page: &Page,
+    old_status: &str,
+    actor: &PageEditActor,
+) -> Result<Option<PageEditRefusal>, AdminError> {
+    if !crate::page::PageStatus::str_goes_live(old_status, &page.status) {
+        return Ok(None);
+    }
+    // A workflow on the page type is only a promise if nobody can
+    // publish around it: only its approval (or a superuser) puts
+    // such a page live. Asked first — "submit it for review" is
+    // the useful answer whatever the actor's rights.
+    if !actor.is_superuser {
+        if let Some(wf) = crate::workflow::review_workflow_for_type(pool, page.page_type_id).await? {
+            return Ok(Some(PageEditRefusal::ReviewRequired { workflow: wf.name }));
+        }
+    }
+    let id = page.id.get().copied().unwrap_or_default();
+    let req = super::route_perms::Requirement {
+        codename: "cms_page.publish".to_owned(),
+        page: Some((id, crate::permissions::Action::Publish)),
+    };
+    if !super::route_perms::allows_id(pool, actor.id, actor.is_superuser, &req).await {
+        return Ok(Some(PageEditRefusal::PublishDenied));
+    }
+    Ok(None)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply_page_edit(
     pool: &rustango::sql::Pool,
@@ -5979,51 +5888,9 @@ pub(crate) async fn apply_page_edit(
     form_map: &std::collections::HashMap<String, String>,
     actor: Option<&PageEditActor>,
 ) -> Result<Result<PageEditOutcome, PageEditRefusal>, AdminError> {
-    // #73 PR 3 — workflow lock. While the page is in_progress on a
-    // workflow, only members of the current task's role (and
-    // superusers) can save edits. Submitter waits for the verdict;
-    // non-reviewers can't sneak fixes in mid-review. Checked BEFORE
-    // the editor lock — workflow restrictions outrank concurrency.
     if let Some(actor) = actor {
-        if let Some(active) = crate::workflow::active_state_for_page(pool, id).await? {
-            if active.status == crate::workflow::WorkflowStatus::InProgress.as_str()
-                && !actor.is_superuser
-            {
-                let tasks = crate::workflow::tasks_for(pool, active.workflow_id).await?;
-                if let Some(current_task) = active
-                    .current_task_id
-                    .and_then(|tid| tasks.iter().find(|t| t.id.get().copied() == Some(tid)))
-                {
-                    if !user_is_in_role(pool, actor.id, current_task.role_id).await? {
-                        return Ok(Err(PageEditRefusal::WorkflowReview {
-                            task_name: current_task.name.clone(),
-                        }));
-                    }
-                }
-            }
-        }
-    }
-
-    // #72 — refuse the write if the page is locked by someone else.
-    // The GET path acquires the lock for the viewer; if they got
-    // through, this is a no-op. If a second editor saves anyway
-    // (race or curl), they hit a 409-flavored redirect with a flash
-    // explaining who holds the lock. Force-unlock is a separate
-    // POST so accidental clobbers stay impossible.
-    if let Some(actor) = actor {
-        match crate::lock::current(pool, id).await {
-            Ok(Some(lock)) if lock.user_id != actor.id => {
-                let holder = rustango::tenancy::auth::User::objects()
-                    .where_(rustango::tenancy::auth::User::id.eq(lock.user_id))
-                    .fetch(pool)
-                    .await
-                    .ok()
-                    .and_then(|v| v.into_iter().next())
-                    .map(|u| u.username)
-                    .unwrap_or_else(|| format!("user#{}", lock.user_id));
-                return Ok(Err(PageEditRefusal::LockedBy { holder }));
-            }
-            _ => {}
+        if let Some(refusal) = edit_policy_refusal(pool, id, actor).await? {
+            return Ok(Err(refusal));
         }
     }
 
@@ -6173,23 +6040,8 @@ pub(crate) async fn apply_page_edit(
     // the admin form and MCP share one rule. A save with no actor is the
     // CMS's own.
     if let Some(actor) = actor {
-        if crate::page::PageStatus::str_goes_live(&old_status, &page.status) {
-            // A workflow on the page type is only a promise if nobody can
-            // publish around it: only its approval (or a superuser) puts
-            // such a page live. Asked first — "submit it for review" is
-            // the useful answer whatever the actor's rights.
-            if !actor.is_superuser {
-                if let Some(wf) = crate::workflow::review_workflow_for_type(pool, page.page_type_id).await? {
-                    return Ok(Err(PageEditRefusal::ReviewRequired { workflow: wf.name }));
-                }
-            }
-            let req = super::route_perms::Requirement {
-                codename: "cms_page.publish".to_owned(),
-                page: Some((id, crate::permissions::Action::Publish)),
-            };
-            if !super::route_perms::allows_id(pool, actor.id, actor.is_superuser, &req).await {
-                return Ok(Err(PageEditRefusal::PublishDenied));
-            }
+        if let Some(refusal) = go_live_refusal(pool, &page, &old_status, actor).await? {
+            return Ok(Err(refusal));
         }
     }
 
@@ -6694,6 +6546,67 @@ pub(crate) async fn apply_page_edit(
     }))
 }
 
+/// The edit form's flash for a save refused by policy; shared with the
+/// other writes that run the edit policy (revert).
+fn edit_refusal_redirect(id: i64, refusal: PageEditRefusal, headers: &HeaderMap) -> Result<Response, AdminError> {
+    match refusal {
+        PageEditRefusal::WorkflowReview { task_name } => {
+            redirect_named_with_params_and_message_args(
+                "rcms-admin:pages:edit",
+                &[("id", id.to_string())],
+                MsgLevel::Error,
+                "Couldn't save — page is under review on “{name}”. Only reviewers of that step can edit during review.",
+                &[("name", task_name.as_str())],
+                headers,
+            )
+        }
+        PageEditRefusal::LockedBy { holder } => {
+            redirect_named_with_params_and_message_args(
+                "rcms-admin:pages:edit",
+                &[("id", id.to_string())],
+                MsgLevel::Error,
+                "Couldn't save — “{holder}” is editing this page right now. Force-unlock to take over.",
+                &[("holder", holder.as_str())],
+                headers,
+            )
+        }
+        PageEditRefusal::ArchivedUnpublish => {
+            redirect_named_with_params_and_message_args(
+                "rcms-admin:pages:edit",
+                &[("id", id.to_string())],
+                MsgLevel::Error,
+                "Can't unpublish an archived page. Set it back to Published to unarchive, or delete it after unarchiving.",
+                &[],
+                headers,
+            )
+        }
+        PageEditRefusal::PublishDenied => {
+            redirect_named_with_params_and_message(
+                "rcms-admin:pages:edit",
+                &[("id", id.to_string())],
+                MsgLevel::Error,
+                "You don't have permission to publish this page — save it as a draft or submit it for review.",
+                headers,
+            )
+        }
+        PageEditRefusal::ReviewRequired { workflow } => {
+            redirect_named_with_params_and_message_args(
+                "rcms-admin:pages:edit",
+                &[("id", id.to_string())],
+                MsgLevel::Error,
+                "Pages of this type go live after review (“{workflow}”). Save it as a draft and click Submit for review.",
+                &[("workflow", workflow.as_str())],
+                headers,
+            )
+        }
+        // The edit form renders conflicts itself; no other write has a baseline.
+        PageEditRefusal::Conflict { conflicts, .. } => Err(AdminError::Validation(format!(
+            "changed since loaded: {}",
+            conflicts.iter().map(|c| c.field).collect::<Vec<_>>().join(", ")
+        ))),
+    }
+}
+
 pub async fn page_edit_submit(
     State(_state): State<super::AdminState>,
     tenant: Tenant,
@@ -6727,55 +6640,6 @@ pub async fn page_edit_submit(
         unchanged,
     } = match outcome {
         Ok(o) => o,
-        Err(PageEditRefusal::WorkflowReview { task_name }) => {
-            return redirect_named_with_params_and_message_args(
-                "rcms-admin:pages:edit",
-                &[("id", id.to_string())],
-                MsgLevel::Error,
-                "Couldn't save — page is under review on “{name}”. Only reviewers of that step can edit during review.",
-                &[("name", task_name.as_str())],
-                &headers,
-            );
-        }
-        Err(PageEditRefusal::LockedBy { holder }) => {
-            return redirect_named_with_params_and_message_args(
-                "rcms-admin:pages:edit",
-                &[("id", id.to_string())],
-                MsgLevel::Error,
-                "Couldn't save — “{holder}” is editing this page right now. Force-unlock to take over.",
-                &[("holder", holder.as_str())],
-                &headers,
-            );
-        }
-        Err(PageEditRefusal::ArchivedUnpublish) => {
-            return redirect_named_with_params_and_message_args(
-                "rcms-admin:pages:edit",
-                &[("id", id.to_string())],
-                MsgLevel::Error,
-                "Can't unpublish an archived page. Set it back to Published to unarchive, or delete it after unarchiving.",
-                &[],
-                &headers,
-            );
-        }
-        Err(PageEditRefusal::PublishDenied) => {
-            return redirect_named_with_params_and_message(
-                "rcms-admin:pages:edit",
-                &[("id", id.to_string())],
-                MsgLevel::Error,
-                "You don't have permission to publish this page — save it as a draft or submit it for review.",
-                &headers,
-            );
-        }
-        Err(PageEditRefusal::ReviewRequired { workflow }) => {
-            return redirect_named_with_params_and_message_args(
-                "rcms-admin:pages:edit",
-                &[("id", id.to_string())],
-                MsgLevel::Error,
-                "Pages of this type go live after review (“{workflow}”). Save it as a draft and click Submit for review.",
-                &[("workflow", workflow.as_str())],
-                &headers,
-            );
-        }
         Err(PageEditRefusal::Conflict { conflicts, page }) => {
             let conflict = EditConflict { conflicts, page: *page, form: form_map };
             return render_page_edit_form(
@@ -6790,6 +6654,7 @@ pub async fn page_edit_submit(
             )
             .await;
         }
+        Err(refusal) => return edit_refusal_redirect(id, refusal, &headers),
     };
     if unchanged {
         return redirect_after_page_save_with_level(
@@ -6999,140 +6864,48 @@ pub async fn page_delete_submit(
     rustango::extractors::SessionUser(_session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let page = Page::objects()
-        .where_(Page::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-
-    // #556 — archived pages are frozen against deletion (archive is a
-    // preservation lock, not a step toward removal). The editor must
-    // unarchive first.
-    if page.status == crate::page::PageStatus::Archived.as_str() {
-        return redirect_named_with_message_args(
+    let slug = tenant_key(&tenant.org)?;
+    match super::page_ops::delete_page(tenant.pool(), &slug, &_state.cache_invalidator, id).await? {
+        Err(super::page_ops::DeleteRefusal::Archived { title }) => redirect_named_with_message_args(
             "rcms-admin:pages:list",
             MsgLevel::Error,
             "Can't delete “{title}” while archived — unarchive it first.",
-            &[("title", page.title.as_str())],
+            &[("title", title.as_str())],
             &headers,
-        );
-    }
-
-    let child_count: Vec<Page> = Page::objects()
-        .where_(Page::parent_id.eq(id))
-        .fetch(tenant.pool())
-        .await?;
-    if !child_count.is_empty() {
-        let count = child_count.len().to_string();
-        return redirect_named_with_message_plural(
-            "rcms-admin:pages:list",
-            MsgLevel::Error,
-            "Can't delete “{title}” — it has {count} child page(s). Delete or move them first.",
-            child_count.len() as i64,
-            &[("title", page.title.as_str()), ("count", count.as_str())],
-            &headers,
-        );
-    }
-
-    // A hostname pointing at this root has a foreign key to it, so the
-    // delete would fail with an opaque FK error. Refuse with the names
-    // instead — and refuse rather than dropping the mapping, because a
-    // live domain quietly falling back to a different site is a change
-    // only visitors would notice.
-    let serving_hosts = crate::site::hosts_for_root(tenant.pool(), id).await?;
-    if !serving_hosts.is_empty() {
-        let hosts = serving_hosts.join(", ");
-        return redirect_named_with_message_args(
+        ),
+        Err(super::page_ops::DeleteRefusal::HasChildren { title, count }) => {
+            let n = count.to_string();
+            redirect_named_with_message_plural(
+                "rcms-admin:pages:list",
+                MsgLevel::Error,
+                "Can't delete “{title}” — it has {count} child page(s). Delete or move them first.",
+                count as i64,
+                &[("title", title.as_str()), ("count", n.as_str())],
+                &headers,
+            )
+        }
+        Err(super::page_ops::DeleteRefusal::ServesHosts { title, hosts }) => redirect_named_with_message_args(
             "rcms-admin:pages:list",
             MsgLevel::Error,
             "Can't delete “{title}” — it is the root served by {hosts}. Change that on the Sites screen first.",
-            &[("title", page.title.as_str()), ("hosts", hosts.as_str())],
+            &[("title", title.as_str()), ("hosts", hosts.as_str())],
             &headers,
-        );
-    }
-
-    // #75 — promote any aliases of this page to standalone pages
-    // before deleting the source. Each alias inherits a snapshot of
-    // the source's content (title / SEO / status / theme) so its
-    // public URL keeps rendering coherent content after the source
-    // is gone. Without this step the FK guard would refuse the
-    // delete, or worse — aliases would point at a dead row.
-    let aliases: Vec<Page> = Page::objects()
-        .where_(Page::alias_of.eq(id))
-        .fetch(tenant.pool())
-        .await?;
-    let alias_count = aliases.len();
-    let title = page.title.clone();
-    let url_path = page.url_path.clone();
-
-    // #317 — alias promotion + the delete run in one `atomic!` block,
-    // so a failure can't leave aliases promoted against a still-present
-    // source. The #78 cache purge is registered via `on_commit`, so it
-    // fires only once the delete commits — a rollback never evicts a
-    // still-valid public render. The purge runs detached, so the next
-    // visitor sees a 404, not a stale 200, without blocking this
-    // response on the cache round-trip.
-    let invalidator = _state.cache_invalidator.clone();
-    let tenant_slug = tenant_key(&tenant.org)?;
-    let purge_url = url_path.clone();
-    rustango::atomic!(tenant.pool(), |tx| {
-        let mut guard = tx.lock().await?;
-        let tx = &mut *guard;
-        for mut alias in aliases {
-            alias.alias_of = None;
-            alias.title = page.title.clone();
-            alias.seo_title = page.seo_title.clone();
-            alias.seo_description = page.seo_description.clone();
-            alias.status = page.status.clone();
-            alias.published_at = page.published_at;
-            alias.last_published_at = page.last_published_at;
-            alias.theme_id = page.theme_id;
-            alias.show_in_menus = page.show_in_menus;
-            alias.save_tx(tx).await?;
-        }
-        // Revisions, tags, logs… point at the page with no ON DELETE
-        // action; clear them first or the delete fails.
-        crate::page_delete::clear_page_references_tx(tx, id).await?;
-        page.delete_tx(tx).await?;
-        crate::cache_invalidate::invalidate_urls_on_commit(
-            invalidator,
-            tenant_slug,
-            vec![purge_url],
-        );
-        Ok(())
-    })
-    .await?;
-    // #408 — drop the deleted page from the external search index
-    // (no-op when no backend is installed).
-    crate::task_queue::remove_page_search(&tenant.org.slug, id).await;
-    // #553 — redirect rules linked to this page must not keep serving.
-    // Best-effort; the delete already committed.
-    if let Err(e) = crate::redirect::disable_for_page(
-        tenant.pool(),
-        id,
-        &format!("Linked page “{title}” was deleted"),
-    )
-    .await
-    {
-        tracing::warn!(page_id = id, error = %e, "failed to disable redirects for deleted page");
-    }
-    if alias_count > 0 {
-        redirect_named_with_message_plural(
+        ),
+        Ok(done) if done.promoted_aliases > 0 => redirect_named_with_message_plural(
             "rcms-admin:pages:list",
             MsgLevel::Success,
             "Deleted “{title}”. Promoted {count} alias(es) to standalone page(s) with the source's last content.",
-            alias_count as i64,
-            &[("title", title.as_str()), ("count", &alias_count.to_string())],
+            done.promoted_aliases as i64,
+            &[("title", done.title.as_str()), ("count", &done.promoted_aliases.to_string())],
             &headers,
-        )
-    } else {
-        redirect_named_with_message_args(
+        ),
+        Ok(done) => redirect_named_with_message_args(
             "rcms-admin:pages:list",
             MsgLevel::Success,
             "Deleted “{title}”.",
-            &[("title", title.as_str())],
+            &[("title", done.title.as_str())],
             &headers,
-        )
+        ),
     }
 }
 
@@ -7151,87 +6924,39 @@ pub struct MoveForm {
 }
 
 /// POST /cms-admin/pages/{id}/move — change a page's parent +
-/// sort_order via the existing `Page::move_to`. Wraps the cascade so
-/// every descendant's `url_path` is re-materialized.
+/// sort_order through [`super::page_lifecycle::move_page`], which moves the
+/// subtree's URLs with it and checks the placement rules.
 pub async fn page_move_submit(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
     Form(form): Form<MoveForm>,
 ) -> Result<Response, AdminError> {
-    let mut page = Page::objects()
-        .where_(Page::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    let new_parent: Option<Page> = if form.new_parent > 0 {
-        Page::objects()
-            .where_(Page::id.eq(form.new_parent))
-            .first(tenant.pool())
-            .await?
-    } else {
-        None
-    };
-    let old_url_path = page.url_path.clone();
-    let old_descendant_urls: Vec<String> =
-        page.descendants(tenant.pool()).await?.into_iter().map(|d| d.url_path).collect();
-    // One transaction moves the tree and its URLs together (#706).
-    page.move_to(&tenant, new_parent.as_ref()).await?;
-    let new_url_path = page.url_path.clone();
-
-    // #78 — purge the old and new URL of the page and every descendant,
-    // now that the move has committed; detached so the response isn't
-    // blocked on the cache round-trips.
-    let mut urls = old_descendant_urls;
-    urls.push(old_url_path.clone());
-    urls.push(new_url_path.clone());
-    urls.extend(page.descendants(tenant.pool()).await?.into_iter().map(|d| d.url_path));
-    let invalidator = _state.cache_invalidator.clone();
-    let tenant_slug = tenant_key(&tenant.org)?;
-    rustango::__private_runtime::tokio::spawn(async move {
-        crate::task_queue::purge_urls(invalidator, tenant_slug, urls).await;
-    });
-
-    // #192 — audit-log the move.
+    use super::page_lifecycle::MoveRefusal;
     let actor_id = session_user.as_ref().and_then(|u| u.id.get().copied());
-    crate::page_log::record_or_warn(
+    let moved = super::page_lifecycle::move_page(
         tenant.pool(),
+        &tenant_key(&tenant.org)?,
+        &state.cache_invalidator,
         id,
-        crate::page_log::ACTION_MOVE,
+        (form.new_parent > 0).then_some(form.new_parent),
         actor_id,
-        format!(
-            "Moved “{}” from {old_url_path} to {new_url_path}.",
-            page.title
-        ),
-        Some(serde_json::json!({
-            "old_url_path": old_url_path,
-            "new_url_path": new_url_path,
-            "new_parent_id": form.new_parent,
-        })),
     )
-    .await;
-
-    Ok((axum::http::StatusCode::OK, "ok").into_response())
+    .await?;
+    match moved {
+        Ok(_) => Ok((axum::http::StatusCode::OK, "ok").into_response()),
+        Err(MoveRefusal::ParentMissing(pid)) => Err(AdminError::NotFound(pid)),
+        Err(MoveRefusal::Tree(e)) => Err(AdminError::Tree(e)),
+        Err(MoveRefusal::NotAtRoot { type_name, parents }) => Err(AdminError::Validation(format!(
+            "`{type_name}` can't be a root page — it may only be created under: {}",
+            parents.join(", ")
+        ))),
+    }
 }
 
 /// POST /cms-admin/pages/{id}/clone — duplicate the source page as a
-/// draft sibling. The copy carries everything the page stores —
-/// core fields (SEO, OG/Twitter, theme, template override), tags, the
-/// extension row, inline panels and the page-builder body — because it
-/// is saved through the same pipeline as an edit, from the source's
-/// [`crate::page_form::prefill`]. The new row:
-///
-/// - Lives under the same parent as the source.
-/// - Title gets a " (copy)" suffix.
-/// - Slug gets a "-copy" suffix; on conflict with an existing
-///   sibling slug, we suffix `-copy-2`, `-copy-3`, … until unique.
-/// - Status forces back to Draft, with no schedule, so editors review
-///   before publishing.
-/// - Locale-variant pointer cleared (variants stay independent of
-///   any single source).
-///
-/// Subtree clone (source + all descendants) is not supported yet.
+/// draft sibling through [`super::page_lifecycle::clone_page`].
 pub async fn page_clone_submit(
     State(state): State<super::AdminState>,
     tenant: Tenant,
@@ -7239,112 +6964,26 @@ pub async fn page_clone_submit(
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let source = Page::objects()
-        .where_(Page::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-
-    let title = format!("{} (copy)", source.title);
-    let base_slug = source.slug.trim_matches('-').to_owned();
-    let slug = unique_sibling_slug(
-        tenant.pool(),
-        source.parent_id,
-        &format!("{base_slug}-copy"),
-    )
-    .await?;
-
-    let new = crate::tree_ops::NewPage::new(source.page_type_id, title, slug)
-        .with_status(crate::page::PageStatus::Draft)
-        .with_seo(source.seo_title.clone(), source.seo_description.clone());
-
-    let clone = match source.parent_id {
-        Some(pid) => {
-            let parent = Page::objects()
-                .where_(Page::id.eq(pid))
-                .first(tenant.pool())
-                .await?
-                .ok_or(AdminError::NotFound(pid))?;
-            Page::create_child(&tenant, &parent, new).await?
-        }
-        None => Page::create_root(&tenant, new).await?,
-    };
-    let new_id = clone.id.get().copied().unwrap_or_default();
-
-    // Copy the content by saving the source's full form onto the new
-    // row: the edit pipeline writes the core fields, tags, extension,
-    // inline panels and builder body, and captures the first revision
-    // with all of it.
-    let mut form = crate::page_form::prefill(tenant.pool(), &source).await;
-    form.insert("title".into(), clone.title.clone());
-    form.insert("slug".into(), clone.slug.clone());
-    form.insert(
-        "status".into(),
-        crate::page::PageStatus::Draft.as_str().to_owned(),
-    );
-    form.remove("go_live_at");
-    form.remove("expire_at");
     let actor = session_user.as_ref().map(|u| PageEditActor {
         id: u.id.get().copied().unwrap_or_default(),
         username: u.username.clone(),
         is_superuser: u.is_superuser,
     });
-    let saved = apply_page_edit(
+    let cloned = super::page_lifecycle::clone_page(
         tenant.pool(),
         &tenant_key(&tenant.org)?,
         &state.cache_invalidator,
-        None,
-        "",
-        false,
-        new_id,
-        &form,
+        id,
         actor.as_ref(),
     )
     .await?;
-    match saved {
-        // A copy with nothing beyond its title and slug wrote nothing;
-        // it still starts its history with a revision.
-        Ok(o) if o.unchanged => {
-            crate::revision::capture(tenant.pool(), &o.page, actor.as_ref().map(|a| a.id))
-                .await
-                .log_warn("revision not captured; the history has a gap");
-        }
-        Ok(_) => {}
-        // A page created a moment ago has no workflow or editor lock.
-        Err(_) => {
-            return Err(AdminError::Validation(
-                "the copy was created but its content could not be saved".to_owned(),
-            ));
-        }
-    }
-    // #192 — audit-log the clone on BOTH the new row (so the new
-    // page's history shows where it came from) and the source (so
-    // the source's history records its descendants).
-    let actor_id = session_user.as_ref().and_then(|u| u.id.get().copied());
-    crate::page_log::record_or_warn(
-        tenant.pool(),
-        new_id,
-        crate::page_log::ACTION_COPY,
-        actor_id,
-        format!("Cloned from “{}” (page #{id}).", source.title),
-        Some(serde_json::json!({ "source_page_id": id })),
-    )
-    .await;
-    crate::page_log::record_or_warn(
-        tenant.pool(),
-        id,
-        crate::page_log::ACTION_COPY,
-        actor_id,
-        format!("Cloned to new draft page #{new_id}."),
-        Some(serde_json::json!({ "clone_page_id": new_id })),
-    )
-    .await;
+    let new_id = cloned.page.id.get().copied().unwrap_or_default();
     redirect_named_with_params_and_message_args(
         "rcms-admin:pages:edit",
         &[("id", new_id.to_string())],
         MsgLevel::Success,
         "Cloned “{title}” as a draft. Review before publishing.",
-        &[("title", source.title.as_str())],
+        &[("title", cloned.source_title.as_str())],
         &headers,
     )
 }
@@ -7368,131 +7007,72 @@ pub struct PrivacyForm {
 }
 
 pub async fn page_privacy_submit(
-    State(_state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
-    rustango::extractors::SessionUser(_session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
     Form(form): Form<PrivacyForm>,
 ) -> Result<Response, AdminError> {
-    use rustango::sql::Auto;
-    let existing = crate::view_restriction::direct_for_page(tenant.pool(), id).await?;
-    if form.kind == "none" {
-        if let Some(row) = existing {
-            row.delete(tenant.pool()).await?;
-            return redirect_named_with_params_and_message(
-                "rcms-admin:pages:edit",
-                &[("id", id.to_string())],
-                MsgLevel::Success,
-                "Removed view restriction — page is now public.",
-                &headers,
-            );
-        }
-        return redirect_named_with_params_and_message(
+    use super::page_lifecycle::{PrivacyDone, PrivacyInput, PrivacyRefusal};
+    use crate::view_restriction::RestrictionKind;
+    let input = PrivacyInput {
+        kind: &form.kind,
+        password: &form.password,
+        group_ids: form.group_ids.split(',').filter_map(|s| s.trim().parse::<i64>().ok()).collect(),
+        codenames: form
+            .codenames
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    };
+    let edit = [("id", id.to_string())];
+    match super::page_lifecycle::set_privacy(tenant.pool(), id, input).await? {
+        Ok(PrivacyDone::Removed) => redirect_named_with_params_and_message(
             "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
+            &edit,
+            MsgLevel::Success,
+            "Removed view restriction — page is now public.",
+            &headers,
+        ),
+        Ok(PrivacyDone::NothingToRemove) => redirect_named_with_params_and_message(
+            "rcms-admin:pages:edit",
+            &edit,
             MsgLevel::Info,
             "No restriction to remove.",
             &headers,
-        );
+        ),
+        Ok(PrivacyDone::Set(kind)) => redirect_named_with_params_and_message_args(
+            "rcms-admin:pages:edit",
+            &edit,
+            MsgLevel::Success,
+            match kind {
+                RestrictionKind::Login => "Only signed-in people can see this page now.",
+                RestrictionKind::Groups => "Only the chosen roles can see this page now.",
+                RestrictionKind::Permission => "Only people with the chosen permissions can see this page now.",
+                RestrictionKind::Password => "This page asks for a password now.",
+            },
+            &[],
+            &headers,
+        ),
+        Err(PrivacyRefusal::UnknownKind(kind)) => {
+            Err(AdminError::Validation(format!("unknown restriction kind `{kind}`")))
+        }
+        Err(PrivacyRefusal::PasswordRequiredToSwitch) => redirect_named_with_params_and_message(
+            "rcms-admin:pages:edit",
+            &edit,
+            MsgLevel::Error,
+            "Password is required when switching the restriction kind to password.",
+            &headers,
+        ),
+        Err(PrivacyRefusal::PasswordRequired) => redirect_named_with_params_and_message(
+            "rcms-admin:pages:edit",
+            &edit,
+            MsgLevel::Error,
+            "Password is required for password-protected pages.",
+            &headers,
+        ),
     }
-    let Some(kind) = crate::view_restriction::RestrictionKind::parse(&form.kind) else {
-        return Err(AdminError::Validation(format!(
-            "unknown restriction kind `{}`",
-            form.kind
-        )));
-    };
-    let password_hash = match kind {
-        crate::view_restriction::RestrictionKind::Password => {
-            // Reuse the existing hash when the editor left the
-            // field blank on a page that's already password-
-            // protected — lets them flip groups/login back to
-            // password without remembering the original.
-            if form.password.is_empty() {
-                if let Some(row) = &existing {
-                    if row.kind == kind.as_str() {
-                        row.password_hash.clone()
-                    } else {
-                        return redirect_named_with_params_and_message(
-                            "rcms-admin:pages:edit",
-                            &[("id", id.to_string())],
-                            MsgLevel::Error,
-                            "Password is required when switching the restriction kind to password.",
-                            &headers,
-                        );
-                    }
-                } else {
-                    return redirect_named_with_params_and_message(
-                        "rcms-admin:pages:edit",
-                        &[("id", id.to_string())],
-                        MsgLevel::Error,
-                        "Password is required for password-protected pages.",
-                        &headers,
-                    );
-                }
-            } else {
-                crate::passwords::hash(&form.password).await
-                    .map_err(|e| AdminError::Validation(format!("password hash failed: {e}")))?
-            }
-        }
-        _ => String::new(),
-    };
-    let group_ids: Vec<i64> = if matches!(kind, crate::view_restriction::RestrictionKind::Groups) {
-        form.group_ids
-            .split(',')
-            .filter_map(|s| s.trim().parse::<i64>().ok())
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let group_json = serde_json::json!(group_ids);
-    let codenames: Vec<String> =
-        if matches!(kind, crate::view_restriction::RestrictionKind::Permission) {
-            form.codenames
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect()
-        } else {
-            Vec::new()
-        };
-    let codenames_json = serde_json::json!(codenames);
-    match existing {
-        Some(mut row) => {
-            row.kind = kind.as_str().to_owned();
-            row.password_hash = password_hash;
-            row.group_ids = group_json;
-            row.codenames = codenames_json;
-            row.save(tenant.pool()).await?;
-        }
-        None => {
-            let mut row = crate::view_restriction::PageViewRestriction {
-                id: Auto::Unset,
-                page_id: id,
-                kind: kind.as_str().to_owned(),
-                password_hash,
-                group_ids: group_json,
-                codenames: codenames_json,
-                created_at: Auto::Unset,
-                updated_at: Auto::Unset,
-            };
-            row.insert(tenant.pool()).await?;
-        }
-    }
-    redirect_named_with_params_and_message_args(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        match kind {
-            crate::view_restriction::RestrictionKind::Login => "Only signed-in people can see this page now.",
-            crate::view_restriction::RestrictionKind::Groups => "Only the chosen roles can see this page now.",
-            crate::view_restriction::RestrictionKind::Permission => "Only people with the chosen permissions can see this page now.",
-            crate::view_restriction::RestrictionKind::Password => "This page asks for a password now.",
-        },
-        &[],
-        &headers,
-    )
 }
 
 // =====================================================================
@@ -7685,7 +7265,7 @@ pub async fn page_alias_submit(
     }
 
     let base_slug = source.slug.trim_matches('-').to_owned();
-    let slug = unique_sibling_slug(
+    let slug = super::page_lifecycle::unique_sibling_slug(
         tenant.pool(),
         source.parent_id,
         &if base_slug.is_empty() {
@@ -8624,118 +8204,53 @@ pub async fn page_sessions_json(
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
 }
 
-/// Pick a slug not already used by any sibling under `parent_id`.
-/// Tries `desired`, then `desired-2`, `desired-3`, … up to 100
-/// attempts. Returns the first available one.
-async fn unique_sibling_slug(
-    pool: &rustango::sql::Pool,
-    parent_id: Option<i64>,
-    desired: &str,
-) -> Result<String, AdminError> {
-    use rustango::core::Column as _;
-    let qs = Page::objects().order_by(&[("slug", false)]);
-    let siblings: Vec<Page> = match parent_id {
-        Some(pid) => qs.where_(Page::parent_id.eq(pid)).fetch(pool).await?,
-        None => qs.where_(Page::parent_id.is_null()).fetch(pool).await?,
-    };
-    let taken: std::collections::HashSet<String> = siblings.into_iter().map(|p| p.slug).collect();
-    if !taken.contains(desired) {
-        return Ok(desired.to_owned());
-    }
-    for n in 2..=100 {
-        let candidate = format!("{desired}-{n}");
-        if !taken.contains(&candidate) {
-            return Ok(candidate);
-        }
-    }
-    Err(AdminError::Validation(
-        "Could not allocate a unique slug for the clone — over 100 siblings share the same base."
-            .to_owned(),
-    ))
-}
-
-/// POST /cms-admin/pages/{id}/revert/{rev_id} — replace the page's
-/// mutable fields with those from the given revision, then capture a
-/// NEW revision recording the revert. URL-shaped fields (slug, path,
-/// depth, parent_id, sort_order) are NOT reverted — moving the page
-/// is a tree-ops concern, not a content concern.
+/// POST /cms-admin/pages/{id}/revert/{rev_id} — restore the page's content
+/// and status from the given revision through
+/// [`super::page_lifecycle::revert_page`], under the same policy as a save.
 ///
 /// Returns to the edit form afterward so the editor can verify the
 /// state and continue editing.
 pub async fn page_revert_submit(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path((id, rev_id)): Path<(i64, i64)>,
 ) -> Result<Response, AdminError> {
-    let mut page = Page::objects()
-        .where_(Page::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    let rev = crate::revision::Revision::objects()
-        .where_(crate::revision::Revision::id.eq(rev_id))
-        .where_(crate::revision::Revision::page_id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(rev_id))?;
-
-    // Decode the snapshot into a Page shell. Tree-shape fields
-    // (parent_id, path, depth, sort_order, slug, url_path) are
-    // preserved from the LIVE row — a revert restores content +
-    // status, not tree placement.
-    let snapshot: Page = match serde_json::from_value(rev.snapshot.clone()) {
-        Ok(p) => p,
-        Err(e) => {
-            return Ok((
-                axum::http::StatusCode::BAD_REQUEST,
-                format!("revision snapshot could not be decoded: {e}"),
-            )
-                .into_response());
-        }
-    };
-
-    let old_url_path = page.url_path.clone();
-    page.title = snapshot.title;
-    page.page_type_id = snapshot.page_type_id;
-    page.status = snapshot.status;
-    page.published_at = snapshot.published_at;
-    page.go_live_at = snapshot.go_live_at;
-    page.expire_at = snapshot.expire_at;
-    page.seo_title = snapshot.seo_title;
-    page.seo_description = snapshot.seo_description;
-    page.robots_index = snapshot.robots_index;
-    page.sitemap_priority = snapshot.sitemap_priority;
-
-    let mut tx = transaction_pool(tenant.pool()).await?;
-    page.save_tx(&mut tx).await?;
-    tx.commit().await?;
-    crate::revision::capture(tenant.pool(), &page, None)
-        .await
-        .log_warn("revision not captured; the history has a gap");
-
-    let _ = old_url_path; // TTL-based cache propagation per rustango::cache_page
-                          // #192 — audit log the restore.
-    let actor_id = session_user.as_ref().and_then(|u| u.id.get().copied());
-    crate::page_log::record_or_warn(
+    use super::page_lifecycle::RevertRefusal;
+    let actor = session_user.as_ref().map(|u| PageEditActor {
+        id: u.id.get().copied().unwrap_or_default(),
+        username: u.username.clone(),
+        is_superuser: u.is_superuser,
+    });
+    let reverted = super::page_lifecycle::revert_page(
         tenant.pool(),
+        &tenant_key(&tenant.org)?,
+        &state.cache_invalidator,
         id,
-        crate::page_log::ACTION_RESTORE,
-        actor_id,
-        format!("Reverted to revision #{}.", rev.sequence),
-        Some(serde_json::json!({ "revision_id": rev_id, "sequence": rev.sequence })),
+        rev_id,
+        actor.as_ref(),
     )
-    .await;
-    let sequence_str = rev.sequence.to_string();
-    redirect_named_with_params_and_message_args(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        "Reverted to revision #{sequence}.",
-        &[("sequence", sequence_str.as_str())],
-        &headers,
-    )
+    .await?;
+    match reverted {
+        Ok(done) => {
+            let sequence_str = done.sequence.to_string();
+            redirect_named_with_params_and_message_args(
+                "rcms-admin:pages:edit",
+                &[("id", id.to_string())],
+                MsgLevel::Success,
+                "Reverted to revision #{sequence}.",
+                &[("sequence", sequence_str.as_str())],
+                &headers,
+            )
+        }
+        Err(RevertRefusal::Snapshot(e)) => Ok((
+            axum::http::StatusCode::BAD_REQUEST,
+            format!("revision snapshot could not be decoded: {e}"),
+        )
+            .into_response()),
+        Err(RevertRefusal::Policy(refusal)) => edit_refusal_redirect(id, refusal, &headers),
+    }
 }
 
 // =====================================================================
@@ -8998,28 +8513,18 @@ pub async fn page_preview(
 /// GET /cms-admin/pages/{id}/preview-token — mint a short-lived
 /// signed preview token so a decoupled / headless frontend can fetch
 /// this page's DRAFT via `/api/v2/pages/{id}/?preview_token=…`. Returns
-/// JSON `{token, expires_at, api_path}`. Auth is enforced by the admin
-/// router's login guard.
+/// JSON `{token, expires_at, api_path, frontend_url}`. Auth is enforced by
+/// the admin router's login guard.
 pub async fn page_preview_token(
     tenant: Tenant,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let exists = Page::objects()
-        .where_(Page::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .is_some();
-    if !exists {
-        return Err(AdminError::NotFound(id));
-    }
-    // 1-hour token: long enough to click through + iterate, short
-    // enough to bound exposure of an unpublished page.
-    let expires = chrono::Utc::now().timestamp() + PREVIEW_TOKEN_TTL_SECS;
-    let token = crate::preview_token::mint(&tenant_key(&tenant.org)?, id, expires);
+    let link = super::page_lifecycle::preview_link(tenant.pool(), &tenant_key(&tenant.org)?, id).await?;
     Ok(Json(serde_json::json!({
-        "token": token,
-        "expires_at": expires,
-        "api_path": format!("/api/v2/pages/{id}/?preview_token={token}"),
+        "token": link.token,
+        "expires_at": link.expires_at,
+        "api_path": link.api_path,
+        "frontend_url": link.frontend_url,
     }))
     .into_response())
 }
@@ -9899,44 +9404,9 @@ pub async fn snippet_revert_submit(
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path((id, sequence)): Path<(i64, i32)>,
 ) -> Result<Response, AdminError> {
-    let Some(rev) = crate::snippet::revision_by_sequence(tenant.pool(), id, sequence).await? else {
+    let captured_by = session_user.as_ref().and_then(|u| u.id.get().copied());
+    if super::content_ops::revert_snippet(tenant.pool(), id, sequence, captured_by).await?.is_none() {
         return Err(AdminError::NotFound(id));
-    };
-    let mut snippet = crate::snippet::Snippet::objects()
-        .where_(crate::snippet::Snippet::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    // Re-hydrate from the snapshot — title / body / slug / data /
-    // folder_path / type_name. Skip primary key + audit timestamps.
-    let snap = &rev.snapshot;
-    if let Some(v) = snap.get("title").and_then(|v| v.as_str()) {
-        snippet.title = v.to_owned();
-    }
-    if let Some(v) = snap.get("slug").and_then(|v| v.as_str()) {
-        snippet.slug = v.to_owned();
-    }
-    if let Some(v) = snap.get("body_markdown").and_then(|v| v.as_str()) {
-        snippet.body_markdown = v.to_owned();
-    }
-    if let Some(v) = snap.get("folder_path").and_then(|v| v.as_str()) {
-        snippet.folder_path = v.to_owned();
-    }
-    if let Some(v) = snap.get("type_name").and_then(|v| v.as_str()) {
-        snippet.type_name = v.to_owned();
-    }
-    if let Some(v) = snap.get("data") {
-        snippet.data = v.clone();
-    }
-    snippet.save(tenant.pool()).await?;
-    // Capture the revert itself so the timeline shows it.
-    if let Some(handler) = crate::library::find_handler(&snippet.type_name) {
-        if handler.revisions_enabled() {
-            let captured_by = session_user.as_ref().and_then(|u| u.id.get().copied());
-            crate::snippet::capture_revision(tenant.pool(), &snippet, captured_by)
-                .await
-                .log_warn("revision not captured; the history has a gap");
-        }
     }
     let sequence_str = sequence.to_string();
     redirect_named_with_params_and_message_args(
@@ -10333,7 +9803,7 @@ pub async fn media_crop_submit(
                 .where_(crate::rendition::MediaRendition::content_hash.eq(old_hash))
                 .fetch(tenant.pool())
                 .await?;
-            purge_renditions(tenant.pool(), &tenant.org.slug, stale).await?;
+            super::media_ops::purge_renditions(tenant.pool(), &tenant.org.slug, stale).await?;
             let crop_w = form.crop_w.to_string();
             let crop_h = form.crop_h.to_string();
             redirect_named_with_params_and_message_args(
@@ -10441,9 +9911,7 @@ pub async fn media_replace_submit(
     Path(id): Path<i64>,
     mut multipart: axum::extract::Multipart,
 ) -> Result<Response, AdminError> {
-    use sha2::{Digest, Sha256};
-
-    let mut media = Media::objects()
+    let media = Media::objects()
         .where_(Media::id.eq(id))
         .first(tenant.pool())
         .await?
@@ -10458,7 +9926,7 @@ pub async fn media_replace_submit(
     {
         if field.name().unwrap_or("") == "file" {
             if let Some(fname) = field.file_name() {
-                filename = sanitize_filename(fname);
+                filename = fname.to_owned();
             }
             bytes = field
                 .bytes()
@@ -10469,86 +9937,9 @@ pub async fn media_replace_submit(
             let _ = field.bytes().await;
         }
     }
-    if filename.is_empty() || bytes.is_empty() {
-        return Err(AdminError::Upload("no file submitted".into()));
-    }
-
-    let new_mime = mime_guess::from_path(&filename)
-        .first_or_octet_stream()
-        .essence_str()
-        .to_owned();
-    refuse_active_upload(&new_mime)?;
-    // Replacing an image with a non-image (or vice versa) would
-    // silently break every consumer that branches on `kind`.
-    let new_kind = Media::classify_mime(&new_mime).to_owned();
-    if new_kind != media.kind {
-        return Err(AdminError::Validation(format!(
-            "Replacement kind `{new_kind}` does not match existing `{}` — replace must keep the media type.",
-            media.kind
-        )));
-    }
-
-    // EXIF strip + decode for dimensions, same as the upload path.
-    let (stored, decoded_dims) =
-        crate::rendition::strip_exif_off_runtime(bytes, new_mime.clone()).await;
-    bytes = stored;
-
-    let mut hasher = Sha256::new();
-    hasher.update(&bytes);
-    let digest = hasher.finalize();
-    let new_hash = digest.iter().fold(String::with_capacity(64), |mut acc, b| {
-        use std::fmt::Write as _;
-        let _ = write!(acc, "{b:02x}");
-        acc
-    });
-
-    let new_storage_key = format!("{}-{}", &new_hash[..16.min(new_hash.len())], filename);
-    crate::media_storage::disk_for(&tenant.org.slug)
-        .save(
-            &crate::media_storage::key(&tenant.org.slug, &new_storage_key),
-            &bytes,
-        )
-        .await
-        .map_err(|e| AdminError::Upload(format!("write: {e}")))?;
-
-    let old_storage_key = media.storage_key.clone();
-    let old_hash = media.content_hash.clone();
-
-    let (new_w, new_h): (Option<i32>, Option<i32>) = decoded_dims
-        .map(|(w, h)| (Some(w as i32), Some(h as i32)))
-        .unwrap_or((None, None));
-
-    media.filename = filename;
-    media.storage_key = new_storage_key;
-    media.content_hash = new_hash;
-    media.mime = new_mime;
-    media.size = bytes.len() as i64;
-    media.width = new_w;
-    media.height = new_h;
-    media.save(tenant.pool()).await?;
-
-    // Best-effort cleanup of the old file on disk. Only remove when
-    // the storage_key actually changed — content-addressed naming
-    // means an identical replacement reuses the same path.
-    if old_storage_key != media.storage_key {
-        crate::media_storage::disk_for(&tenant.org.slug)
-            .delete(&crate::media_storage::key(
-                &tenant.org.slug,
-                &old_storage_key,
-            ))
-            .await
-            .log_warn("stored file not deleted; the blob is orphaned");
-    }
-
-    // Purge renditions for the old content_hash so the next request
-    // regenerates from the replacement bytes.
-    if old_hash != media.content_hash {
-        let stale = crate::rendition::MediaRendition::objects()
-            .where_(crate::rendition::MediaRendition::content_hash.eq(old_hash))
-            .fetch(tenant.pool())
-            .await?;
-        purge_renditions(tenant.pool(), &tenant.org.slug, stale).await?;
-    }
+    super::media_ops::replace_media(tenant.pool(), &tenant.org.slug, media, &filename, bytes)
+        .await?
+        .map_err(|r| r.0)?;
 
     redirect_named_with_params_and_message(
         "rcms-admin:media:edit",
@@ -10671,43 +10062,21 @@ pub async fn media_edit_submit(
     if media.kind != "image" {
         return Err(AdminError::NotFound(id));
     }
-    media.title = form.title.trim().to_owned();
-    media.alt_text = form.alt_text.trim().to_owned();
-    media.description = form.description.trim().to_owned();
-
     let parse_fraction = |raw: Option<&str>| -> Option<f32> {
         raw.map(str::trim)
             .filter(|s| !s.is_empty())
             .and_then(|s| s.parse::<f32>().ok())
-            .map(|f| f.clamp(0.0, 1.0))
     };
-    let new_x = parse_fraction(form.focal_point_x.as_deref());
-    let new_y = parse_fraction(form.focal_point_y.as_deref());
-    let focal_changed = media.focal_point_x != new_x || media.focal_point_y != new_y;
-    media.focal_point_x = new_x;
-    media.focal_point_y = new_y;
-    media.save(tenant.pool()).await?;
-
-    // Invalidate rendition cache rows + delete their on-disk bytes
-    // so subsequent requests regenerate with the new focal point.
-    if focal_changed {
-        let renditions: Vec<crate::rendition::MediaRendition> =
-            crate::rendition::MediaRendition::objects()
-                .where_(
-                    crate::rendition::MediaRendition::content_hash.eq(media.content_hash.clone()),
-                )
-                .fetch(tenant.pool())
-                .await?;
-        for r in renditions {
-            // Best-effort delete of the on-disk bytes; the DB row
-            // delete is what counts (next render miss regenerates).
-            crate::media_storage::disk_for(&tenant.org.slug)
-                .delete(&crate::media_storage::key(&tenant.org.slug, &r.storage_key))
-                .await
-                .log_warn("stored file not deleted; the blob is orphaned");
-            r.delete(tenant.pool()).await?;
-        }
-    }
+    let edit = super::media_ops::MediaEdit {
+        title: form.title,
+        alt_text: form.alt_text,
+        description: form.description,
+        focal_point_x: parse_fraction(form.focal_point_x.as_deref()),
+        focal_point_y: parse_fraction(form.focal_point_y.as_deref()),
+        collection_id: media.collection_id,
+    };
+    let focal_changed =
+        super::media_ops::update_media(tenant.pool(), &tenant.org.slug, &mut media, edit).await?;
     redirect_named_with_params_and_message(
         "rcms-admin:media:edit",
         &[("id", id.to_string())],
@@ -10758,21 +10127,9 @@ pub async fn media_unused_report(
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
 ) -> Result<Response, AdminError> {
-    let all_media: Vec<Media> = Media::objects()
-        .order_by(&[("uploaded_at", true)])
-        .fetch(tenant.pool())
-        .await?;
-    // In use anywhere: pages (code extensions and page-builder data,
-    // blocks included), library elements, site settings.
-    let used = crate::media_usage::used(tenant.pool()).await?;
-
-    // Media rows whose id isn't in use are unused.
-    let unused: Vec<&Media> = all_media
-        .iter()
-        .filter(|m| m.id.get().copied().is_some_and(|id| !used.contains(&id)))
-        .collect();
-
-    let unused_view: Vec<serde_json::Value> = unused
+    let report = super::media_ops::unused_media(tenant.pool()).await?;
+    let unused_view: Vec<serde_json::Value> = report
+        .unused
         .iter()
         .map(|m| {
             serde_json::json!({
@@ -10792,8 +10149,8 @@ pub async fn media_unused_report(
     add_chrome(&mut ctx, &tenant, "media-unused", session_user.as_ref()).await;
     add_admin_theme(&mut ctx, tenant.pool()).await;
     ctx.insert("unused", &unused_view);
-    ctx.insert("total_media", &all_media.len());
-    ctx.insert("used_count", &used.len());
+    ctx.insert("total_media", &report.total);
+    ctx.insert("used_count", &report.used);
     render_with_csrf(&state, &headers, "rcms_admin/media_unused.html", &mut ctx)
 }
 
@@ -10823,7 +10180,7 @@ pub async fn media_unused_bulk_delete(
             .fetch(tenant.pool())
             .await?;
         for m in rows {
-            delete_media(tenant.pool(), &tenant.org.slug, m).await?;
+            super::media_ops::delete_media(tenant.pool(), &tenant.org.slug, m).await?;
             deleted += 1;
         }
     }
@@ -11424,7 +10781,7 @@ pub async fn media_upload_staged_cancel(
 /// namespace). Serving neutralises every type already; this keeps such
 /// files out of the library in the first place. SVG stays allowed — it is
 /// served under a no-script CSP.
-fn refuse_active_upload(mime: &str) -> Result<(), AdminError> {
+pub(super) fn refuse_active_upload(mime: &str) -> Result<(), AdminError> {
     let active = matches!(
         mime,
         "text/html"
@@ -11673,39 +11030,6 @@ pub async fn media_upload_submit(
     Ok(Redirect::to(redirect).into_response())
 }
 
-/// Remove `renditions` — their stored files (best effort) and rows.
-async fn purge_renditions(
-    pool: &rustango::sql::Pool,
-    org_slug: &str,
-    renditions: Vec<crate::rendition::MediaRendition>,
-) -> Result<(), AdminError> {
-    for r in renditions {
-        crate::media_storage::disk_for(org_slug)
-            .delete(&crate::media_storage::key(org_slug, &r.storage_key))
-            .await
-            .log_warn("stored file not deleted; the blob is orphaned");
-        r.delete(pool).await?;
-    }
-    Ok(())
-}
-
-/// Delete a media item: its renditions first (they reference it, so the
-/// row can't go while they exist), then its stored file, then the row.
-async fn delete_media(pool: &rustango::sql::Pool, org_slug: &str, row: Media) -> Result<(), AdminError> {
-    let renditions = crate::rendition::MediaRendition::objects()
-        .where_(crate::rendition::MediaRendition::media_id.eq(row.id.get().copied().unwrap_or_default()))
-        .fetch(pool)
-        .await?;
-    purge_renditions(pool, org_slug, renditions).await?;
-    // Best-effort storage cleanup — a missing object is not fatal.
-    crate::media_storage::disk_for(org_slug)
-        .delete(&crate::media_storage::key(org_slug, &row.storage_key))
-        .await
-        .log_warn("stored file not deleted; the blob is orphaned");
-    row.delete(pool).await?;
-    Ok(())
-}
-
 /// POST /cms-admin/media/{id}/delete — drop a media row.
 pub async fn media_delete_submit(
     State(_state): State<super::AdminState>,
@@ -11722,11 +11046,11 @@ pub async fn media_delete_submit(
     } else {
         "/cms-admin/documents"
     };
-    delete_media(tenant.pool(), &tenant.org.slug, row).await?;
+    super::media_ops::delete_media(tenant.pool(), &tenant.org.slug, row).await?;
     Ok(Redirect::to(redirect).into_response())
 }
 
-fn sanitize_filename(raw: &str) -> String {
+pub(super) fn sanitize_filename(raw: &str) -> String {
     raw.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
@@ -11894,7 +11218,7 @@ pub async fn forms_list(
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
 ) -> Result<Response, AdminError> {
     let pool = tenant.pool();
-    let rows = forms_list_rows(pool).await?;
+    let rows = super::content_ops::forms_list_rows(pool).await?;
 
     let mut ctx = Context::new();
     add_chrome(&mut ctx, &tenant, "forms", session_user.as_ref()).await;
@@ -11902,65 +11226,6 @@ pub async fn forms_list(
     ctx.insert("rows", &rows);
     ctx.insert("total", &rows.len());
     render_with_csrf(&state, &headers, "rcms_admin/forms_list.html", &mut ctx)
-}
-
-/// Core of [`forms_list`] — the row model (per-form field count, submission
-/// count, latest submission, action URLs), split out so unit tests can drive
-/// it with an in-memory pool.
-pub(crate) async fn forms_list_rows(
-    pool: &rustango::sql::Pool,
-) -> Result<Vec<serde_json::Value>, AdminError> {
-    let mut forms: Vec<crate::snippet::Snippet> = crate::snippet::Snippet::objects()
-        .where_(crate::snippet::Snippet::type_name.eq("form".to_owned()))
-        .fetch(pool)
-        .await?;
-    // Newest-edited first.
-    forms.sort_by(|a, b| {
-        b.updated_at
-            .get()
-            .cloned()
-            .cmp(&a.updated_at.get().cloned())
-    });
-
-    // Per-form submission count + latest submission, grouped in Rust — the
-    // tri-dialect pattern used by `counts_by_type` / the pages `child_counts`
-    // (no SQL GROUP BY helper in the codebase).
-    let entries: Vec<crate::forms::submit::FormEntry> = crate::forms::submit::FormEntry::objects()
-        .fetch(pool)
-        .await?;
-    let mut counts: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
-    let mut last_at: std::collections::HashMap<i64, String> = std::collections::HashMap::new();
-    for e in &entries {
-        *counts.entry(e.form_snippet_id).or_default() += 1;
-        if let Some(at) = e.submitted_at.get() {
-            let s = at.format("%Y-%m-%d %H:%M").to_string();
-            let slot = last_at.entry(e.form_snippet_id).or_default();
-            if s > *slot {
-                *slot = s;
-            }
-        }
-    }
-
-    let rows: Vec<serde_json::Value> = forms
-        .iter()
-        .map(|s| {
-            let id = s.id.get().copied().unwrap_or_default();
-            let parsed = crate::forms::schema::parse(&s.data).unwrap_or_default();
-            serde_json::json!({
-                "id": id,
-                "title": s.title,
-                "slug": s.slug,
-                "fields": parsed.field_count(),
-                "submissions": counts.get(&id).copied().unwrap_or(0),
-                "last_submission": last_at.get(&id).cloned().unwrap_or_default(),
-                "updated_at": s.updated_at.get().map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default(),
-                "build_url": format!("/cms-admin/forms/{id}/build"),
-                "submissions_url": format!("/cms-admin/forms/{id}/submissions"),
-                "delete_url": format!("/cms-admin/library/{id}/delete"),
-            })
-        })
-        .collect();
-    Ok(rows)
 }
 
 /// GET `/cms-admin/forms/{id}/build` — the visual form builder editor.
@@ -12097,6 +11362,20 @@ pub struct FormPageTypeCreate {
     pub workflow: String,
 }
 
+impl FormPageTypeCreate {
+    fn as_input(&self) -> super::page_ops::PageTypeInput<'_> {
+        let list = |raw: &str| raw.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
+        super::page_ops::PageTypeInput {
+            verbose_name: &self.verbose_name,
+            type_name: &self.type_name,
+            allowed_parents: list(&self.allowed_parents),
+            allowed_children: list(&self.allowed_children),
+            view_mode: &self.view_mode,
+            workflow: &self.workflow,
+        }
+    }
+}
+
 /// Component builder submit: builder `schema` (a `{nodes:[…]}` blob)
 /// plus the component metadata fields.
 #[derive(Debug, Deserialize)]
@@ -12202,39 +11481,12 @@ pub async fn form_build_submit(
     Path(id): Path<i64>,
     Form(form): Form<FormBuildSubmit>,
 ) -> Result<Response, AdminError> {
-    let mut snippet = crate::snippet::Snippet::objects()
-        .where_(crate::snippet::Snippet::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    if snippet.type_name != "form" {
-        return Err(AdminError::NotFound(id));
-    }
-    let mut parsed = crate::forms::schema::parse_str(&form.schema)
+    let mut snippet = super::content_ops::form_snippet(tenant.pool(), id).await?;
+    let parsed = crate::forms::schema::parse_str(&form.schema)
         .map_err(|e| AdminError::Validation(format!("invalid form schema: {e}")))?;
-    parsed.sanitize_rich_text();
-    let mut warnings = crate::forms::schema::validate(&parsed);
     // FB-15 — saving stores a DRAFT; the published (public) form is untouched
     // until Publish.
-    snippet.data = crate::forms::schema::save_draft_value(&snippet.data, &parsed);
-    snippet.save(tenant.pool()).await?;
-    // Keep the notification target in step with the recipients typed into
-    // form settings, so the two cannot disagree about who gets told.
-    if let Err(e) = crate::notify::targets::sync_form_email(
-        tenant.pool(),
-        id,
-        &snippet.title,
-        &parsed.settings.notify_emails,
-    )
-    .await
-    {
-        tracing::warn!(
-            target: "rustango_cms::notify",
-            error = %e, form_id = id,
-            "could not sync the form's email notification target"
-        );
-        warnings.push(format!("Email notifications are off: {e}."));
-    }
+    let warnings = super::content_ops::save_form_draft(tenant.pool(), &mut snippet, parsed).await?;
     let (level, msg) = if warnings.is_empty() {
         (MsgLevel::Success, "Draft saved.".to_owned())
     } else {
@@ -12262,27 +11514,11 @@ pub async fn form_publish_submit(
     Path(id): Path<i64>,
     Form(form): Form<FormBuildSubmit>,
 ) -> Result<Response, AdminError> {
-    let mut snippet = crate::snippet::Snippet::objects()
-        .where_(crate::snippet::Snippet::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    if snippet.type_name != "form" {
-        return Err(AdminError::NotFound(id));
-    }
-    let mut parsed = crate::forms::schema::parse_str(&form.schema)
+    let mut snippet = super::content_ops::form_snippet(tenant.pool(), id).await?;
+    let parsed = crate::forms::schema::parse_str(&form.schema)
         .map_err(|e| AdminError::Validation(format!("invalid form schema: {e}")))?;
-    parsed.sanitize_rich_text();
-    snippet.data = crate::forms::schema::publish_value(&parsed);
-    snippet.save(tenant.pool()).await?;
-    if let Some(h) = crate::library::find_handler(&snippet.type_name) {
-        if h.revisions_enabled() {
-            let uid = session_user.as_ref().and_then(|u| u.id.get().copied());
-            crate::snippet::capture_revision(tenant.pool(), &snippet, uid)
-                .await
-                .log_warn("revision not captured; the history has a gap");
-        }
-    }
+    let uid = session_user.as_ref().and_then(|u| u.id.get().copied());
+    super::content_ops::publish_form(tenant.pool(), &mut snippet, parsed, uid).await?;
     redirect_named_with_params_and_message(
         "rcms-admin:forms:build",
         &[("id", id.to_string())],
@@ -12290,107 +11526,6 @@ pub async fn form_publish_submit(
         "Form published — the live form is now up to date.",
         &headers,
     )
-}
-
-/// Shared loader for the submissions views: the form
-/// snippet, its parsed schema's value-columns, the entries, and a
-/// source-page-id → url_path map for provenance links.
-async fn load_form_submissions(
-    pool: &rustango::sql::Pool,
-    form_id: i64,
-    paging: Option<&crate::admin::pagination::PageQuery>,
-) -> Result<
-    (
-        crate::snippet::Snippet,
-        Vec<(String, String)>,
-        Vec<crate::forms::submit::FormEntry>,
-        std::collections::HashMap<i64, String>,
-        Option<crate::admin::pagination::Window>,
-    ),
-    AdminError,
-> {
-    use crate::forms::submit::FormEntry;
-    let snippet = crate::snippet::Snippet::objects()
-        .where_(crate::snippet::Snippet::id.eq(form_id))
-        .where_(crate::snippet::Snippet::type_name.eq("form".to_owned()))
-        .first(pool)
-        .await?
-        .ok_or(AdminError::NotFound(form_id))?;
-    let form = crate::forms::schema::parse(&snippet.data).unwrap_or_default();
-    let columns: Vec<(String, String)> = form
-        .fields()
-        .filter(|f| f.field_type.collects_value() && !f.key.is_empty())
-        .map(|f| {
-            (
-                f.key.clone(),
-                if f.label.is_empty() {
-                    f.key.clone()
-                } else {
-                    f.label.clone()
-                },
-            )
-        })
-        .collect();
-    // The list shows one page of submissions (#627); the CSV export
-    // passes no paging and gets them all.
-    let listed = || {
-        FormEntry::objects()
-            .where_(FormEntry::form_snippet_id.eq(form_id))
-            // `id` breaks timestamp ties, so pages never repeat or skip rows.
-            .order_by(&[("submitted_at", true), ("id", true)])
-    };
-    let (entries, window): (Vec<FormEntry>, _) = match paging {
-        Some(q) => {
-            let total = listed().count(pool).await?;
-            let w = q.window(usize::try_from(total).unwrap_or_default());
-            (listed().limit(w.limit).offset(w.offset).fetch(pool).await?, Some(w))
-        }
-        None => (listed().fetch(pool).await?, None),
-    };
-    // Resolve source pages for provenance links.
-    let mut page_urls = std::collections::HashMap::new();
-    let ids: std::collections::BTreeSet<i64> = entries
-        .iter()
-        .map(|e| e.source_page_id)
-        .filter(|i| *i != 0)
-        .collect();
-    if !ids.is_empty() {
-        // Only the pages the submissions came from, not the whole tree;
-        // in chunks, so a CSV export over many source pages stays under
-        // every backend's bind-parameter limit.
-        let ids: Vec<i64> = ids.into_iter().collect();
-        for chunk in ids.chunks(500) {
-            match crate::page::Page::objects()
-                .where_(crate::page::Page::id.is_in(chunk.to_vec()))
-                .fetch(pool)
-                .await
-            {
-                Ok(pages) => {
-                    for p in pages {
-                        if let Some(pid) = p.id.get().copied() {
-                            page_urls.insert(pid, p.url_path.clone());
-                        }
-                    }
-                }
-                Err(e) => tracing::warn!(target: "rustango_cms::admin", error = %e, "source-page lookup failed"),
-            }
-        }
-    }
-    Ok((snippet, columns, entries, page_urls, window))
-}
-
-/// Render one submission answer cell from the `data_json` value.
-fn submission_cell(data: &serde_json::Value, key: &str) -> String {
-    match data.get(key) {
-        Some(serde_json::Value::Array(items)) => items
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect::<Vec<_>>()
-            .join("; "),
-        Some(serde_json::Value::String(s)) => s.clone(),
-        Some(other) => other.to_string(),
-        None => String::new(),
-    }
 }
 
 /// GET `/cms-admin/forms/{id}/submissions` — the per-form submission
@@ -12404,30 +11539,23 @@ pub async fn form_submissions_list(
     Query(paging): Query<crate::admin::pagination::PageQuery>,
     axum::extract::RawQuery(raw_query): axum::extract::RawQuery,
 ) -> Result<Response, AdminError> {
-    let (snippet, columns, entries, page_urls, window) =
-        load_form_submissions(tenant.pool(), id, Some(&paging)).await?;
-    let pagination = window.map(|w| w.context).unwrap_or_default();
-    // Which columns are file uploads → render those cells as download links.
-    let parsed = crate::forms::schema::parse(&snippet.data).unwrap_or_default();
-    let file_keys: std::collections::HashSet<String> = parsed
-        .fields()
-        .filter(|f| matches!(f.field_type, crate::forms::schema::FieldType::File))
-        .map(|f| f.key.clone())
-        .collect();
+    // One page of submissions (#627); the CSV export gets them all.
+    let total = super::content_ops::count_submissions(tenant.pool(), id).await?;
+    let window = paging.window(total);
+    let super::content_ops::FormSubmissions { form: snippet, columns, file_keys, entries, page_urls } =
+        super::content_ops::form_submissions(tenant.pool(), id, Some((window.limit, window.offset))).await?;
+    let pagination = window.context;
     let rows: Vec<serde_json::Value> = entries
         .iter()
         .map(|e| {
             let cells: Vec<serde_json::Value> = columns
                 .iter()
                 .map(|(k, _)| {
-                    let v = submission_cell(&e.data_json, k);
+                    let v = super::content_ops::submission_cell(&e.data_json, k);
                     if file_keys.contains(k) && !v.is_empty() {
                         // value is the storage key; display the filename part.
-                        let name = v.splitn(2, '-').nth(1).unwrap_or(&v).to_owned();
-                        serde_json::json!({
-                            "value": name,
-                            "url": format!("/cms-admin/forms/{id}/submissions/file/{v}"),
-                        })
+                        let (name, url) = super::content_ops::submission_file(id, &v);
+                        serde_json::json!({ "value": name, "url": url })
                     } else {
                         serde_json::json!({ "value": v })
                     }
@@ -12491,7 +11619,8 @@ pub async fn form_submissions_csv(
     tenant: Tenant,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let (snippet, columns, entries, page_urls, _) = load_form_submissions(tenant.pool(), id, None).await?;
+    let super::content_ops::FormSubmissions { form: snippet, columns, entries, page_urls, .. } =
+        super::content_ops::form_submissions(tenant.pool(), id, None).await?;
     let mut out = String::new();
     out.push_str("submitted_at,source_page,ip");
     for (_, label) in &columns {
@@ -12520,7 +11649,7 @@ pub async fn form_submissions_csv(
         out.push_str(&csv_escape(&e.ip));
         for (k, _) in &columns {
             out.push(',');
-            out.push_str(&csv_escape(&submission_cell(&e.data_json, k)));
+            out.push_str(&csv_escape(&super::content_ops::submission_cell(&e.data_json, k)));
         }
         out.push('\n');
     }
@@ -13720,7 +12849,7 @@ fn step_already_decided(page_id: i64, headers: &HeaderMap) -> Result<Response, A
     )
 }
 
-async fn user_is_in_role(
+pub(super) async fn user_is_in_role(
     pool: &rustango::sql::Pool,
     user_id: i64,
     role_id: i64,
@@ -13736,138 +12865,123 @@ async fn user_is_in_role(
     Ok(!rows.is_empty())
 }
 
+/// The admin's view of a workflow transition: the session user acts,
+/// and the outcome becomes a flash message on the page editor.
+fn workflow_env<'a>(
+    state: &'a super::AdminState,
+    pool: &'a rustango::sql::Pool,
+    tenant: &'a rustango::tenancy::TenantSlug,
+) -> super::workflow_actions::WorkflowEnv<'a> {
+    super::workflow_actions::WorkflowEnv {
+        pool,
+        tenant,
+        invalidator: &state.cache_invalidator,
+        mailer: state.mailer.as_deref(),
+        mailer_from: &state.mailer_from,
+    }
+}
+
+fn workflow_flash(
+    id: i64,
+    outcome: Result<super::workflow_actions::WorkflowDone, super::workflow_actions::WorkflowRefusal>,
+    headers: &HeaderMap,
+) -> Result<Response, AdminError> {
+    use super::workflow_actions::{WorkflowDone as D, WorkflowRefusal as R};
+    let edit = [("id", id.to_string())];
+    let flash = |level: MsgLevel, msg: &str, args: &[(&str, &str)]| {
+        redirect_named_with_params_and_message_args("rcms-admin:pages:edit", &edit, level, msg, args, headers)
+    };
+    match outcome {
+        Ok(D::Submitted { first_task }) => flash(
+            MsgLevel::Success,
+            "Submitted for review — first step: “{name}”.",
+            &[("name", first_task.as_str())],
+        ),
+        Ok(D::Advanced { task, next_task }) => redirect_named_with_params_and_message(
+            "rcms-admin:pages:edit",
+            &edit,
+            MsgLevel::Success,
+            &format!("Approved “{task}” — moved to “{next_task}”."),
+            headers,
+        ),
+        Ok(D::Finished { task }) => redirect_named_with_params_and_message(
+            "rcms-admin:pages:edit",
+            &edit,
+            MsgLevel::Success,
+            &format!("Approved “{task}” — workflow complete, page published."),
+            headers,
+        ),
+        Ok(D::Rejected { task }) => flash(
+            MsgLevel::Success,
+            "Rejected “{name}” — page returned to author for changes.",
+            &[("name", task.as_str())],
+        ),
+        Ok(D::Cancelled) => flash(MsgLevel::Success, "Workflow cancelled.", &[]),
+        Err(R::PageTypeMissing) => flash(MsgLevel::Error, "Page type row not found.", &[]),
+        Err(R::NotBound) => flash(
+            MsgLevel::Error,
+            "This page type isn't bound to a workflow — nothing to submit.",
+            &[],
+        ),
+        Err(R::WorkflowMissing { slug }) => flash(
+            MsgLevel::Error,
+            "Workflow `{slug}` not found or inactive — ask an admin to enable it.",
+            &[("slug", slug.as_str())],
+        ),
+        Err(R::NoSteps) => flash(
+            MsgLevel::Error,
+            "Workflow has no review steps yet — ask an admin to add at least one step.",
+            &[],
+        ),
+        Err(R::AlreadyInReview) => flash(MsgLevel::Warning, "This page is already under review.", &[]),
+        Err(R::NoActiveReview) => flash(MsgLevel::Error, "No active workflow on this page.", &[]),
+        Err(R::NoCurrentTask) => flash(
+            MsgLevel::Error,
+            "Workflow has no current task — refresh the page.",
+            &[],
+        ),
+        Err(R::NotInRole { task, approving: true }) => flash(
+            MsgLevel::Error,
+            "Only members of the task's role can approve “{name}”.",
+            &[("name", task.as_str())],
+        ),
+        Err(R::NotInRole { task, approving: false }) => flash(
+            MsgLevel::Error,
+            "Only members of the task's role can reject “{name}”.",
+            &[("name", task.as_str())],
+        ),
+        Err(R::AlreadyDecided) => step_already_decided(id, headers),
+        Err(R::CommentRequired) => flash(
+            MsgLevel::Error,
+            "Say what should change — the author sees it in the review history.",
+            &[],
+        ),
+    }
+}
+
 pub async fn page_workflow_submit(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let Some(viewer_id) = session_user.as_ref().and_then(|u| u.id.get().copied()) else {
+    let Some(user) = session_user.as_ref() else {
         return Ok(unauthorized_no_session());
     };
-    let page = Page::objects()
-        .where_(Page::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    // Resolve the page-type → workflow slug.
-    let pts: Vec<PageType> = PageType::objects()
-        .where_(PageType::id.eq(page.page_type_id))
-        .fetch(tenant.pool())
-        .await?;
-    let Some(pt) = pts.into_iter().next() else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Page type row not found.",
-            &headers,
-        );
+    let actor = super::workflow_actions::WorkflowActor {
+        id: user.id.get().copied().unwrap_or_default(),
+        username: &user.username,
+        is_superuser: user.is_superuser,
     };
-    let Some(slug) = pt.workflow_name() else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "This page type isn't bound to a workflow — nothing to submit.",
-            &headers,
-        );
-    };
-    let Some(workflow) = crate::workflow::find_by_name(tenant.pool(), &slug).await? else {
-        return redirect_named_with_params_and_message_args(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Workflow `{slug}` not found or inactive — ask an admin to enable it.",
-            &[("slug", slug.as_str())],
-            &headers,
-        );
-    };
-    let tasks = crate::workflow::tasks_for(
-        tenant.pool(),
-        workflow.id.get().copied().unwrap_or_default(),
-    )
-    .await?;
-    if tasks.is_empty() {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Workflow has no review steps yet — ask an admin to add at least one step.",
-            &headers,
-        );
-    }
-    // Only block when an in-progress review already exists. A
-    // `needs_changes` row means the prior cycle was rejected; the
-    // author is allowed to resubmit, which leaves the rejected row
-    // as audit history and starts a fresh cycle.
-    if let Some(active) = crate::workflow::active_state_for_page(tenant.pool(), id).await? {
-        if active.status == crate::workflow::WorkflowStatus::InProgress.as_str() {
-            return redirect_named_with_params_and_message(
-                "rcms-admin:pages:edit",
-                &[("id", id.to_string())],
-                MsgLevel::Warning,
-                "This page is already under review.",
-                &headers,
-            );
-        }
-    }
-    crate::workflow::submit_for_review(tenant.pool(), id, &workflow, &tasks, viewer_id).await?;
-    // The submitter waits for the verdict now; their edit lock would
-    // only stop the reviewer from editing.
-    crate::lock::release(tenant.pool(), id, viewer_id)
-        .await
-        .log_warn("editor lock not released on submit");
-
-    // #192 — audit log the workflow submission.
-    crate::page_log::record_or_warn(
-        tenant.pool(),
-        id,
-        crate::page_log::ACTION_WORKFLOW_SUBMIT,
-        Some(viewer_id),
-        format!(
-            "Submitted for review — workflow “{}”, first step “{}”.",
-            workflow.name, tasks[0].name
-        ),
-        Some(serde_json::json!({
-            "workflow_id": workflow.id.get().copied(),
-            "workflow_name": workflow.name,
-            "first_task": tasks[0].name,
-        })),
-    )
-    .await;
-
-    // #85 — notify the first task's reviewers that a review is
-    // waiting. No-op when no mailer is wired into AdminState.
-    notify_workflow(
-        _state.mailer.as_deref(),
-        &_state.mailer_from,
-        tenant.pool(),
-        &tenant.org.slug,
-        "submit",
-        &workflow.name,
-        &page.title,
-        id,
-        Some(&tasks[0].name),
-        session_user.as_ref().map(|u| u.username.as_str()),
-        None,
-        WorkflowRecipients::Role(tasks[0].role_id),
-    )
-    .await;
-
-    redirect_named_with_params_and_message_args(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        "Submitted for review — first step: “{name}”.",
-        &[("name", tasks[0].name.as_str())],
-        &headers,
-    )
+    let slug = tenant_key(&tenant.org)?;
+    let outcome =
+        super::workflow_actions::submit(&workflow_env(&state, tenant.pool(), &slug), &actor, id).await?;
+    workflow_flash(id, outcome, &headers)
 }
 
 /// Recipient selector for [`notify_workflow`].
-enum WorkflowRecipients {
+pub(super) enum WorkflowRecipients {
     /// Members of a single role (reviewers on the active task).
     Role(i64),
     /// A single user — used to notify the original submitter on
@@ -13880,7 +12994,7 @@ enum WorkflowRecipients {
 /// body, and hands off to the framework's `Mailer`. No-op if the
 /// AdminState has no mailer attached.
 #[allow(clippy::too_many_arguments)]
-async fn notify_workflow(
+pub(super) async fn notify_workflow(
     mailer: Option<&dyn rustango::email::Mailer>,
     from: &str,
     pool: &rustango::sql::Pool,
@@ -13934,439 +13048,82 @@ async fn notify_workflow(
 }
 
 pub async fn page_workflow_approve(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
     Form(form): Form<WorkflowDecisionForm>,
 ) -> Result<Response, AdminError> {
-    let Some(viewer) = session_user.as_ref() else {
+    let Some(user) = session_user.as_ref() else {
         return Ok(unauthorized_no_session());
     };
-    let viewer_id = viewer.id.get().copied().unwrap_or_default();
-    let Some(mut state) = crate::workflow::active_state_for_page(tenant.pool(), id).await? else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "No active workflow on this page.",
-            &headers,
-        );
+    let actor = super::workflow_actions::WorkflowActor {
+        id: user.id.get().copied().unwrap_or_default(),
+        username: &user.username,
+        is_superuser: user.is_superuser,
     };
-    let tasks = crate::workflow::tasks_for(tenant.pool(), state.workflow_id).await?;
-    let Some(current_task) = state
-        .current_task_id
-        .and_then(|tid| tasks.iter().find(|t| t.id.get().copied() == Some(tid)))
-    else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Workflow has no current task — refresh the page.",
-            &headers,
-        );
-    };
-    if !viewer.is_superuser
-        && !user_is_in_role(tenant.pool(), viewer_id, current_task.role_id).await?
-    {
-        return redirect_named_with_params_and_message_args(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Only members of the task's role can approve “{name}”.",
-            &[("name", current_task.name.as_str())],
-            &headers,
-        );
-    }
-    if form.task_id.is_some_and(|t| current_task.id.get().copied() != Some(t)) {
-        return step_already_decided(id, &headers);
-    }
-    // Capture submitter_id + page title BEFORE the transition so we
-    // can route the notification on Finished.
-    let submitter_id = state.requested_by;
-    let page_title: String = Page::objects()
-        .where_(Page::id.eq(id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|p| p.title)
-        .unwrap_or_else(|| format!("page #{id}"));
-    let workflow_name: String = crate::workflow::Workflow::objects()
-        .where_(crate::workflow::Workflow::id.eq(state.workflow_id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|w| w.name)
-        .unwrap_or_else(|| "Workflow".to_owned());
-    let outcome = crate::workflow::approve_current(
-        tenant.pool(),
-        &mut state,
-        &tasks,
-        viewer_id,
-        &form.comment,
-    )
-    .await?;
-    let msg = match outcome {
-        crate::workflow::ApproveOutcome::AlreadyDecided => {
-            return step_already_decided(id, &headers);
-        }
-        crate::workflow::ApproveOutcome::Advanced { next_task_id } => {
-            let next = tasks
-                .iter()
-                .find(|t| t.id.get().copied() == Some(next_task_id));
-            let next_name = next.map(|t| t.name.as_str()).unwrap_or("next step");
-            // #85 — notify reviewers of the new current step.
-            if let Some(nt) = next {
-                notify_workflow(
-                    _state.mailer.as_deref(),
-                    &_state.mailer_from,
-                    tenant.pool(),
-                    &tenant.org.slug,
-                    "approve_advance",
-                    &workflow_name,
-                    &page_title,
-                    id,
-                    Some(&nt.name),
-                    Some(&viewer.username),
-                    Some(&form.comment),
-                    WorkflowRecipients::Role(nt.role_id),
-                )
-                .await;
-            }
-            // #192 — audit log the approve-advance.
-            crate::page_log::record_or_warn(
-                tenant.pool(),
-                id,
-                crate::page_log::ACTION_WORKFLOW_APPROVE,
-                Some(viewer_id),
-                format!(
-                    "Approved “{}” — advanced to “{next_name}”.",
-                    current_task.name
-                ),
-                Some(serde_json::json!({
-                    "outcome": "advanced",
-                    "task_name": current_task.name,
-                    "next_task_name": next_name,
-                    "comment": form.comment,
-                })),
-            )
-            .await;
-            format!("Approved “{}” — moved to “{next_name}”.", current_task.name)
-        }
-        crate::workflow::ApproveOutcome::Finished => {
-            // Changes to the live page held for this review go live now,
-            // through the normal save path.
-            if let Some(pending) = crate::pending_change::for_page(tenant.pool(), id).await? {
-                match apply_page_edit(
-                    tenant.pool(),
-                    &tenant_key(&tenant.org)?,
-                    &_state.cache_invalidator,
-                    _state.mailer.as_deref(),
-                    &_state.mailer_from,
-                    false,
-                    id,
-                    &pending.form_map(),
-                    None,
-                )
-                .await
-                {
-                    Ok(Ok(_)) => crate::pending_change::discard(tenant.pool(), id).await?,
-                    Ok(Err(_)) | Err(_) => {
-                        tracing::warn!(page_id = id, "held change could not be applied on approval");
-                    }
-                }
-            }
-            // Auto-publish on workflow completion.
-            if let Some(mut page) = Page::objects()
-                .where_(Page::id.eq(id))
-                .first(tenant.pool())
-                .await?
-            {
-                page.status = crate::page::PageStatus::Published.as_str().to_owned();
-                let now = chrono::Utc::now();
-                if page.published_at.is_none() {
-                    page.published_at = Some(now);
-                }
-                // #251 — workflow-finish publish bumps last-publish.
-                page.last_published_at = Some(now);
-                page.save(tenant.pool()).await?;
-                // #692 — the same go-live effects as any other publish
-                // (search index + after_publish_page hooks), and the page's
-                // cached URL goes too: it used to keep serving the old copy.
-                crate::page::went_live_effects(tenant.pool(), &tenant.org.slug, &page, Some(viewer_id)).await;
-                crate::task_queue::purge_urls(
-                    _state.cache_invalidator.clone(),
-                    tenant_key(&tenant.org)?,
-                    vec![page.url_path.clone()],
-                )
-                .await;
-                // #115 — notify-on-publish subscribers.
-                crate::page_subscription::notify_publish(
-                    _state.mailer.as_deref(),
-                    &_state.mailer_from,
-                    tenant.pool(),
-                    &tenant.org.slug,
-                    id,
-                    &page.title,
-                    &page.url_path,
-                    Some(&viewer.username),
-                )
-                .await;
-            }
-            // #85 — notify the submitter that their submission shipped.
-            notify_workflow(
-                _state.mailer.as_deref(),
-                &_state.mailer_from,
-                tenant.pool(),
-                &tenant.org.slug,
-                "approve_finish",
-                &workflow_name,
-                &page_title,
-                id,
-                Some(&current_task.name),
-                Some(&viewer.username),
-                Some(&form.comment),
-                WorkflowRecipients::User(submitter_id),
-            )
-            .await;
-            // #192 — audit log the workflow-finish approval + the
-            // auto-publish it triggered.
-            crate::page_log::record_or_warn(
-                tenant.pool(),
-                id,
-                crate::page_log::ACTION_WORKFLOW_APPROVE,
-                Some(viewer_id),
-                format!(
-                    "Approved “{}” — workflow complete; page auto-published.",
-                    current_task.name
-                ),
-                Some(serde_json::json!({
-                    "outcome": "finished",
-                    "task_name": current_task.name,
-                    "comment": form.comment,
-                })),
-            )
-            .await;
-            crate::page_log::record_or_warn(
-                tenant.pool(),
-                id,
-                crate::page_log::ACTION_PUBLISH,
-                Some(viewer_id),
-                "Published via workflow approval.",
-                Some(serde_json::json!({ "via": "workflow" })),
-            )
-            .await;
-            format!(
-                "Approved “{}” — workflow complete, page published.",
-                current_task.name
-            )
-        }
-    };
-    redirect_named_with_params_and_message(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        &msg,
-        &headers,
-    )
+    let slug = tenant_key(&tenant.org)?;
+    let env = workflow_env(&state, tenant.pool(), &slug);
+    let outcome = super::workflow_actions::approve(&env, &actor, id, &form.comment, form.task_id).await?;
+    workflow_flash(id, outcome, &headers)
 }
 
 pub async fn page_workflow_reject(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
     Form(form): Form<WorkflowDecisionForm>,
 ) -> Result<Response, AdminError> {
-    let Some(viewer) = session_user.as_ref() else {
+    let Some(user) = session_user.as_ref() else {
         return Ok(unauthorized_no_session());
     };
-    let viewer_id = viewer.id.get().copied().unwrap_or_default();
-    let Some(mut state) = crate::workflow::active_state_for_page(tenant.pool(), id).await? else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "No active workflow on this page.",
-            &headers,
-        );
+    let actor = super::workflow_actions::WorkflowActor {
+        id: user.id.get().copied().unwrap_or_default(),
+        username: &user.username,
+        is_superuser: user.is_superuser,
     };
-    let tasks = crate::workflow::tasks_for(tenant.pool(), state.workflow_id).await?;
-    let Some(current_task) = state
-        .current_task_id
-        .and_then(|tid| tasks.iter().find(|t| t.id.get().copied() == Some(tid)))
-    else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Workflow has no current task — refresh the page.",
-            &headers,
-        );
-    };
-    if !viewer.is_superuser
-        && !user_is_in_role(tenant.pool(), viewer_id, current_task.role_id).await?
-    {
-        return redirect_named_with_params_and_message_args(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Only members of the task's role can reject “{name}”.",
-            &[("name", current_task.name.as_str())],
-            &headers,
-        );
-    }
-    if form.task_id.is_some_and(|t| current_task.id.get().copied() != Some(t)) {
-        return step_already_decided(id, &headers);
-    }
-    if form.comment.trim().is_empty() {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Error,
-            "Say what should change — the author sees it in the review history.",
-            &headers,
-        );
-    }
-    let submitter_id = state.requested_by;
-    let workflow_id = state.workflow_id;
-    if !crate::workflow::reject_current(tenant.pool(), &mut state, viewer_id, &form.comment).await? {
-        return step_already_decided(id, &headers);
-    }
-    // #192 — audit log the rejection.
-    crate::page_log::record_or_warn(
-        tenant.pool(),
-        id,
-        crate::page_log::ACTION_WORKFLOW_REJECT,
-        Some(viewer_id),
-        format!("Rejected “{}” — changes requested.", current_task.name),
-        Some(serde_json::json!({
-            "task_name": current_task.name,
-            "comment": form.comment,
-        })),
-    )
-    .await;
-    // #85 — notify the submitter that changes are requested.
-    let workflow_name: String = crate::workflow::Workflow::objects()
-        .where_(crate::workflow::Workflow::id.eq(workflow_id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|w| w.name)
-        .unwrap_or_else(|| "Workflow".to_owned());
-    let page_title: String = Page::objects()
-        .where_(Page::id.eq(id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|p| p.title)
-        .unwrap_or_else(|| format!("page #{id}"));
-    notify_workflow(
-        _state.mailer.as_deref(),
-        &_state.mailer_from,
-        tenant.pool(),
-        &tenant.org.slug,
-        "reject",
-        &workflow_name,
-        &page_title,
-        id,
-        Some(&current_task.name),
-        Some(&viewer.username),
-        Some(&form.comment),
-        WorkflowRecipients::User(submitter_id),
-    )
-    .await;
-    redirect_named_with_params_and_message_args(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        "Rejected “{name}” — page returned to author for changes.",
-        &[("name", current_task.name.as_str())],
-        &headers,
-    )
+    let slug = tenant_key(&tenant.org)?;
+    let env = workflow_env(&state, tenant.pool(), &slug);
+    let outcome = super::workflow_actions::reject(&env, &actor, id, &form.comment, form.task_id).await?;
+    workflow_flash(id, outcome, &headers)
 }
 
 pub async fn page_workflow_cancel(
-    State(_state): State<super::AdminState>,
+    State(state): State<super::AdminState>,
     tenant: Tenant,
     headers: HeaderMap,
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let Some(viewer_id) = session_user.as_ref().and_then(|u| u.id.get().copied()) else {
+    let Some(user) = session_user.as_ref() else {
         return Ok(unauthorized_no_session());
     };
-    let Some(mut state) = crate::workflow::active_state_for_page(tenant.pool(), id).await? else {
-        return redirect_named_with_params_and_message(
-            "rcms-admin:pages:edit",
-            &[("id", id.to_string())],
-            MsgLevel::Warning,
-            "This page isn't currently under review.",
-            &headers,
-        );
+    let actor = super::workflow_actions::WorkflowActor {
+        id: user.id.get().copied().unwrap_or_default(),
+        username: &user.username,
+        is_superuser: user.is_superuser,
     };
-    let submitter_id = state.requested_by;
-    let workflow_id = state.workflow_id;
-    crate::workflow::cancel(tenant.pool(), &mut state, viewer_id).await?;
-    // #192 — audit log the cancellation.
-    crate::page_log::record_or_warn(
-        tenant.pool(),
-        id,
-        crate::page_log::ACTION_WORKFLOW_CANCEL,
-        Some(viewer_id),
-        "Workflow cancelled.",
-        Some(serde_json::json!({ "workflow_id": workflow_id })),
-    )
-    .await;
-    // #85 — notify the submitter the review was cancelled. No-op
-    // when the submitter is the canceller themselves (the mailer
-    // still sends but the user's inbox is the audit trail).
-    let workflow_name: String = crate::workflow::Workflow::objects()
-        .where_(crate::workflow::Workflow::id.eq(workflow_id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|w| w.name)
-        .unwrap_or_else(|| "Workflow".to_owned());
-    let page_title: String = Page::objects()
-        .where_(Page::id.eq(id))
-        .fetch(tenant.pool())
-        .await
-        .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|p| p.title)
-        .unwrap_or_else(|| format!("page #{id}"));
-    let actor_username = session_user.as_ref().map(|u| u.username.as_str());
-    notify_workflow(
-        _state.mailer.as_deref(),
-        &_state.mailer_from,
-        tenant.pool(),
-        &tenant.org.slug,
-        "cancel",
-        &workflow_name,
-        &page_title,
-        id,
-        None,
-        actor_username,
-        None,
-        WorkflowRecipients::User(submitter_id),
-    )
-    .await;
-    redirect_named_with_params_and_message(
-        "rcms-admin:pages:edit",
-        &[("id", id.to_string())],
-        MsgLevel::Success,
-        "Workflow cancelled.",
-        &headers,
-    )
+    let slug = tenant_key(&tenant.org)?;
+    let outcome =
+        super::workflow_actions::cancel(&workflow_env(&state, tenant.pool(), &slug), &actor, id).await?;
+    match outcome {
+        // Cancelling with no review open was a warning here, not an error.
+        Err(super::workflow_actions::WorkflowRefusal::NoActiveReview) => {
+            redirect_named_with_params_and_message(
+                "rcms-admin:pages:edit",
+                &[("id", id.to_string())],
+                MsgLevel::Warning,
+                "This page isn't currently under review.",
+                &headers,
+            )
+        }
+        other => workflow_flash(id, other, &headers),
+    }
 }
+
 
 // =====================================================================
 // Per-page audit log CSV export (#192)
@@ -19900,76 +18657,20 @@ pub struct RedirectForm {
 }
 
 impl RedirectForm {
-    fn parsed_permanent(&self) -> bool {
-        self.is_permanent.is_some()
+    fn parsed_page_id(raw: Option<&str>) -> Option<i64> {
+        raw.and_then(|s| s.trim().parse::<i64>().ok()).filter(|id| *id > 0)
     }
-    fn parsed_overrides_live(&self) -> bool {
-        self.overrides_live.is_some()
-    }
-    fn parsed_page_id(raw: &Option<String>) -> Option<i64> {
-        raw.as_deref()
-            .and_then(|s| s.trim().parse::<i64>().ok())
-            .filter(|id| *id > 0)
-    }
-    fn parsed_from_page_id(&self) -> Option<i64> {
-        Self::parsed_page_id(&self.from_page_id)
-    }
-    fn parsed_to_page_id(&self) -> Option<i64> {
-        Self::parsed_page_id(&self.to_page_id)
-    }
-}
 
-/// Resolve the effective from/to paths for a redirect form:
-/// a picked source page snapshots its CURRENT `url_path` into
-/// `from_path`; a picked destination page snapshots into `to_path`
-/// (display/fallback — the serve path re-resolves it live). Returns
-/// `(from_path, to_path)`; typed values pass through when no page is
-/// picked.
-async fn redirect_form_paths(
-    pool: &rustango::sql::Pool,
-    form: &RedirectForm,
-) -> Result<(String, String), AdminError> {
-    let mut from = form.from_path.trim().to_owned();
-    let mut to = form.to_path.trim().to_owned();
-    if let Some(pid) = form.parsed_from_page_id() {
-        if let Some(p) = Page::objects().where_(Page::id.eq(pid)).first(pool).await? {
-            from = p.url_path;
+    fn into_input(self) -> super::redirect_ops::RedirectInput {
+        super::redirect_ops::RedirectInput {
+            from_page_id: Self::parsed_page_id(self.from_page_id.as_deref()),
+            to_page_id: Self::parsed_page_id(self.to_page_id.as_deref()),
+            is_permanent: self.is_permanent.is_some(),
+            overrides_live: self.overrides_live.is_some(),
+            note: self.note.unwrap_or_default(),
+            from_path: self.from_path,
+            to_path: self.to_path,
         }
-    }
-    if let Some(pid) = form.parsed_to_page_id() {
-        if let Some(p) = Page::objects().where_(Page::id.eq(pid)).first(pool).await? {
-            to = p.url_path;
-        }
-    }
-    Ok((from, to))
-}
-
-/// Save-time shadow check: a non-override rule whose
-/// `from_path` matches a PUBLISHED page will never serve (live pages
-/// win). Returns `true` when shadowed so the submit handlers can
-/// flash a warning instead of a plain success.
-async fn redirect_is_shadowed(tenant: &Tenant, from_path: &str, overrides_live: bool) -> bool {
-    if overrides_live || crate::redirect::is_wildcard(from_path) {
-        // Wildcards are meant to span subtrees (which may include live
-        // pages); "shadow" only applies to exact non-override rules.
-        return false;
-    }
-    matches!(
-        crate::resolver::resolve_path(tenant, from_path).await,
-        Ok(Some(_))
-    )
-}
-
-/// Reject a `from_path` with more than one `*`; a single glob
-/// (typically `path/*` or `*/path`) is the supported shape. Also reject a
-/// rule whose destination matches its own from-path.
-fn redirect_pattern_error(from_path: &str, to_path: &str) -> Option<&'static str> {
-    if from_path.matches('*').count() > 1 {
-        Some("The from-path may contain at most one “*” wildcard (e.g. /old/* or */feed).")
-    } else if crate::redirect::redirect_loops(from_path, to_path) {
-        Some("That redirect points back at its own from-path, so visitors would loop.")
-    } else {
-        None
     }
 }
 
@@ -20011,11 +18712,7 @@ pub async fn redirect_list(
 
     let needle = q.q.as_deref().unwrap_or("").trim().to_lowercase();
     if !needle.is_empty() {
-        all.retain(|r| {
-            r.from_path.to_lowercase().contains(&needle)
-                || r.to_path.to_lowercase().contains(&needle)
-                || r.note.to_lowercase().contains(&needle)
-        });
+        all.retain(|r| super::redirect_ops::search_matches(r, &needle));
     }
 
     // Chip counts reflect the search-filtered set (before the status filter).
@@ -20122,65 +18819,38 @@ pub async fn redirect_new_submit(
     rustango::extractors::SessionUser(_session_user): rustango::extractors::SessionUser,
     Form(form): Form<RedirectForm>,
 ) -> Result<Response, AdminError> {
-    use rustango::sql::Auto;
-    let (from, to) = redirect_form_paths(tenant.pool(), &form).await?;
-    if from.is_empty() || to.is_empty() {
-        return redirect_named_with_message(
-            "rcms-admin:redirects:list",
-            MsgLevel::Error,
-            "From-path and to-path are both required.",
-            &headers,
-        );
-    }
-    if let Some(msg) = redirect_pattern_error(&from, &to) {
-        return redirect_named_with_message(
-            "rcms-admin:redirects:list",
-            MsgLevel::Error,
-            msg,
-            &headers,
-        );
-    }
-    let overrides_live = form.parsed_overrides_live();
-    let is_permanent = form.parsed_permanent();
-    let from_page_id = form.parsed_from_page_id();
-    let to_page_id = form.parsed_to_page_id();
-    let mut row = crate::redirect::Redirect {
-        id: Auto::Unset,
-        from_path: from,
-        to_path: to,
-        is_permanent,
-        note: form.note.unwrap_or_default().trim().to_owned(),
-        hit_count: 0,
-        overrides_live,
-        from_page_id,
-        to_page_id,
-        is_active: true,
-        disabled_reason: String::new(),
-        last_hit_at: None,
-        created_at: Auto::Unset,
-        updated_at: Auto::Unset,
-    };
-    row.insert(tenant.pool()).await?;
-    redirect_save_response(&tenant, &row, overrides_live, true, &headers).await
+    let saved = super::redirect_ops::save_redirect(tenant.pool(), None, form.into_input(), false).await?;
+    redirect_save_response(saved, true, &headers)
 }
 
-/// Shared post-save flash for redirect create/edit: a strong warning
-/// for a wildcard override (it can shadow many live pages), a warning
-/// for an exact non-override rule shadowed by a live page, else
-/// success. `is_new` picks the "Added…" vs "Saved…" wording so every
-/// message stays a single fully-localizable sentence.
-async fn redirect_save_response(
-    tenant: &Tenant,
-    row: &crate::redirect::Redirect,
-    overrides_live: bool,
+/// Shared post-save flash for redirect create/edit: the refusal as an
+/// error, a strong warning for a wildcard override (it can shadow many
+/// live pages), a warning for an exact non-override rule shadowed by a
+/// live page, else success. `is_new` picks the "Added…" vs "Saved…"
+/// wording so every message stays a single fully-localizable sentence.
+fn redirect_save_response(
+    saved: Result<super::redirect_ops::RedirectSaved, super::redirect_ops::RedirectRefusal>,
     is_new: bool,
     headers: &HeaderMap,
 ) -> Result<Response, AdminError> {
+    use super::redirect_ops::Shadow;
+    let saved = match saved {
+        Ok(saved) => saved,
+        Err(refusal) => {
+            return redirect_named_with_message(
+                "rcms-admin:redirects:list",
+                MsgLevel::Error,
+                refusal.message().unwrap_or_default(),
+                headers,
+            );
+        }
+    };
+    let row = &saved.row;
     let args = &[
         ("from", row.from_path.as_str()),
         ("to", row.to_path.as_str()),
     ];
-    if overrides_live && crate::redirect::is_wildcard(&row.from_path) {
+    if saved.shadow == Shadow::WildcardOverride {
         let key = if is_new {
             "Added redirect {from} → {to} — heads up: a wildcard override can shadow many live pages under this pattern. Double-check the pattern."
         } else {
@@ -20194,7 +18864,7 @@ async fn redirect_save_response(
             headers,
         );
     }
-    if redirect_is_shadowed(tenant, &row.from_path, overrides_live).await {
+    if saved.shadow == Shadow::LivePage {
         let key = if is_new {
             "Added redirect {from} → {to} — but a published page exists at {from}, so it won't serve until that page is unpublished (or tick “Apply even when a published page exists”)."
         } else {
@@ -20703,7 +19373,7 @@ pub async fn redirect_import_submit(
     let mut inserted = 0usize;
     let mut skipped = 0usize;
     for row in rows {
-        if redirect_pattern_error(&row.from_path, &row.to_path).is_some() {
+        if super::redirect_ops::pattern_error(&row.from_path, &row.to_path).is_some() {
             skipped += 1;
             continue;
         }
@@ -20751,11 +19421,7 @@ pub async fn redirect_edit_form(
     rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let row = crate::redirect::Redirect::objects()
-        .where_(crate::redirect::Redirect::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
+    let row = super::redirect_ops::find(tenant.pool(), id).await?;
     let mut ctx = Context::new();
     add_chrome(&mut ctx, &tenant, "redirects", session_user.as_ref()).await;
     add_admin_theme(&mut ctx, tenant.pool()).await;
@@ -20772,38 +19438,8 @@ pub async fn redirect_edit_submit(
     Path(id): Path<i64>,
     Form(form): Form<RedirectForm>,
 ) -> Result<Response, AdminError> {
-    let mut row = crate::redirect::Redirect::objects()
-        .where_(crate::redirect::Redirect::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    let (from, to) = redirect_form_paths(tenant.pool(), &form).await?;
-    if from.is_empty() || to.is_empty() {
-        return redirect_named_with_message(
-            "rcms-admin:redirects:list",
-            MsgLevel::Error,
-            "From-path and to-path are both required.",
-            &headers,
-        );
-    }
-    if let Some(msg) = redirect_pattern_error(&from, &to) {
-        return redirect_named_with_message(
-            "rcms-admin:redirects:list",
-            MsgLevel::Error,
-            msg,
-            &headers,
-        );
-    }
-    row.from_path = from;
-    row.to_path = to;
-    row.is_permanent = form.parsed_permanent();
-    row.overrides_live = form.parsed_overrides_live();
-    row.from_page_id = form.parsed_from_page_id();
-    row.to_page_id = form.parsed_to_page_id();
-    row.note = form.note.unwrap_or_default().trim().to_owned();
-    row.save(tenant.pool()).await?;
-    let overrides_live = row.overrides_live;
-    redirect_save_response(&tenant, &row, overrides_live, false, &headers).await
+    let saved = super::redirect_ops::save_redirect(tenant.pool(), Some(id), form.into_input(), false).await?;
+    redirect_save_response(saved, false, &headers)
 }
 
 /// POST /cms-admin/redirects/{id}/enable — re-enable a rule that was
@@ -20815,14 +19451,7 @@ pub async fn redirect_enable_submit(
     rustango::extractors::SessionUser(_session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let mut row = crate::redirect::Redirect::objects()
-        .where_(crate::redirect::Redirect::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    row.is_active = true;
-    row.disabled_reason = String::new();
-    row.save(tenant.pool()).await?;
+    let row = super::redirect_ops::set_enabled(tenant.pool(), id, true, "").await?;
     redirect_named_with_message_args(
         "rcms-admin:redirects:list",
         MsgLevel::Success,
@@ -20842,13 +19471,7 @@ pub async fn redirect_delete_submit(
     rustango::extractors::SessionUser(_session_user): rustango::extractors::SessionUser,
     Path(id): Path<i64>,
 ) -> Result<Response, AdminError> {
-    let row = crate::redirect::Redirect::objects()
-        .where_(crate::redirect::Redirect::id.eq(id))
-        .first(tenant.pool())
-        .await?
-        .ok_or(AdminError::NotFound(id))?;
-    let label = format!("{} → {}", row.from_path, row.to_path);
-    row.delete(tenant.pool()).await?;
+    let label = super::redirect_ops::delete_redirect(tenant.pool(), id).await?;
     redirect_named_with_message_args(
         "rcms-admin:redirects:list",
         MsgLevel::Success,
@@ -22831,12 +21454,9 @@ mod tests {
     async fn media_with_renditions_deletes() {
         use rustango::sql::Auto;
         let pool = rustango::sql::Pool::connect("sqlite::memory:").await.expect("pool");
-        for schema in [
-            <crate::media::MediaCollection as rustango::core::Model>::SCHEMA,
-            <Media as rustango::core::Model>::SCHEMA,
-            <crate::rendition::MediaRendition as rustango::core::Model>::SCHEMA,
-        ] {
-            let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
+        // Every table: deleting clears the columns that reference the item.
+        for entry in inventory::iter::<rustango::core::ModelEntry>.into_iter().filter(|e| e.schema.managed) {
+            let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), entry.schema);
             for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
                 rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
             }
@@ -22878,7 +21498,7 @@ mod tests {
         };
         r.save(&pool).await.expect("rendition");
         assert!(media.clone().delete(&pool).await.is_err(), "the bare delete hits the foreign key");
-        delete_media(&pool, "acme", media).await.expect("deletes with its renditions");
+        crate::admin::media_ops::delete_media(&pool, "acme", media).await.expect("deletes with its renditions");
         assert_eq!(Media::objects().fetch(&pool).await.expect("q").len(), 0);
         assert_eq!(crate::rendition::MediaRendition::objects().fetch(&pool).await.expect("q").len(), 0);
     }
@@ -23248,7 +21868,7 @@ mod media_picker_tests {
 #[cfg(all(test, feature = "sqlite"))]
 mod forms_list_tests {
     //! `forms_list_rows` row-model tests over an in-memory sqlite pool.
-    use super::forms_list_rows;
+    use crate::admin::content_ops::forms_list_rows;
     use crate::forms::submit::FormEntry;
     use crate::snippet::Snippet;
     use rustango::core::Model as _;

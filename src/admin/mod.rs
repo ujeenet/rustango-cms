@@ -58,6 +58,12 @@ pub use handlers::issue_password_reset_link;
 
 pub mod chooser;
 mod handlers;
+pub(crate) mod page_lifecycle;
+pub(crate) mod content_ops;
+pub(crate) mod page_ops;
+pub(crate) mod media_ops;
+pub(crate) mod redirect_ops;
+pub(crate) mod workflow_actions;
 mod i18n;
 
 /// An admin-interface string in the request's admin language, for screens

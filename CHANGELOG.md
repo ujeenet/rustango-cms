@@ -8,6 +8,70 @@ Issue numbers such as `#258` in entries written before the public release
 refer to the project's earlier, private tracker, not to issues in this
 repository.
 
+## 0.5.1 — unreleased
+
+The MCP server now covers most of what the admin does. Agents can take a
+page through review; move, copy, schedule and revert pages; create page
+types and move a page onto another type; manage redirects, media,
+Library items, forms and categories; and delete pages and media.
+Renaming a page through MCP reports the redirects it made.
+
+### Added
+
+- MCP tools `submit_for_review`, `approve_review`, `reject_review` and
+  `cancel_review`: the admin's review rules, page log and reviewer email,
+  acting as the key's user. `publish_page` on a page type with a review
+  workflow now points at `submit_for_review`. A new built-in skill,
+  `cms-review`, grants the approve and reject tools; `cms-write` gains
+  submit and cancel.
+- MCP tools `create_page_type` and `update_page_type` (admin-made types,
+  with the page-type form's checks), `change_page_type` (keeps the page's
+  id, URL, template override and history; checks placement; names the
+  fields the old type stored in `dropped`) and `delete_page` (the admin's
+  rules: not while archived, with children, or serving a hostname). New
+  built-in skills `cms-structure` and `cms-delete` grant them.
+  `list_page_types` marks which types are `editable`.
+- `PageTypeHandler::drop_extension`: removes a page's extension row when
+  the page changes type. `#[derive(PageType)]` implements it; a
+  hand-written handler keeps the default, which refuses the change while
+  the page has stored fields.
+- `get_page` returns the page's review state under `workflow`: the
+  current step, the reviewer role, and whether the key's user may decide
+  it.
+- MCP page lifecycle tools in `cms-write`: `move_page`, `clone_page`,
+  `schedule_page`, `list_page_revisions`, `revert_page`, `preview_link`
+  (a one-hour draft link) and `set_page_privacy`.
+- MCP redirect tools `list_redirects`, `upsert_redirect` and
+  `delete_redirect`, in a new `cms-redirects` skill.
+- MCP media tools `update_media`, `replace_media` (keeps the item's id),
+  `list_unused_media` and `upsert_collection`, in a new `cms-media`
+  skill; `delete_media` joins `cms-delete` and refuses an item in use
+  unless forced.
+- MCP Library and form tools: `get_library_item` (with revisions and
+  translations) and `list_forms` in a new `cms-library` skill;
+  `revert_library_item`, `publish_form`, `upsert_category` and
+  `set_page_categories` in a new `cms-content` skill; and
+  `list_form_submissions` in a new `cms-forms-data` skill. `cms-read`
+  gains `list_taxonomies`, and `list_snippets` takes `folder_path` and
+  `offset`.
+
+### Fixed
+
+- MCP `update_page` reports the redirects a slug change created
+  (`redirects_created`), as the admin does after a rename.
+- Reverting a page in the admin now applies the same rules as saving
+  it: refused while the page is in review or locked by another editor,
+  and a revert that would put the page live needs the publish
+  permission (or, on a type with a review workflow, goes through
+  review).
+- Moving a page to the top level refuses a page type that names allowed
+  parents, and moving under a page that doesn't exist answers 404.
+- Force-deleting a media item that is a page's share image or a
+  category's image no longer fails with a database error: those
+  references are cleared first.
+- `serde_json` 1.0.157 and `aws-smithy-json` 0.62.7 in the lockfile, for
+  RUSTSEC-2026-0649, -0650, -0659 and -0661.
+
 ## 0.5.0 — 2026-11-24
 
 Rustango 0.69, member email confirmation and password reset, a reliable

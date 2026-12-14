@@ -430,7 +430,11 @@ struct ListSnippetsInput {
     #[serde(default)]
     search: Option<String>,
     #[serde(default)]
+    folder_path: Option<String>,
+    #[serde(default)]
     limit: Option<usize>,
+    #[serde(default)]
+    offset: Option<usize>,
 }
 
 impl OpenApiSchema for ListSnippetsInput {
@@ -441,14 +445,18 @@ impl OpenApiSchema for ListSnippetsInput {
                 Schema::string().description("library type (e.g. `form`, `branding`)"),
             )
             .property("search", Schema::string().description("title substring"))
-            .property("limit", Schema::integer())
+            .property("folder_path", Schema::string().description("only this library folder, e.g. `footers/`"))
+            .property("limit", Schema::integer().description("default 50, max 200"))
+            .property("offset", Schema::integer().description("rows to skip, for the next page"))
     }
 }
 
 rustango::register_mcp_tool!(
     "list_snippets",
-    "List library snippets (id, type, slug, title, data), optionally \
-     filtered by library type and title text.",
+    "List library items (snippets: id, type, slug, folder, title, data), \
+     optionally filtered by library type, title text and folder; paged \
+     with limit/offset. get_library_item reads one with its revisions and \
+     translations.",
     ListSnippetsInput,
     |ctx: McpContext, input: ListSnippetsInput| async move {
         let actor = require_actor(&ctx).await?;
@@ -460,9 +468,14 @@ rustango::register_mcp_tool!(
         if let Some(s) = input.search.as_deref().filter(|s| !s.is_empty()) {
             qs = qs.where_(crate::snippet::Snippet::title.contains(s.to_owned()));
         }
+        if let Some(f) = input.folder_path.as_deref().filter(|s| !s.is_empty()) {
+            qs = qs.where_(crate::snippet::Snippet::folder_path.eq(crate::snippet::normalize_folder(f)));
+        }
+        let offset = input.offset.unwrap_or(0);
         let rows: Vec<crate::snippet::Snippet> = qs
             .order_by(&[("title", false), ("id", false)])
             .limit(clamp_limit(input.limit) as i64)
+            .offset(i64::try_from(offset).unwrap_or(i64::MAX))
             .fetch(&ctx.pool)
             .await
             .map_err(McpError::from)?;
@@ -483,7 +496,7 @@ rustango::register_mcp_tool!(
                 })
             })
             .collect();
-        Ok::<_, McpError>(json!({ "snippets": snippets }))
+        Ok::<_, McpError>(json!({ "snippets": snippets, "offset": offset }))
     },
 );
 

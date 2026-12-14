@@ -89,6 +89,10 @@ pub fn canonical_request_path(raw: &str) -> String {
 /// (published / archived). The caller reads `page.status` to tell the
 /// two apart.
 pub async fn resolve_by_url_path(t: &Tenant, url_path: &str) -> Result<Option<Page>, TreeError> {
+    by_url_path(t.pool(), url_path).await
+}
+
+async fn by_url_path(pool: &rustango::sql::Pool, url_path: &str) -> Result<Option<Page>, TreeError> {
     let canon = canonical_request_path(url_path);
     // Ordered so a duplicate URL (rows saved before #703 made edits
     // refuse one) always serves the same page: the oldest.
@@ -96,7 +100,7 @@ pub async fn resolve_by_url_path(t: &Tenant, url_path: &str) -> Result<Option<Pa
         .where_(Page::url_path.eq(canon))
         .where_(Page::status.is_in(served_statuses()))
         .order_by(&[("id", false)])
-        .fetch(t.pool())
+        .fetch(pool)
         .await?;
     let now = chrono::Utc::now();
     Ok(hits.into_iter().find(|p| visible_now(p, now)))
@@ -107,6 +111,10 @@ pub async fn resolve_by_url_path(t: &Tenant, url_path: &str) -> Result<Option<Pa
 /// routes, etc.) and for the per-segment ancestry queries that
 /// rendered content depends on.
 pub async fn resolve_by_walk(t: &Tenant, url_path: &str) -> Result<Option<Page>, TreeError> {
+    by_walk(t.pool(), url_path).await
+}
+
+async fn by_walk(pool: &rustango::sql::Pool, url_path: &str) -> Result<Option<Page>, TreeError> {
     let segments: Vec<&str> = url_path.split('/').filter(|s| !s.is_empty()).collect();
 
     let roots: Vec<Page> = Page::objects()
@@ -114,7 +122,7 @@ pub async fn resolve_by_walk(t: &Tenant, url_path: &str) -> Result<Option<Page>,
         .where_(Page::slug.eq(String::new()))
         .where_(Page::status.is_in(served_statuses()))
         .order_by(&[("id", false)])
-        .fetch(t.pool())
+        .fetch(pool)
         .await?;
     let now = chrono::Utc::now();
     let Some(mut current) = roots.into_iter().find(|p| visible_now(p, now)) else {
@@ -131,7 +139,7 @@ pub async fn resolve_by_walk(t: &Tenant, url_path: &str) -> Result<Option<Page>,
             .where_(Page::slug.eq(seg.to_string()))
             .where_(Page::status.is_in(served_statuses()))
             .order_by(&[("id", false)])
-            .fetch(t.pool())
+            .fetch(pool)
             .await?;
         let Some(child) = hits.into_iter().find(|p| visible_now(p, now)) else {
             return Ok(None);
@@ -151,10 +159,19 @@ pub async fn resolve_by_walk(t: &Tenant, url_path: &str) -> Result<Option<Page>,
 /// # Errors
 /// Driver / query failures.
 pub async fn resolve_path(t: &Tenant, url_path: &str) -> Result<Option<Page>, TreeError> {
-    if let Some(page) = resolve_by_url_path(t, url_path).await? {
+    resolve_path_in(t.pool(), url_path).await
+}
+
+/// [`resolve_path`] for a caller holding the tenant's pool rather than
+/// the request extractor (the MCP tools).
+pub(crate) async fn resolve_path_in(
+    pool: &rustango::sql::Pool,
+    url_path: &str,
+) -> Result<Option<Page>, TreeError> {
+    if let Some(page) = by_url_path(pool, url_path).await? {
         return Ok(Some(page));
     }
-    resolve_by_walk(t, url_path).await
+    by_walk(pool, url_path).await
 }
 
 /// When [`resolve_path`] misses, walk ancestor prefixes of

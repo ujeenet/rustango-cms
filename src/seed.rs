@@ -449,20 +449,58 @@ const MCP_SKILLS: &[McpSkillSpec] = &[
             "list_collections",
             "list_snippets",
             "list_translatable_fields",
+            "list_taxonomies",
         ],
         &["cms_page.view"],
+    ),
+    (
+        "cms-library",
+        "CMS library",
+        "Read library items with their revisions and translations, and \
+         list forms.",
+        "list_snippets finds items; get_library_item reads one in full. \
+         list_forms says which forms have unpublished changes.",
+        &["get_library_item", "list_forms"],
+        &["cms_library.view"],
+    ),
+    (
+        "cms-content",
+        "CMS library, forms and categories",
+        "Revert library items, publish forms, save categories and file \
+         pages under them.",
+        "Build or change a form with upsert_snippet (type_name `form`): that \
+         saves a draft, and visitors see it only after publish_form, so \
+         confirm before publishing. Read get_library_item before reverting. \
+         Reuse a category from list_taxonomies before creating one; \
+         set_page_categories replaces the page's list, so pass `taxonomy` to \
+         change one vocabulary only.",
+        &["revert_library_item", "publish_form", "upsert_category", "set_page_categories"],
+        &["cms_library.edit", "cms_library.add", "cms_page.edit"],
+    ),
+    (
+        "cms-forms-data",
+        "CMS form submissions",
+        "Read what visitors sent through forms.",
+        "Submissions are personal data. Fetch only what the task needs, \
+         don't copy answers into pages or other content, and summarise \
+         rather than repeat contact details unless the user asks for them.",
+        &["list_form_submissions"],
+        &["cms_library.view"],
     ),
     (
         "cms-write",
         "CMS write",
         "Create and edit pages, upload media, put media onto a page, and \
-         manage snippets.",
+         manage snippets; move, copy, schedule and revert pages, share \
+         draft previews, and set who can view a page.",
         "Create drafts unless the user explicitly asks to publish. On a page \
          type with a review workflow, submit_for_review is the way live. Reuse \
          existing media via list_media before uploading duplicates. \
          Uploading a file only files it in the library — call attach_media \
          to actually put it on a page, either into a chooser field or as an \
-         image block in the body (list_page_types names both).",
+         image block in the body (list_page_types names both). A preview \
+         link lets anyone holding it read the draft for an hour: share it \
+         only with the people the user names.",
         &[
             "create_page",
             "update_page",
@@ -471,6 +509,13 @@ const MCP_SKILLS: &[McpSkillSpec] = &[
             "upsert_snippet",
             "submit_for_review",
             "cancel_review",
+            "move_page",
+            "clone_page",
+            "schedule_page",
+            "list_page_revisions",
+            "revert_page",
+            "preview_link",
+            "set_page_privacy",
         ],
         &["cms_page.edit", "cms_page.add"],
     ),
@@ -498,14 +543,47 @@ const MCP_SKILLS: &[McpSkillSpec] = &[
         &["cms_page_type.build"],
     ),
     (
+        "cms-media",
+        "CMS media",
+        "Edit media library items, replace their files, find unused ones, \
+         and organise collections.",
+        "alt_text is shared by every page showing the item, so write it for \
+         the picture, not one page. replace_media keeps the item's id, so \
+         every page using it shows the new file — prefer it over uploading a \
+         copy. Check list_collections before creating a collection.",
+        &["update_media", "replace_media", "list_unused_media", "upsert_collection"],
+        &[
+            "cms_media.edit",
+            "cms_media_collection.add",
+            "cms_media_collection.edit",
+        ],
+    ),
+    (
+        "cms-redirects",
+        "CMS redirects",
+        "List, add, change and remove redirects from old addresses.",
+        "After moving or renaming pages, check list_redirects for rules \
+         pointing at the old address. Point a redirect at a page \
+         (to_page_id) when there is one, so it follows the page if it moves \
+         again. A disabled rule can be turned back on with upsert_redirect.",
+        &["list_redirects", "upsert_redirect", "delete_redirect"],
+        &[
+            "cms_redirect.view",
+            "cms_redirect.add",
+            "cms_redirect.edit",
+            "cms_redirect.delete",
+        ],
+    ),
+    (
         "cms-delete",
         "CMS delete",
-        "Delete pages.",
+        "Delete pages and media library items.",
         "Deleting is permanent. Confirm with the user first, and prefer \
          update_page with status `draft` or `archived` when the page may be \
-         wanted again.",
-        &["delete_page"],
-        &["cms_page.delete"],
+         wanted again. delete_media refuses an item in use and lists where; \
+         only force it when the user agrees those places lose it.",
+        &["delete_page", "delete_media"],
+        &["cms_page.delete", "cms_media.delete"],
     ),
     (
         "cms-publish",

@@ -242,6 +242,8 @@ RUST_LOG=info,rustango_cms::render=debug cargo run   # one module in detail
 - **For editors** — [find your way](docs/admin-find-your-way.md), [your first page](docs/admin-first-page.md), [live preview](docs/admin-live-preview.md).
 - **[Build a ceramics shop](docs/shop-overview.md)** — the tutorial, 16 editor chapters and 4 developer chapters, including [a headless storefront](docs/shop-dev-headless.md) with [draft preview](docs/shop-dev-headless-preview.md).
 - **[Run it in production](docs/production.md)** — secrets, migrations, the reverse proxy, S3 media, caching, search and email.
+- **[Stability and upgrades](docs/stability.md)** — how each release is tested, how versions work and how to upgrade.
+- **[Sites running Rustango-CMS](docs/sites.md)** — real sites, and what each of them uses.
 - **[Headless API](docs/api.md)**, **[per-tenant templates](docs/tenant-templates.md)**, **[Google sign-in](docs/sso-google-setup.md)**.
 - **[API reference on docs.rs](https://docs.rs/rustango-cms)** — every module, trait and type.
 - [CHANGELOG.md](CHANGELOG.md) and [UPGRADING.md](UPGRADING.md).

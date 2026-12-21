@@ -14,7 +14,7 @@ version = "0.1"
 [[section]]
 title = "Getting started"
 slug = "getting-started"
-pages = ["cms-overview.md", "getting-started.md"]
+pages = ["cms-overview.md", "sites.md", "getting-started.md"]
 
 [[section]]
 title = "For editors"
@@ -61,7 +61,7 @@ pages = [
 [[section]]
 title = "Run it in production"
 slug = "production"
-pages = ["production.md"]
+pages = ["production.md", "stability.md"]
 
 [[section]]
 title = "Headless API"

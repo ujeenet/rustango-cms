@@ -4,7 +4,7 @@
 //! Powers both public templates (via [`to_context_value`]) and
 //! the admin chrome (admin handlers can call [`resolve_breadcrumbs`]
 //! directly and stuff the result into Tera context). The shared
-//! `_breadcrumbs.html` macro in [`crate::admin::register_templates`]
+//! `_breadcrumbs.html` component in [`crate::admin::register_templates`]
 //! renders the standard `<nav aria-label="Breadcrumb">` shape plus a
 //! parallel JSON-LD `BreadcrumbList` block for SEO.
 //!
@@ -13,8 +13,7 @@
 //! ```text
 //! {# In a Tera template: #}
 //! {% set crumbs = breadcrumbs(page_id=page.id) %}
-//! {% import "_breadcrumbs.html" as bc %}
-//! {{ bc::render(crumbs=crumbs) | safe }}
+//! {{ <breadcrumbs.render crumbs={crumbs} /> }}
 //! ```
 //!
 //! ## Options

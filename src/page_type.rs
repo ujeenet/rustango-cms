@@ -423,7 +423,7 @@ pub trait PageTypeHandler: Send + Sync + 'static {
     }
 
     /// Opt this page type in to a public RSS 2.0 / Atom 1.0 feed
-    /// (powered by [`rustango::syndication`]). The returned slug is
+    /// (powered by [`rustango::templates::syndication`]). The returned slug is
     /// the URL path segment under `/feed/<slug>/rss.xml` +
     /// `/feed/<slug>/atom.xml`; pick something URL-friendly and
     /// distinct from other page types' slugs.
@@ -720,6 +720,19 @@ pub trait PageTypeHandler: Send + Sync + 'static {
         _form: &std::collections::HashMap<String, String>,
     ) -> Result<(), ExecError> {
         Ok(())
+    }
+
+    /// Remove this type's extension row for `page_id`, when the page moves
+    /// to another type. Returns `false` when the row holds data this
+    /// handler can't remove, so the type change is refused instead of
+    /// leaving it behind. The default removes nothing and reports `true`
+    /// only when [`Self::load_extension`] finds nothing stored;
+    /// `#[derive(PageType)]` deletes its row.
+    ///
+    /// # Errors
+    /// Driver / query failures.
+    async fn drop_extension(&self, pool: &Pool, page_id: i64) -> Result<bool, ExecError> {
+        Ok(self.load_extension(pool, page_id).await?.is_null())
     }
 
     /// Handler-contributed tabs appended to the page-editor's tab

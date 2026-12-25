@@ -76,11 +76,11 @@ In the template, a Stream field is already HTML: `{{ _stream_html['body'] | safe
 
 ### Make the table
 
-The table is made by a migration. Never write the migration by hand — generate it:
+The table is made by a migration. Generate it:
 
 ```sh
-cargo run --example ceramics_shop -- makemigrations
-cargo run --example ceramics_shop -- migrate-tenants
+cargo run --example ceramics_shop -- dbmigrate make
+cargo run --example ceramics_shop -- dbmigrate apply
 ```
 
 ### Keep the type in the binary
@@ -381,7 +381,7 @@ Start the shop and sign in to the admin:
 | Problem | What to do |
 |---|---|
 | A type is missing in the admin. | Name the type once in `main` (see "Keep the type in the binary"), rebuild and restart. |
-| `no such table: shop_workshop` | Run `makemigrations` and `migrate-tenants`. |
+| `no such table: shop_workshop` | Run `dbmigrate make` and `dbmigrate apply`. |
 | The compiler says `PageTypeOverrides` is not implemented for your type. | Add `impl rustango_cms::PageTypeOverrides for YourType {}`. |
 
 ## Next

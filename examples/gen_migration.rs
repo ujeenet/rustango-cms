@@ -44,12 +44,12 @@ fn main() {
     // users / roles / content_types / api_keys — silently dropping the
     // auth schema on a fresh tenant migrate (the 0015 corruption).
     let _ = rustango::tenancy::auth::User::SCHEMA;
-    let _ = rustango::tenancy::permissions::Role::SCHEMA;
-    let _ = rustango::tenancy::permissions::RolePermission::SCHEMA;
-    let _ = rustango::tenancy::permissions::UserRole::SCHEMA;
-    let _ = rustango::tenancy::permissions::UserPermission::SCHEMA;
+    let _ = rustango::auth::permissions::Role::SCHEMA;
+    let _ = rustango::auth::permissions::RolePermission::SCHEMA;
+    let _ = rustango::auth::permissions::UserRole::SCHEMA;
+    let _ = rustango::auth::permissions::UserPermission::SCHEMA;
     let _ = rustango::tenancy::auth_backends::ApiKey::SCHEMA;
-    let _ = rustango::contenttypes::ContentType::SCHEMA;
+    let _ = rustango::orm::contenttypes::ContentType::SCHEMA;
 
     // Usage: gen_migration [name] [--replaces old_a,old_b,...]
     //

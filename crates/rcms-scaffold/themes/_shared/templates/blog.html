@@ -1,5 +1,4 @@
 {% extends "_base.html" %}
-{% import "_macros.html" as m %}
 {% block content %}
 <div class="wrap">
   <header class="page-head">
@@ -8,8 +7,8 @@
   </header>
   <div class="cards">
     {%- for post in children %}
-    {%- set when = m::date(value=post.builder.published | default(value="")) %}
-    {{ m::card(p=post, summary=post.builder.excerpt | default(value=""), kicker=when) }}
+    {%- set when = <ui.date value={post.builder.published | default(value="")} /> %}
+    {{ <ui.card p={post} summary={post.builder.excerpt | default(value="")} kicker={when} /> }}
     {%- endfor %}
   </div>
 </div>

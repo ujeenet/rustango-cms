@@ -26,7 +26,7 @@
     <label for="member-password">{{ "Password" | translate(locale=LANG) }}</label>
     <input id="member-password" type="password" name="password" autocomplete="current-password" required>
     <div class="rcms-actions">
-        <a class="rcms-forgot" href="{{ signup_url }}{% if next %}?next={{ next }}{% endif %}">{{ "Create an account" | translate(locale=LANG) }}</a>
+        <a class="rcms-forgot" href="{{ signup_url }}{% if next %}?next={{ next | urlencode }}{% endif %}">{{ "Create an account" | translate(locale=LANG) }}</a>
         <button type="submit" class="rcms-btn">{{ "Sign in" | translate(locale=LANG) }}</button>
     </div>
 </form>

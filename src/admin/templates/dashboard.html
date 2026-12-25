@@ -16,7 +16,7 @@
                     </a>
                     <span class="rcms-hint">
                         {{ r.step }}
-                        {% if r.requested_at %} · <time data-utc="{{ r.requested_at | date(format='%+') }}">{{ r.requested_at | naturaltime }}</time>{% endif %}
+                        {% if r.requested_at %} · <time data-utc="{{ r.requested_at | format_date(format='%+') }}">{{ r.requested_at | naturaltime }}</time>{% endif %}
                     </span>
                 </li>
             {% endfor %}
@@ -58,7 +58,7 @@
                         </a>
                         <span class="rcms-hint">
                             #{{ r.sequence }}
-                            {% if r.created_at %} · <time data-utc="{{ r.created_at | date(format='%+') }}">{{ r.created_at | naturaltime }}</time>{% endif %}
+                            {% if r.created_at %} · <time data-utc="{{ r.created_at | format_date(format='%+') }}">{{ r.created_at | naturaltime }}</time>{% endif %}
                             {% if r.created_by %} · {{ "by" | translate(locale=LANG) }} {{ r.created_by }}{% endif %}
                         </span>
                     </li>
@@ -80,7 +80,7 @@
                             <code class="rcms-hint">{{ r.url_path }}</code>
                         </a>
                         {% if r.acquired_at %}
-                            <span class="rcms-hint">{{ "acquired" | translate(locale=LANG) }} <time data-utc="{{ r.acquired_at | date(format='%+') }}">{{ r.acquired_at | naturaltime }}</time></span>
+                            <span class="rcms-hint">{{ "acquired" | translate(locale=LANG) }} <time data-utc="{{ r.acquired_at | format_date(format='%+') }}">{{ r.acquired_at | naturaltime }}</time></span>
                         {% endif %}
                     </li>
                 {% endfor %}
@@ -102,7 +102,7 @@
                         </a>
                         {% if r.go_live_at %}
                             <span class="rcms-hint">
-                                <time data-utc="{{ r.go_live_at | date(format='%+') }}">{{ r.go_live_at | naturaltime }}</time>
+                                <time data-utc="{{ r.go_live_at | format_date(format='%+') }}">{{ r.go_live_at | naturaltime }}</time>
                             </span>
                         {% endif %}
                     </li>

@@ -225,7 +225,7 @@ pub fn extend_ui_catalog(extra: HashMap<String, HashMap<String, String>>) {
 /// `locale → key → value`.
 type Overrides = HashMap<Locale, HashMap<String, String>>;
 
-rustango::__private_runtime::tokio::task_local! {
+tokio::task_local! {
     /// The overrides of the tenant whose request this task is serving (#652).
     ///
     /// The framework binds `translate` to one process-wide translator and has
@@ -245,23 +245,14 @@ pub(crate) async fn tenant_overrides_layer(
     req: axum::http::Request<axum::body::Body>,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    use rustango::tenancy::OrgResolver as _;
     if req.uri().path().starts_with("/cms-admin/static/") {
         return next.run(req).await;
     }
-    let (parts, body) = req.into_parts();
+    use axum::extract::FromRequestParts as _;
+    let (mut parts, body) = req.into_parts();
     let mut overrides = None;
-    if let Some(ctx) = parts
-        .extensions
-        .get::<Arc<rustango::extractors::TenantContext>>()
-        .cloned()
-    {
-        let registry = ctx.pools.registry_pool();
-        if let Ok(Some(org)) = ctx.resolver.resolve(&parts, &registry).await {
-            if let Ok(pool) = ctx.pools.scoped_pool_dyn(&org).await {
-                overrides = Some(tenant_overrides(&org.slug, &pool).await);
-            }
-        }
+    if let Ok(scope) = rustango::tenancy::extractors::TenantScope::from_request_parts(&mut parts, &()).await {
+        overrides = Some(tenant_overrides(&scope.org.slug, scope.pool()).await);
     }
     let req = axum::http::Request::from_parts(parts, body);
     match overrides {
@@ -293,7 +284,7 @@ pub(crate) async fn tenant_overrides(slug: &str, pool: &rustango::sql::Pool) -> 
             None => None,
         }
     };
-    let fresh = match rustango::i18n::db::all_pool(pool).await {
+    let fresh = match rustango::i18n::db::all(pool).await {
         Ok(rows) => {
             let mut map = Overrides::new();
             for t in rows {
@@ -335,7 +326,7 @@ fn active_override(locale: &str, key: &str) -> Option<String> {
 #[must_use]
 pub(crate) fn translate(locale: &str, key: &str, params: &[(&str, &str)]) -> String {
     match active_override(locale, key) {
-        Some(v) if key.contains('<') => substitute(&tera::escape_html(&v), params),
+        Some(v) if key.contains('<') => substitute(&rustango::text::html_escape(&v), params),
         Some(v) => substitute(&v, params),
         None => cached_translator().translate(locale, key, params),
     }
@@ -392,7 +383,7 @@ fn substitute(template: &str, params: &[(&str, &str)]) -> String {
 /// `rustango::i18n::tera_tags::register`, which still supplies the locale
 /// helpers (`get_text_direction`, `is_rtl`, …).
 pub(crate) fn register_tera_bindings(tera: &mut tera::Tera) {
-    use tera::Value;
+    use serde_json::Value;
     /// Every string / number / bool arg except the control keys, for
     /// `{name}` interpolation.
     fn interp(args: &HashMap<String, Value>, exclude: &[&str]) -> Vec<(String, String)> {
@@ -415,28 +406,28 @@ pub(crate) fn register_tera_bindings(tera: &mut tera::Tera) {
         let refs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         Value::String(translate(locale, key, &refs))
     }
-    tera.register_function("translate", |args: &HashMap<String, Value>| {
+    crate::tera_compat::register_function(tera, "translate", |args: &HashMap<String, Value>| {
         let key = args
             .get("key")
             .and_then(Value::as_str)
-            .ok_or_else(|| tera::Error::msg("translate(): missing required `key` argument"))?;
+            .ok_or_else(|| rustango::templates::extensions::Error::msg("translate(): missing required `key` argument"))?;
         Ok(run(key, args))
     });
-    tera.register_filter("translate", |value: &Value, args: &HashMap<String, Value>| {
+    crate::tera_compat::register_filter(tera, "translate", |value: &Value, args: &HashMap<String, Value>| {
         let key = value
             .as_str()
-            .ok_or_else(|| tera::Error::msg("translate filter: input must be a string (the translation key)"))?;
+            .ok_or_else(|| rustango::templates::extensions::Error::msg("translate filter: input must be a string (the translation key)"))?;
         Ok(run(key, args))
     });
-    tera.register_function("translate_plural", |args: &HashMap<String, Value>| {
+    crate::tera_compat::register_function(tera, "translate_plural", |args: &HashMap<String, Value>| {
         let key = args
             .get("key")
             .and_then(Value::as_str)
-            .ok_or_else(|| tera::Error::msg("translate_plural(): missing required `key` argument"))?;
+            .ok_or_else(|| rustango::templates::extensions::Error::msg("translate_plural(): missing required `key` argument"))?;
         let n = args
             .get("n")
             .and_then(Value::as_i64)
-            .ok_or_else(|| tera::Error::msg("translate_plural(): missing required integer `n` argument"))?;
+            .ok_or_else(|| rustango::templates::extensions::Error::msg("translate_plural(): missing required integer `n` argument"))?;
         let locale = args.get("locale").and_then(Value::as_str).unwrap_or("");
         let owned = interp(args, &["key", "n", "locale"]);
         let refs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -823,12 +814,12 @@ mod tests {
         let pool_a = rustango::sql::Pool::connect("sqlite::memory:").await.expect("pool a");
         let pool_b = rustango::sql::Pool::connect("sqlite::memory:").await.expect("pool b");
         for pool in [&pool_a, &pool_b] {
-            rustango::i18n::db::ensure_table_pool(pool).await.expect("translations table");
+            rustango::i18n::db::ensure_table(pool).await.expect("translations table");
         }
-        rustango::i18n::db::upsert_pool(&pool_a, "fr", TIP, "<script>steal()</script>", "a-admin")
+        rustango::i18n::db::upsert(&pool_a, "fr", TIP, "<script>steal()</script>", "a-admin")
             .await
             .expect("override");
-        rustango::i18n::db::upsert_pool(&pool_a, "fr", "Pages", "Articles", "a-admin")
+        rustango::i18n::db::upsert(&pool_a, "fr", "Pages", "Articles", "a-admin")
             .await
             .expect("override");
         let tera = admin_tera();
@@ -839,7 +830,7 @@ mod tests {
         let (page_a, flash_a) = ACTIVE_OVERRIDES
             .scope(a, async { (render(&tera, "fr"), tr(&headers, "Pages", &[])) })
             .await;
-        assert_eq!(page_a, "&lt;script&gt;steal()&lt;&#x2F;script&gt;|Articles");
+        assert_eq!(page_a, "&lt;script&gt;steal()&lt;/script&gt;|Articles");
         assert_eq!(flash_a, "Articles");
 
         let b = tenant_overrides("i18n-652-b", &pool_b).await;

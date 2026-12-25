@@ -5,7 +5,6 @@
 //! Type-specific fields live in the handler's extension table.
 
 use rustango::sql::Auto;
-use crate::log_err::LogErr as _;
 use rustango::Model;
 use serde::{Deserialize, Serialize};
 
@@ -544,14 +543,14 @@ async fn flip(
     for (column, value) in set {
         update = update.set(column, value);
     }
-    Ok(update.execute_pool(pool).await? == 1)
+    Ok(update.execute(pool).await? == 1)
 }
 
 /// [`run_schedule_sweep`] + a frontend-cache purge of every page whose
 /// visibility flipped this tick. A scheduled page going live (or
 /// an expired one going away) must evict its previously-cached
 /// 404/draft/live entry; the bare sweep can't, since it has no cache
-/// context. The purge routes through [`crate::task_queue::purge_urls`],
+/// context. The purge routes through `task_queue::purge_urls`,
 /// so it's queued + retried when a task sink is installed, inline
 /// otherwise.
 ///
@@ -560,13 +559,12 @@ async fn flip(
 /// best-effort and never errors the call).
 pub async fn run_schedule_sweep_and_purge(
     pool: &rustango::sql::Pool,
-    tenant: &rustango::tenancy::TenantSlug,
+    tenant: &rustango::core::tenant::TenantSlug,
     invalidator: std::sync::Arc<dyn crate::cache_invalidate::PageCacheInvalidator>,
 ) -> Result<ScheduleSweepResult, rustango::sql::ExecError> {
     let result = run_schedule_sweep(pool).await?;
     if !result.changed_urls.is_empty() {
-        crate::task_queue::purge_urls(invalidator, tenant.clone(), result.changed_urls.clone())
-            .await;
+        crate::cache_invalidate::purge_everywhere(pool, invalidator, tenant.clone(), result.changed_urls.clone()).await;
     }
     apply_sweep_effects(pool, &tenant.slug, &result).await;
     record_sweep_publishes(pool, &tenant.slug, &result, None).await;
@@ -593,7 +591,7 @@ pub async fn run_schedule_sweep_with_mailer(
     tenant_slug: &str,
 ) -> Result<ScheduleSweepResult, rustango::sql::ExecError> {
     use rustango::core::Column as _;
-    use rustango::sql::FetcherPool as _;
+    use rustango::sql::{FetcherPool as _, UpdaterPool as _};
 
     // 1) Pre-publish reminder pass. Runs FIRST so a reminder is sent
     //    before the actual publish flip later in this same call.
@@ -605,7 +603,7 @@ pub async fn run_schedule_sweep_with_mailer(
             .where_(Page::notification_pre_published_sent.eq(false))
             .fetch(pool)
             .await?;
-        for mut p in scheduled {
+        for p in scheduled {
             let Some(go_live) = p.go_live_at else {
                 continue;
             };
@@ -613,9 +611,19 @@ pub async fn run_schedule_sweep_with_mailer(
                 continue;
             }
             let page_id = p.id.get().copied().unwrap_or(0);
-            // Best-effort fan-out; on failure leave the flag unset
-            // so a future tick can retry (a retry that succeeds is
-            // strictly better than a permanent miss).
+            // The flag alone, and before the mail: saving the whole row
+            // after a slow send put back what an editor changed meanwhile,
+            // and every server that swept sent its own copy.
+            let claimed = Page::objects()
+                .where_(Page::id.eq(page_id))
+                .where_(Page::notification_pre_published_sent.eq(false))
+                .update()
+                .set("notification_pre_published_sent", true)
+                .execute(pool)
+                .await?;
+            if claimed == 0 {
+                continue;
+            }
             crate::page_subscription::notify_pre_publish(
                 Some(m),
                 from,
@@ -627,10 +635,6 @@ pub async fn run_schedule_sweep_with_mailer(
                 go_live,
             )
             .await;
-            p.notification_pre_published_sent = true;
-            p.save(pool)
-                .await
-                .log_warn("pre-publish notification flag not saved; it may be sent again");
         }
     }
 
@@ -690,6 +694,7 @@ pub async fn plan_archive(
             p.published_at = Some(now);
         }
         p.last_published_at = Some(now);
+        p.drop_contradicting_dates(now);
     };
 
     let mut plan = ArchivePlan::default();
@@ -755,6 +760,19 @@ impl Page {
         PageStatus::parse(&self.status)
     }
 
+    /// Drop the dates that would undo the status just set by hand: a
+    /// future go-live on a page published or unpublished now (the next
+    /// save would schedule it again), a past expiry on a published one
+    /// (the sweep would take it straight down).
+    pub(crate) fn drop_contradicting_dates(&mut self, now: chrono::DateTime<chrono::Utc>) {
+        if self.go_live_at.is_some_and(|t| t > now) {
+            self.go_live_at = None;
+        }
+        if self.status == PageStatus::Published.as_str() && self.expire_at.is_some_and(|t| t <= now) {
+            self.expire_at = None;
+        }
+    }
+
     /// Set the status from the enum, so only a value every reader
     /// understands is ever written.
     pub fn set_page_status(&mut self, status: PageStatus) {
@@ -788,7 +806,7 @@ mod archive_tests {
                 schema,
             );
             for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                     .await
                     .expect("ddl");
             }
@@ -864,6 +882,48 @@ mod archive_tests {
             .expect("fetch")
             .expect("row")
             .status
+    }
+
+    /// An editor saves while the reminder for the page is being mailed.
+    struct SlowMailer(Pool);
+
+    #[async_trait::async_trait]
+    impl rustango::email::Mailer for SlowMailer {
+        async fn send(&self, _: &rustango::email::Email) -> Result<(), rustango::email::MailError> {
+            rustango::sql::raw_execute_pool("UPDATE cms_page SET title = 'New title'", Vec::new(), &self.0)
+                .await
+                .expect("edit");
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reminder_leaves_an_edit_made_meanwhile_alone() {
+        let pool = mem_pool().await;
+        for schema in [
+            &rustango::tenancy::auth::User::SCHEMA,
+            &crate::page_subscription::PageSubscription::SCHEMA,
+            &crate::notification_pref::NotificationPref::SCHEMA,
+        ] {
+            let ddl = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
+            for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
+            }
+        }
+        let mut page = mk_page(&pool, "soon", "0001/", None, "scheduled", None).await;
+        page.go_live_at = Some(chrono::Utc::now() + chrono::Duration::minutes(30));
+        page.save(&pool).await.expect("schedule");
+        let page_id = page.id.get().copied().expect("id");
+        let mut user = rustango::tenancy::auth::User::new("ana", "x");
+        user.save(&pool).await.expect("user");
+        let user_id = user.id.get().copied().expect("user id");
+        crate::page_subscription::subscribe(&pool, page_id, user_id).await.expect("subscribe");
+
+        let mailer = SlowMailer(pool.clone());
+        run_schedule_sweep_with_mailer(&pool, Some(&mailer), "cms@shop.example", "demo").await.expect("sweep");
+        let now = Page::objects().where_(Page::id.eq(page_id)).first(&pool).await.expect("fetch").expect("row");
+        assert_eq!(now.title, "New title");
+        assert!(now.notification_pre_published_sent);
     }
 
     #[test]
@@ -1097,7 +1157,79 @@ pub fn alias_hybrid(alias: &Page, source: &Page) -> Page {
     hybrid.robots_index = source.robots_index;
     hybrid.sitemap_priority = source.sitemap_priority;
     hybrid.show_in_menus = source.show_in_menus;
+    hybrid.template_override = source.template_override.clone();
+    hybrid.og_title = source.og_title.clone();
+    hybrid.og_description = source.og_description.clone();
+    hybrid.og_image_media_id = source.og_image_media_id;
+    hybrid.twitter_card = source.twitter_card.clone();
     hybrid
+}
+
+/// The pages a visitor can open at `now`, as a SQL filter — the same rule
+/// as [`crate::resolver::visible_now`]: archived, published and not past
+/// `expire_at`, or scheduled and past `go_live_at`. Anything that lists
+/// or links to pages uses this rather than the bare status, which stays
+/// `published` until the schedule sweep runs.
+pub(crate) fn public_at(
+    now: chrono::DateTime<chrono::Utc>,
+) -> rustango::core::TypedExpr<Page> {
+    use rustango::core::Column as _;
+    let not_expired = || Page::expire_at.is_null().or(Page::expire_at.gt(now));
+    Page::status
+        .eq(PageStatus::Archived.as_str().to_owned())
+        .or(Page::status
+            .eq(PageStatus::Published.as_str().to_owned())
+            .and(not_expired()))
+        .or(Page::status
+            .eq(PageStatus::Scheduled.as_str().to_owned())
+            .and(Page::go_live_at.lte(now))
+            .and(not_expired()))
+}
+
+/// Replace each alias row's stored title — a copy taken when the alias
+/// was made — with its source's current one, and return, by page id, the
+/// id whose title translations apply. A source that is not public, or
+/// that `access` hides, lends neither.
+///
+/// # Errors
+/// Driver / query failures.
+pub(crate) async fn refresh_alias_titles(
+    pool: &rustango::sql::Pool,
+    access: &crate::view_restriction::AccessContext,
+    rows: &mut [Page],
+) -> Result<std::collections::HashMap<i64, i64>, rustango::sql::ExecError> {
+    use rustango::core::Column as _;
+    use rustango::sql::FetcherPool as _;
+    let wanted: std::collections::BTreeSet<i64> = rows.iter().filter_map(|p| p.alias_of).collect();
+    let mut lent = std::collections::HashMap::new();
+    if wanted.is_empty() {
+        return Ok(lent);
+    }
+    let now = chrono::Utc::now();
+    let mut sources = std::collections::HashMap::new();
+    for chunk in wanted.into_iter().collect::<Vec<_>>().chunks(500) {
+        let found: Vec<Page> = Page::objects()
+            .where_(Page::id.is_in(chunk.iter().copied()))
+            .fetch(pool)
+            .await?;
+        for src in found {
+            if crate::resolver::visible_now(&src, now) && access.can_view(&src.path, src.page_type_id) {
+                if let Some(id) = src.id.get().copied() {
+                    sources.insert(id, src.title);
+                }
+            }
+        }
+    }
+    for row in rows {
+        let (Some(id), Some(src)) = (row.id.get().copied(), row.alias_of) else {
+            continue;
+        };
+        if let Some(title) = sources.get(&src) {
+            row.title.clone_from(title);
+            lent.insert(id, src);
+        }
+    }
+    Ok(lent)
 }
 
 #[cfg(test)]

@@ -2,8 +2,8 @@
 //!
 //! A picture can be referenced from a page's code extension row, from its
 //! page-builder data (fields, blocks, and the items of list blocks such as
-//! Cards, Slider and Gallery), from a library element, or from a site
-//! setting (Branding's logo and icon, a theme's footer badge). Each holds
+//! Cards, Slider and Gallery), from its translations, from a library
+//! element, from a category, or from a site setting (Branding's logo and icon, a theme's footer badge). Each holds
 //! the media id under a field whose name the schema decides (`cover`,
 //! `image`, `logo`, …), so this first learns those names from every
 //! schema that can hold a picture ([`media_fields`]) and then scans the
@@ -18,9 +18,11 @@ use rustango::sql::{ExecError, FetcherPool as _, Pool};
 use serde_json::Value;
 
 use crate::block::BlockField;
+use crate::category::model::{Category, Taxonomy};
 use crate::page::Page;
 use crate::page_builder::model::{PageBuilderData, PageTypeSchema};
 use crate::page_type_model::PageType;
+use crate::translation::Translation;
 use crate::widget::WidgetKind;
 
 /// Where a picture is used.
@@ -30,6 +32,8 @@ pub enum Use {
     Page { id: i64, title: String, url_path: String, status: String },
     /// A library element: id, title.
     Library { id: i64, title: String },
+    /// A category: id, name, its vocabulary's slug.
+    Category { id: i64, title: String, taxonomy: String },
     /// A site setting, by scope.
     Setting { scope: String },
 }
@@ -42,7 +46,7 @@ pub async fn media_fields(pool: &Pool) -> Result<HashSet<String>, ExecError> {
     let mut names: HashSet<String> = HashSet::new();
     for block in crate::block::registered_blocks() {
         for field in block.fields() {
-            if let BlockField::Widget { name, widget: WidgetKind::MediaPicker, .. } = field {
+            if let BlockField::Widget { name, widget: WidgetKind::MediaPicker | WidgetKind::DocumentChooser, .. } = field {
                 names.insert(name);
             }
         }
@@ -57,7 +61,7 @@ pub async fn media_fields(pool: &Pool) -> Result<HashSet<String>, ExecError> {
     }
     for schema in crate::site_setting::registered_schemas() {
         for widget in (schema.fields)() {
-            if widget.kind == WidgetKind::MediaPicker {
+            if matches!(widget.kind, WidgetKind::MediaPicker | WidgetKind::DocumentChooser) {
                 names.insert(widget.name.clone());
             }
         }
@@ -68,12 +72,12 @@ pub async fn media_fields(pool: &Pool) -> Result<HashSet<String>, ExecError> {
     Ok(names)
 }
 
-/// Every `"widget": "mediapicker"` field key in a page-builder document,
+/// Every `"widget": "mediapicker"` or `"documentchooser"` field key in a page-builder document,
 /// at any depth (rows, groups, repeater items, flexible-zone groups).
 fn schema_fields(value: &Value, names: &mut HashSet<String>) {
     match value {
         Value::Object(map) => {
-            if map.get("widget").and_then(Value::as_str) == Some("mediapicker") {
+            if matches!(map.get("widget").and_then(Value::as_str), Some("mediapicker" | "documentchooser")) {
                 if let Some(key) = map.get("key").and_then(Value::as_str) {
                     names.insert(key.to_owned());
                 }
@@ -90,7 +94,8 @@ fn is_media_field(key: &str, names: &HashSet<String>) -> bool {
 }
 
 /// The media ids `value` references through `names` fields. A string that
-/// holds JSON (stream bodies stored as text) is read too.
+/// holds JSON (stream bodies stored as text) is read too, and so are the
+/// pictures and file links in rich text.
 pub fn collect(value: &Value, names: &HashSet<String>, out: &mut BTreeSet<i64>) {
     match value {
         Value::Object(map) => {
@@ -114,8 +119,11 @@ pub fn collect(value: &Value, names: &HashSet<String>, out: &mut BTreeSet<i64>) 
             if t.starts_with('[') || t.starts_with('{') {
                 if let Ok(parsed) = serde_json::from_str::<Value>(s) {
                     collect(&parsed, names, out);
+                    return;
                 }
             }
+            out.extend(crate::reference_index::scan(s, "").into_iter().map(|r| r.to_id));
+            out.extend(crate::richtext::media_link_ids(s));
         }
         _ => {}
     }
@@ -126,6 +134,7 @@ async fn sources(pool: &Pool, names: &HashSet<String>) -> Result<Vec<(Use, BTree
     let mut out = Vec::new();
     let types: Vec<PageType> = PageType::objects().fetch(pool).await?;
     let builder: Vec<PageBuilderData> = PageBuilderData::objects().fetch(pool).await?;
+    let translations: Vec<Translation> = Translation::objects().fetch(pool).await?;
     for page in Page::objects().fetch(pool).await? {
         let Some(id) = page.id.get().copied() else { continue };
         let mut ids = BTreeSet::new();
@@ -144,15 +153,32 @@ async fn sources(pool: &Pool, names: &HashSet<String>) -> Result<Vec<(Use, BTree
         for row in builder.iter().filter(|b| b.page_id == id) {
             collect(&row.data, names, &mut ids);
         }
+        for t in translations.iter().filter(|t| t.page_id == id) {
+            collect(&Value::String(t.value.clone()), names, &mut ids);
+        }
         if !ids.is_empty() {
             out.push((Use::Page { id, title: page.title, url_path: page.url_path, status: page.status }, ids));
         }
     }
-    for snippet in crate::snippet::Snippet::objects().fetch(pool).await? {
+    // A deleted form can be restored, pictures and all.
+    for snippet in crate::snippet::Snippet::objects().with_trashed().fetch(pool).await? {
         let mut ids = BTreeSet::new();
         collect(&snippet.data, names, &mut ids);
+        collect(&Value::String(snippet.body_markdown), names, &mut ids);
         if let (Some(id), false) = (snippet.id.get().copied(), ids.is_empty()) {
             out.push((Use::Library { id, title: snippet.title }, ids));
+        }
+    }
+    let taxonomies = Taxonomy::objects().fetch(pool).await?;
+    for category in Category::objects().fetch(pool).await? {
+        let ids: BTreeSet<i64> = [category.featured_image_id, category.thumbnail_id].into_iter().flatten().collect();
+        if let (Some(id), false) = (category.id.get().copied(), ids.is_empty()) {
+            let taxonomy = taxonomies
+                .iter()
+                .find(|t| t.id.get().copied() == Some(category.taxonomy_id))
+                .map(|t| t.slug.clone())
+                .unwrap_or_default();
+            out.push((Use::Category { id, title: category.name, taxonomy }, ids));
         }
     }
     for setting in crate::site_setting::list_all(pool).await? {

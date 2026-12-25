@@ -3,10 +3,10 @@
 //! `cms_security_event`.
 #![cfg(feature = "sqlite")]
 
-use rustango::tenancy::TenantSlug;
+use rustango::core::tenant::TenantSlug;
 use rustango::core::Model as _;
-use rustango::login_throttle::{self, ClientIp, LoginRefused, LoginScope};
-use rustango::sql::{Auto, Pool};
+use rustango::auth::login_throttle::{self, ClientIp, LoginRefused, LoginScope};
+use rustango::sql::Pool;
 use rustango::tenancy::auth::User;
 
 use rustango_cms::admin::{authenticate_member, MemberLoginError};
@@ -16,7 +16,7 @@ async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new()).await.expect("ddl");
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool).await.expect("ddl");
     }
 }
 
@@ -26,19 +26,13 @@ async fn pool() -> Pool {
     let pool = Pool::connect("sqlite::memory:").await.expect("sqlite");
     ddl(&pool, User::SCHEMA).await;
     ddl(&pool, security_log::SecurityEvent::SCHEMA).await;
-    let hash = rustango::passwords::hash("right-pass").expect("hash");
+    let hash = rustango::auth::passwords::hash("right-pass").expect("hash");
     for (name, active) in [("reader", true), ("gone", false)] {
-        User {
-            id: Auto::Unset,
-            username: name.to_owned(),
-            password_hash: hash.clone(),
-            email: Some(format!("{name}@example.com")),
-            is_superuser: false,
-            active,
-            created_at: chrono::Utc::now(),
-            data: serde_json::json!({}),
-            password_changed_at: None,
-            sessions_revoked_at: None,
+        {
+            let mut u = User::new(name.to_owned(), hash.clone());
+            u.email = Some(format!("{name}@example.com"));
+            u.active = active;
+            u
         }
         .insert(&pool)
         .await

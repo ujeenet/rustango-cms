@@ -102,7 +102,7 @@ On the shop page and on product pages, **Shop** is shown in bold and in the acce
 
 ### Make a menu from your pages in one click
 
-Every page has a box **Show in menus** on its **Promote** tab. Click **Generate from menu pages** at the top of the menu builder. The menu is filled with all published pages that have this box ticked, in the same order and nesting as in **Pages**.
+Every page has a box **Show in menus** on its **Promote** tab. Click **Generate from menu pages** at the top of the menu builder. The menu is filled with all published pages that have this box ticked, in the same order and nesting as in **Pages**. The items show the page titles, so they change when you rename or translate a page.
 
 > **Careful:** this removes the items that are in the menu now. Use it for a new menu, or when you want to start again.
 
@@ -110,7 +110,7 @@ Every page has a box **Show in menus** on its **Promote** tab. Click **Generate 
 
 When your site has more than one language, the menu builder shows a button for each language at the top, for example **en** and **fr**. Click a language to type the labels in that language. If you leave a label empty, the site uses the normal label — or, for a page item, the translated page title.
 
-The chapter "A second language" (coming soon) shows this step by step.
+The chapter [A second language](shop-second-language.md) shows this step by step.
 
 ### More menus
 

@@ -223,7 +223,7 @@ mod tests {
         let pool = Pool::connect("sqlite::memory:").await.expect("pool");
         let ddl = create_table_if_not_exists_sql_with_dialect(pool.dialect(), &Taxonomy::SCHEMA);
         for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                 .await
                 .expect("ddl");
         }

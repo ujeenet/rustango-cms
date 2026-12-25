@@ -102,13 +102,30 @@ async fn top_n(
     else {
         return Vec::new();
     };
-    let rows = rustango::sql::fetch_aggregate_dict(pool, &q)
+    let rows = rustango::sql::fetch_aggregate_dict(&q, pool)
         .await
         .unwrap_or_default();
     rows.into_iter()
         .map(|r| Bucket {
             label: as_string(r.get(col)),
             count: as_i64(r.get("c")),
+        })
+        .collect()
+}
+
+/// `series` with a zero for each day of `[from, to)` it lacks, so the chart
+/// keeps its time scale. Empty stays empty: nothing was recorded at all.
+fn with_empty_days(series: Vec<DayPoint>, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<DayPoint> {
+    if series.is_empty() {
+        return series;
+    }
+    let mut by_day: HashMap<String, DayPoint> = series.into_iter().map(|p| (p.day.clone(), p)).collect();
+    from.date_naive()
+        .iter_days()
+        .take_while(|day| *day <= to.date_naive())
+        .map(|day| {
+            let day = day.format("%Y-%m-%d").to_string();
+            by_day.remove(&day).unwrap_or(DayPoint { day, ..DayPoint::default() })
         })
         .collect()
 }
@@ -163,7 +180,7 @@ pub async fn compute(
             )
             .compile();
         let row = match compiled {
-            Ok(q) => rustango::sql::fetch_aggregate_dict(pool, &q)
+            Ok(q) => rustango::sql::fetch_aggregate_dict(&q, pool)
                 .await
                 .unwrap_or_default()
                 .into_iter()
@@ -235,7 +252,7 @@ pub async fn compute(
     // 4. Per-day series — the one raw query. `DATE()`/`strftime`/`DATE_FORMAT`
     //    bucketing isn't expressible via the column-based `.values()` builder.
     //    `created_at` is RFC3339, so the range binds as a plain `DateTime`.
-    let series = {
+    let series: Vec<DayPoint> = {
         let d = pool.dialect();
         let t = d.quote_ident("cms_analytics_event");
         let created = d.quote_ident("created_at");
@@ -271,6 +288,8 @@ pub async fn compute(
         .collect()
     };
 
+    let series = with_empty_days(series, from, to);
+
     Ok(Metrics {
         unique_visitors,
         pageviews,
@@ -289,11 +308,24 @@ pub async fn compute(
 mod tests {
     use super::*;
 
+    #[test]
+    fn days_without_visits_stay_on_the_chart() {
+        let at = |d: u32| chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 3, d, 12, 0, 0).unwrap();
+        let point = |day: &str| DayPoint { day: day.into(), pageviews: 2, visitors: 1 };
+        let got = with_empty_days(vec![point("2026-03-02"), point("2026-03-04")], at(1), at(5));
+        let got: Vec<(&str, i64)> = got.iter().map(|p| (p.day.as_str(), p.pageviews)).collect();
+        assert_eq!(
+            got,
+            [("2026-03-01", 0), ("2026-03-02", 2), ("2026-03-03", 0), ("2026-03-04", 2), ("2026-03-05", 0)]
+        );
+        assert!(with_empty_days(Vec::new(), at(1), at(5)).is_empty());
+    }
+
     /// A SUM over BIGINT comes back as a Decimal on Postgres and
     /// MySQL; reading it as 0 made "avg. time on page" 0s there.
     #[test]
     fn a_decimal_sum_reads_as_its_integer_value() {
-        let d: rustango::__rust_decimal::Decimal = "3000000.00".parse().expect("decimal");
+        let d: rust_decimal::Decimal = "3000000.00".parse().expect("decimal");
         assert_eq!(as_i64(Some(&SqlValue::Decimal(d))), 3_000_000);
         assert_eq!(as_i64(Some(&SqlValue::I64(7))), 7);
         assert_eq!(as_i64(None), 0);

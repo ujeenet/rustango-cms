@@ -19,7 +19,7 @@
 
 use chrono::Utc;
 use rustango::core::Column as _;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::{
     sqlx, write_transaction, Auto, ExecError, FetcherPool as _, FetcherTx as _, Pool, PoolTx,
 };
@@ -64,6 +64,8 @@ pub enum TreeError {
         parent_type: String,
         child_type: String,
     },
+    #[error("another page under the same parent already uses the slug “{0}”")]
+    SlugTaken(String),
 }
 
 /// Run `f` inside a framework [`rustango::sql::atomic`] scope while
@@ -343,7 +345,7 @@ pub async fn rebuild_all_url_paths(pool: &Pool) -> Result<usize, TreeError> {
 impl Page {
     /// Insert a new root page. Returns the persisted row with `id`,
     /// `path`, `depth`, and `sort_order` populated.
-    pub async fn create_root(tenant: &Tenant, new: NewPage) -> Result<Self, TreeError> {
+    pub async fn create_root(tenant: &TenantScope, new: NewPage) -> Result<Self, TreeError> {
         Self::create_root_pool(tenant.pool(), new).await
     }
 
@@ -382,7 +384,7 @@ impl Page {
     /// must permit the parent's type. Either failure short-circuits
     /// the write.
     pub async fn create_child(
-        tenant: &Tenant,
+        tenant: &TenantScope,
         parent: &Page,
         new: NewPage,
     ) -> Result<Self, TreeError> {
@@ -461,17 +463,7 @@ impl Page {
     /// All ancestors of this page from root → immediate parent.
     /// Empty for roots. Order is root-first.
     pub async fn ancestors(&self, pool: &Pool) -> Result<Vec<Page>, TreeError> {
-        let paths = MaterializedPath::ancestors_of(&self.path);
-        if paths.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut rows = Page::objects()
-            .where_(Page::path.is_in(paths.iter().cloned()))
-            .order_by(&[("path", false)])
-            .fetch(pool)
-            .await?;
-        rows.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(rows)
+        Ok(crate::request_memo::ancestors(pool, &self.path).await?)
     }
 
     /// All descendants (excluding self), ordered by `path` (which is
@@ -496,7 +488,17 @@ impl Page {
     /// the new parent before writing).
     pub async fn move_to(
         &mut self,
-        tenant: &Tenant,
+        tenant: &TenantScope,
+        new_parent: Option<&Page>,
+    ) -> Result<(), TreeError> {
+        self.move_to_pool(tenant.pool(), new_parent).await
+    }
+
+    /// Backend-agnostic [`Self::move_to`] — takes a `&Pool` directly, for
+    /// callers with no request `Tenant` (MCP tools, scripts).
+    pub async fn move_to_pool(
+        &mut self,
+        pool: &Pool,
         new_parent: Option<&Page>,
     ) -> Result<(), TreeError> {
         let self_id = page_id(self)?;
@@ -506,7 +508,7 @@ impl Page {
             if np_id == self_id || np.path.starts_with(&self.path) {
                 return Err(TreeError::CycleAttempt);
             }
-            validate_child_placement(tenant.pool(), np.page_type_id, self.page_type_id).await?;
+            validate_child_placement(pool, np.page_type_id, self.page_type_id).await?;
         }
 
         let new_id_path = match new_parent {
@@ -517,8 +519,8 @@ impl Page {
             return Ok(());
         }
 
-        let subtree = self.descendants(tenant.pool()).await?;
-        let mut tx = write_transaction(tenant.pool()).await?;
+        let subtree = self.descendants(pool).await?;
+        let mut tx = write_transaction(pool).await?;
         self.move_to_in_tx(new_parent, subtree, &mut tx).await?;
         tx.commit().await?;
         Ok(())
@@ -533,8 +535,8 @@ impl Page {
     /// one transaction.
     ///
     /// # Errors
-    /// Driver errors from the lock / saves, or [`TreeError`] from path
-    /// math.
+    /// Driver errors from the lock / saves, [`TreeError`] from path math,
+    /// or [`TreeError::SlugTaken`].
     pub async fn move_to_in_tx(
         &mut self,
         new_parent: Option<&Page>,
@@ -550,6 +552,11 @@ impl Page {
             return Ok(());
         }
         let old_prefix = self.path.clone();
+        // The public pages' addresses before and after: the old ones keep
+        // working, as after a rename.
+        let public = |p: &Page| matches!(p.status.as_str(), "published" | "archived");
+        let old_url = self.url_path.clone();
+        let mut moves: Vec<(i64, String, String)> = Vec::new();
 
         // #317 — compute the destination sort_order inside the tx, under a
         // FOR UPDATE lock on the new parent row (or the roots set when
@@ -569,6 +576,16 @@ impl Page {
             None => next_root_sort_order_tx(tx).await?,
         };
 
+        // Two siblings on one slug would share a URL (#703).
+        let sibling = Page::objects().where_(Page::slug.eq(self.slug.clone())).where_(Page::id.ne(self_id));
+        let sibling = match new_parent {
+            Some(np) => sibling.where_(Page::parent_id.eq(page_id(np)?)),
+            None => sibling.where_(Page::parent_id.is_null()),
+        };
+        if !sibling.fetch_tx(tx).await?.is_empty() {
+            return Err(TreeError::SlugTaken(self.slug.clone()));
+        }
+
         self.parent_id = new_parent.and_then(|p| p.id.get().copied());
         self.sort_order = new_sort_order;
         self.depth = depth_of(&new_id_path);
@@ -578,6 +595,9 @@ impl Page {
         // library caller never ran, so a moved subtree kept its old URLs.
         self.url_path = compute_url_path(new_parent.map(|p| p.url_path.as_str()), &self.slug);
         self.save_tx(tx).await?;
+        if public(self) {
+            moves.push((self_id, old_url, self.url_path.clone()));
+        }
 
         // `subtree` is in path order, so a parent's new URL is known
         // before its children's.
@@ -591,12 +611,17 @@ impl Page {
             row.path = format!("{new_id_path}{suffix}");
             row.depth = depth_of(&row.path);
             let parent_url = row.parent_id.and_then(|pid| url_of.get(&pid).cloned());
+            let old_url = row.url_path.clone();
             row.url_path = compute_url_path(parent_url.as_deref(), &row.slug);
             if let Some(id) = row.id.get().copied() {
                 url_of.insert(id, row.url_path.clone());
+                if public(&row) {
+                    moves.push((id, old_url, row.url_path.clone()));
+                }
             }
             row.save_tx(tx).await?;
         }
+        crate::redirect::record_renames_tx(tx, &moves).await?;
         Ok(())
     }
 }

@@ -60,7 +60,7 @@
 
 use axum::routing::get;
 use axum::Router;
-use rustango::cors::CorsRouterExt as _;
+use rustango::middleware::cors::CorsRouterExt as _;
 
 pub mod auth;
 pub mod changes;
@@ -151,7 +151,9 @@ impl Cors {
         }
         let origins: Vec<String> = raw
             .split(',')
-            .map(str::trim)
+            // Browsers send an origin without a trailing slash, so one
+            // copied from the address bar would never match.
+            .map(|s| s.trim().trim_end_matches('/'))
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .collect();
@@ -249,10 +251,8 @@ pub fn router_with(cors: &Cors) -> Router {
     r = r.route(auth::LOGIN_PATH, axum::routing::post(auth::login));
 
     let r = r
-        // Inner: fills in the body of a 405 the MethodRouter
-        // produced, so a write attempt is refused in JSON like
-        // every other failure.
-        .layer(axum::middleware::from_fn(error::method_not_allowed_json))
+        // A write attempt is refused in JSON like every other failure.
+        .method_not_allowed_fallback(error::method_not_allowed_json)
         .layer(axum::middleware::from_fn(http_cache::layer));
 
     // `POST` is for the member login (`auth::LOGIN_PATH`) and
@@ -266,13 +266,13 @@ pub fn router_with(cors: &Cors) -> Router {
     match cors {
         Cors::Disabled => r,
         Cors::Any => r.cors(
-            rustango::cors::CorsLayer::new()
+            rustango::middleware::cors::CorsLayer::new()
                 .allow_methods(ALLOWED_METHODS.to_vec())
                 .allow_headers(ALLOWED_HEADERS.to_vec())
                 .expose_headers(EXPOSED_HEADERS),
         ),
         Cors::Origins(origins) => r.cors(
-            rustango::cors::CorsLayer::new()
+            rustango::middleware::cors::CorsLayer::new()
                 .allow_origins(origins.clone())
                 .allow_methods(ALLOWED_METHODS.to_vec())
                 .allow_headers(ALLOWED_HEADERS.to_vec())
@@ -304,7 +304,8 @@ mod tests {
 
     #[test]
     fn a_comma_separated_list_is_parsed_and_trimmed() {
-        match Cors::parse(Some("https://a.example.com, https://b.example.com")) {
+        // The slash is what copying from the address bar adds.
+        match Cors::parse(Some("https://a.example.com/, https://b.example.com")) {
             Cors::Origins(o) => {
                 assert_eq!(o, ["https://a.example.com", "https://b.example.com"]);
             }

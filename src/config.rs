@@ -18,6 +18,7 @@
 //! | `RCMS_SITE_HOST_SUFFIXES` | Domains a tenant may add hostnames under without approval |
 //! | `RCMS_DEFAULT_TIMEZONE` | Admin timezone when a user has none |
 //! | `RCMS_DEFAULT_ADMIN_LOCALE` | Admin language when a user has none |
+//! | `RCMS_TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` names the visitor ([`crate::shared_cache::trusted_proxies`]) |
 //! | `RCMS_PERF_LOG` | `1` / `true` logs per-phase render timings |
 //! | `RCMS_NOTIFY_ALLOW_PRIVATE` | `1` lets notification channels deliver to private-network addresses |
 //!

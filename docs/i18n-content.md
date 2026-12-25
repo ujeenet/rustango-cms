@@ -23,7 +23,9 @@ without one falls back to the canonical text per-field.
 
 Content locales are DB rows managed at **Settings → Locales** in the admin:
 `code`, display `name`, `is_default`, `active`, `sort_order`. Exactly one
-locale is the default (promoting another demotes it automatically).
+locale is the default (promoting another demotes it automatically). To change
+it, promote another one: the default can't be unticked, switched off or deleted.
+Each code can be used once.
 
 - **Codes are validated + normalized on save** (`locale::validate_code`):
   BCP-47 shape, `_` → `-`, language lowercased, script Titlecased, region
@@ -49,13 +51,16 @@ let public = rustango_cms::PublicRouter::new(tera.clone())
 ```
 
 - `Query` — `?lang=fr` only (default).
-- `Path` — `/fr/blog`.
+- `Path` — `/fr/blog`. Only the default locale is also read from `?lang=`: the
+  switcher links it that way, to leave a remembered language.
 - `PathOrQuery` — both; the switcher emits path URLs.
 
 Resolution precedence per request: explicit `?lang=` → explicit path prefix →
 the `rcms_locale` **persistence cookie** → `Accept-Language` → the default
 locale. The cookie is (re)written only on explicit choices, so a visitor who
 picks a language keeps it on bare links — templates never prefix URLs by hand.
+Codes match in any case (`?lang=FR`), and one that no active locale has is
+ignored, not remembered.
 
 ## Translations (`cms_translation`)
 

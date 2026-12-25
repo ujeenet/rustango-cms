@@ -30,7 +30,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
     std::fs::create_dir_all("var")?;
 
-    step(&["migrate-registry"])?;
+    step(&["dbmigrate", "apply"])?;
     if !Path::new(TENANT_DB_FILE).exists() {
         step(&[
             "create-tenant",

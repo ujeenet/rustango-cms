@@ -1,4 +1,3 @@
-{% import "_macros.html" as m %}
 {#- The "Hero image" content block: a full-width picture with a heading,
     text and an optional button over it. Without a picture the theme
     colour fills the background. -#}
@@ -9,6 +8,6 @@
   <div class="hero-block__inner">
     <h2 class="hero-block__heading">{{ value.heading }}</h2>
     {%- if value.text %}<p class="hero-block__text">{{ value.text }}</p>{% endif %}
-    {{ m::button(label=value.button_label | default(value=""), url=value.url | default(value="")) | safe }}
+    {{ <ui.button label={value.button_label | default(value="")} url={value.url | default(value="")} /> }}
   </div>
 </section>

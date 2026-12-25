@@ -23,7 +23,7 @@
     </dl>
     {% if can_restore %}
     <form method="post" action="{{ url(name='rcms-admin:site-theme:restore') }}"
-          onsubmit="return confirm('{{ "Swap back to the templates and colours from before the last install?" | translate(locale=LANG) }}');">
+          onsubmit="return confirm({{ "Swap back to the templates and colours from before the last install?" | translate(locale=LANG) | json_encode() }});">
         {{ csrf_token | csrf_input | safe }}
         <button type="submit" class="rcms-btn rcms-btn-outlined rcms-btn-small">
             <span class="material-symbols-rounded sm">undo</span> {{ "Restore previous look" | translate(locale=LANG) }}

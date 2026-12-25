@@ -12,7 +12,7 @@
 
 use rustango::core::Column as _;
 use rustango::sql::{sqlx, Auto, ExecError, FetcherPool as _};
-use rustango::tenancy::{Org, TenantPools};
+use rustango::core::tenant::Org;
 
 use crate::page_type::{registered_handlers, PageTypeHandler};
 use crate::page_type_model::PageType;
@@ -48,7 +48,7 @@ pub enum SeedError {
 /// works across Postgres / SQLite / MySQL registries. Internally it
 /// matches the active variant and builds a `TenantPools<DB>` parameterized
 /// by the concrete sqlx backend — the seeding loop itself is fully
-/// dialect-agnostic because [`TenantPools::scoped_pool_dyn`] and
+/// dialect-agnostic because the tenant pool and
 /// `upsert_page_type` both speak the erased [`rustango::sql::Pool`].
 ///
 /// Pre-conditions:
@@ -65,29 +65,11 @@ pub async fn ensure_seeded(registry: &rustango::sql::Pool) -> Result<(), SeedErr
     crate::task_queue::set_registry(registry.clone());
     // Lockout policy + the sign-in log of the framework's own logins.
     crate::security_log::install();
-    match registry {
-        #[cfg(feature = "postgres")]
-        rustango::sql::Pool::Postgres(pg) => {
-            seed_orgs(TenantPools::<sqlx::Postgres>::new(pg.clone())).await
-        }
-        #[cfg(feature = "sqlite")]
-        rustango::sql::Pool::Sqlite(sq) => {
-            seed_orgs(TenantPools::<sqlx::Sqlite>::new(sq.clone())).await
-        }
-        #[cfg(feature = "mysql")]
-        rustango::sql::Pool::Mysql(my) => {
-            seed_orgs(TenantPools::<sqlx::MySql>::new(my.clone())).await
-        }
-    }
+    seed_orgs(registry).await
 }
 
-async fn seed_orgs<DB>(pools: TenantPools<DB>) -> Result<(), SeedError>
-where
-    DB: sqlx::Database,
-    rustango::sql::Pool: From<sqlx::Pool<DB>>,
-{
-    let registry_pool = pools.registry_pool();
-    let orgs: Vec<Org> = Org::objects().fetch(&registry_pool).await?;
+async fn seed_orgs(registry: &rustango::sql::Pool) -> Result<(), SeedError> {
+    let orgs: Vec<Org> = Org::objects().fetch(registry).await?;
 
     // #689 — every tenant is seeded even when one fails: a broken tenant
     // used to leave every tenant after it unseeded until the next boot.
@@ -96,7 +78,7 @@ where
         if !org.active {
             continue;
         }
-        let seeded = match pools.scoped_pool_dyn(&org).await {
+        let seeded = match crate::tenant_keys::setup_pool(registry, &org).await {
             Ok(tenant_pool) => seed_tenant(&tenant_pool, &org).await,
             Err(e) => Err(e.into()),
         };
@@ -139,8 +121,8 @@ pub async fn ensure_tenant_seeded(pool: &rustango::sql::Pool, org: &Org) -> Resu
     if is_seeded(&org.slug) {
         return Ok(());
     }
-    static LOCK: rustango::__private_runtime::tokio::sync::Mutex<()> =
-        rustango::__private_runtime::tokio::sync::Mutex::const_new(());
+    static LOCK: tokio::sync::Mutex<()> =
+        tokio::sync::Mutex::const_new(());
     let _held = LOCK.lock().await;
     if is_seeded(&org.slug) {
         return Ok(());
@@ -159,23 +141,20 @@ pub(crate) async fn lazy_seed_layer(
     req: axum::http::Request<axum::body::Body>,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    use rustango::tenancy::OrgResolver as _;
+    use axum::extract::FromRequestParts as _;
     let (mut parts, body) = req.into_parts();
-    if let Some(ctx) = parts
-        .extensions
-        .get::<std::sync::Arc<rustango::extractors::TenantContext>>()
-        .cloned()
-    {
-        if let Ok(Some(org)) = ctx.resolver.resolve(&mut parts, &ctx.pools.registry_pool()).await {
-            if !is_seeded(&org.slug) {
-                match ctx.pools.scoped_pool_dyn(&org).await {
-                    Ok(pool) => {
-                        if let Err(e) = ensure_tenant_seeded(&pool, &org).await {
-                            tracing::error!(target: "rustango_cms::seed", tenant = %org.slug, error = %e, "lazy tenant seed failed");
-                        }
-                    }
-                    Err(e) => tracing::warn!(target: "rustango_cms::seed", tenant = %org.slug, error = %e, "tenant pool unavailable for seeding"),
-                }
+    if let Ok(scope) = rustango::tenancy::extractors::TenantScope::from_request_parts(&mut parts, &()).await {
+        if !is_seeded(&scope.org.slug) {
+            // The request's own login may not create tables; see `setup_pool`.
+            let seeded = match crate::task_queue::registry() {
+                Some(registry) => match crate::tenant_keys::setup_pool(registry, &scope.org).await {
+                    Ok(pool) => ensure_tenant_seeded(&pool, &scope.org).await,
+                    Err(e) => Err(e.into()),
+                },
+                None => ensure_tenant_seeded(scope.pool(), &scope.org).await,
+            };
+            if let Err(e) = seeded {
+                tracing::error!(target: "rustango_cms::seed", tenant = %scope.org.slug, error = %e, "lazy tenant seed failed");
             }
         }
     }
@@ -187,6 +166,11 @@ pub(crate) async fn lazy_seed_layer(
 /// locale, the ensure-only tables and columns, MCP skills and the host's
 /// seeders. Idempotent. Run for every tenant at boot, and for a tenant
 /// provisioned while the server runs on its first request.
+///
+/// It creates tables, so `tenant_pool` needs a login that may. For a
+/// schema-mode tenant on Postgres that is
+/// [`TenantPools::ddl_pool`](rustango::tenancy::TenantPools::ddl_pool), not
+/// `scoped_pool`.
 ///
 /// # Errors
 /// The first failing step.
@@ -213,14 +197,14 @@ pub async fn seed_tenant(tenant_pool: &rustango::sql::Pool, org: &Org) -> Result
     // inventory (built-in `category` + any `register_taxonomy!` ones),
     // mirroring `upsert_page_type`. The `cms_taxonomy`/`cms_category`
     // tables come from the migration (0005_categories), so this is a
-    // best-effort sync: on a tenant that hasn't run `migrate-tenants`
+    // best-effort sync: on a tenant that hasn't run its migrations
     // yet the table is absent — warn, don't fail boot.
     for handler in crate::category::registered_handlers() {
         if let Err(e) = crate::category::upsert_taxonomy(&tenant_pool, handler.as_ref()).await {
             tracing::warn!(
                 target: "rustango_cms::seed",
                 taxonomy = handler.slug(), error = %e,
-                "taxonomy upsert failed — has `migrate-tenants` created cms_taxonomy?"
+                "taxonomy upsert failed — are the migrations applied (`dbmigrate apply`, or `migrate-tenants` on engine v1)?"
             );
         }
     }
@@ -287,7 +271,7 @@ pub async fn seed_tenant(tenant_pool: &rustango::sql::Pool, org: &Org) -> Result
     // `managed = false`, so create its table here (idempotent CREATE TABLE
     // IF NOT EXISTS); the framework admin can then browse/edit it and the
     // tenant's admin picks edits up via `i18n::tenant_overrides`.
-    rustango::i18n::db::ensure_table_pool(&tenant_pool).await?;
+    rustango::i18n::db::ensure_table(&tenant_pool).await?;
     // #587 — MCP skills: bundle the CMS tools and map each bundle onto the
     // existing permission codenames, so a user-owned key's capabilities
     // follow the tenant's RBAC exactly (see `crate::mcp`).
@@ -449,27 +433,141 @@ const MCP_SKILLS: &[McpSkillSpec] = &[
             "list_collections",
             "list_snippets",
             "list_translatable_fields",
+            "list_taxonomies",
         ],
         &["cms_page.view"],
+    ),
+    (
+        "cms-library",
+        "CMS library",
+        "Read library items with their revisions and translations, and \
+         list forms.",
+        "list_snippets finds items; get_library_item reads one in full. \
+         list_forms says which forms have unpublished changes.",
+        &["get_library_item", "list_forms"],
+        &["cms_library.view"],
+    ),
+    (
+        "cms-content",
+        "CMS library, forms and categories",
+        "Revert library items, publish forms, save categories and file \
+         pages under them.",
+        "Build or change a form with upsert_snippet (type_name `form`): that \
+         saves a draft, and visitors see it only after publish_form, so \
+         confirm before publishing. Read get_library_item before reverting. \
+         Reuse a category from list_taxonomies before creating one; \
+         set_page_categories replaces the page's list, so pass `taxonomy` to \
+         change one vocabulary only.",
+        &["revert_library_item", "publish_form", "upsert_category", "set_page_categories"],
+        &["cms_library.edit", "cms_library.add", "cms_page.edit"],
+    ),
+    (
+        "cms-forms-data",
+        "CMS form submissions",
+        "Read what visitors sent through forms.",
+        "Submissions are personal data. Fetch only what the task needs, \
+         don't copy answers into pages or other content, and summarise \
+         rather than repeat contact details unless the user asks for them.",
+        &["list_form_submissions"],
+        &["cms_library.view"],
     ),
     (
         "cms-write",
         "CMS write",
         "Create and edit pages, upload media, put media onto a page, and \
-         manage snippets.",
-        "Create drafts unless the user explicitly asks to publish. Reuse \
+         manage snippets; move, copy, schedule and revert pages, share \
+         draft previews, and set who can view a page.",
+        "Create drafts unless the user explicitly asks to publish. On a page \
+         type with a review workflow, submit_for_review is the way live. Reuse \
          existing media via list_media before uploading duplicates. \
          Uploading a file only files it in the library — call attach_media \
          to actually put it on a page, either into a chooser field or as an \
-         image block in the body (list_page_types names both).",
+         image block in the body (list_page_types names both). A preview \
+         link lets anyone holding it read the draft for an hour: share it \
+         only with the people the user names.",
         &[
             "create_page",
             "update_page",
             "upload_media",
             "attach_media",
             "upsert_snippet",
+            "submit_for_review",
+            "cancel_review",
+            "move_page",
+            "clone_page",
+            "schedule_page",
+            "list_page_revisions",
+            "revert_page",
+            "preview_link",
+            "set_page_privacy",
         ],
         &["cms_page.edit", "cms_page.add"],
+    ),
+    (
+        "cms-review",
+        "CMS review",
+        "Approve or reject pages waiting on a review step.",
+        "Read the page with get_page first: its `workflow` says the current \
+         step and whether this key's user may decide it. Approving the last \
+         step publishes the page. A rejection needs a comment telling the \
+         author what to change.",
+        &["approve_review", "reject_review"],
+        &["cms_page.view"],
+    ),
+    (
+        "cms-structure",
+        "CMS structure",
+        "Create and change page types, and move a page onto another type.",
+        "Check list_page_types first: reuse a type that fits before creating \
+         one, and only types with `editable: true` can be changed. \
+         change_page_type keeps the page's address and history but drops the \
+         fields the new type lacks; it lists them in `dropped`, so tell the \
+         user what went.",
+        &["create_page_type", "update_page_type", "change_page_type"],
+        &["cms_page_type.build"],
+    ),
+    (
+        "cms-media",
+        "CMS media",
+        "Edit media library items, replace their files, find unused ones, \
+         and organise collections.",
+        "alt_text is shared by every page showing the item, so write it for \
+         the picture, not one page. replace_media keeps the item's id, so \
+         every page using it shows the new file — prefer it over uploading a \
+         copy. Check list_collections before creating a collection.",
+        &["update_media", "replace_media", "list_unused_media", "upsert_collection"],
+        &[
+            "cms_media.edit",
+            "cms_media_collection.add",
+            "cms_media_collection.edit",
+        ],
+    ),
+    (
+        "cms-redirects",
+        "CMS redirects",
+        "List, add, change and remove redirects from old addresses.",
+        "After moving or renaming pages, check list_redirects for rules \
+         pointing at the old address. Point a redirect at a page \
+         (to_page_id) when there is one, so it follows the page if it moves \
+         again. A disabled rule can be turned back on with upsert_redirect.",
+        &["list_redirects", "upsert_redirect", "delete_redirect"],
+        &[
+            "cms_redirect.view",
+            "cms_redirect.add",
+            "cms_redirect.edit",
+            "cms_redirect.delete",
+        ],
+    ),
+    (
+        "cms-delete",
+        "CMS delete",
+        "Delete pages and media library items.",
+        "Deleting is permanent. Confirm with the user first, and prefer \
+         update_page with status `draft` or `archived` when the page may be \
+         wanted again. delete_media refuses an item in use and lists where; \
+         only force it when the user agrees those places lose it.",
+        &["delete_page", "delete_media"],
+        &["cms_page.delete", "cms_media.delete"],
     ),
     (
         "cms-publish",
@@ -523,7 +621,7 @@ pub async fn ensure_mcp_skills(pool: &rustango::sql::Pool) -> Result<(), rustang
 
     for (codename, name, description, instructions, tools, perms) in MCP_SKILLS {
         let tool_names: Vec<String> = tools.iter().map(|t| (*t).to_owned()).collect();
-        match rustango::tenancy::create_skill_pool(
+        match rustango::tenancy::create_skill(
             pool,
             codename,
             name,
@@ -548,11 +646,7 @@ pub async fn ensure_mcp_skills(pool: &rustango::sql::Pool) -> Result<(), rustang
                     .await?;
                 for tool in *tools {
                     if !existing.iter().any(|t| t.tool_name == *tool) {
-                        let mut row = AgentSkillTool {
-                            id: rustango::sql::Auto::Unset,
-                            skill_id,
-                            tool_name: (*tool).to_owned(),
-                        };
+                        let mut row = AgentSkillTool::new(skill_id, *tool);
                         row.insert(pool).await?;
                     }
                 }
@@ -564,7 +658,7 @@ pub async fn ensure_mcp_skills(pool: &rustango::sql::Pool) -> Result<(), rustang
         }
         for perm in *perms {
             if let Err(e) =
-                rustango::tenancy::map_skill_to_permission_pool(pool, codename, perm).await
+                rustango::tenancy::map_skill_to_permission(pool, codename, perm).await
             {
                 tracing::warn!(skill = codename, perm, error = %e, "skill-permission map failed");
             }
@@ -734,27 +828,27 @@ async fn backfill_codename(
     codename: &str,
 ) -> Result<(), ExecError> {
     use rustango::core::Column as _;
-    let role: Option<rustango::tenancy::permissions::Role> =
-        rustango::tenancy::permissions::Role::objects()
-            .where_(rustango::tenancy::permissions::Role::name.eq(role_name.to_owned()))
+    let role: Option<rustango::auth::permissions::Role> =
+        rustango::auth::permissions::Role::objects()
+            .where_(rustango::auth::permissions::Role::name.eq(role_name.to_owned()))
             .first(pool)
             .await?;
     let Some(role) = role else {
         return Ok(());
     };
     let role_id = role.id.get().copied().unwrap_or_default();
-    let existing: Vec<rustango::tenancy::permissions::RolePermission> =
-        rustango::tenancy::permissions::RolePermission::objects()
-            .where_(rustango::tenancy::permissions::RolePermission::role_id.eq(role_id))
+    let existing: Vec<rustango::auth::permissions::RolePermission> =
+        rustango::auth::permissions::RolePermission::objects()
+            .where_(rustango::auth::permissions::RolePermission::role_id.eq(role_id))
             .where_(
-                rustango::tenancy::permissions::RolePermission::codename.eq(codename.to_owned()),
+                rustango::auth::permissions::RolePermission::codename.eq(codename.to_owned()),
             )
             .fetch(pool)
             .await?;
     if !existing.is_empty() {
         return Ok(());
     }
-    let mut perm = rustango::tenancy::permissions::RolePermission {
+    let mut perm = rustango::auth::permissions::RolePermission {
         id: Auto::Unset,
         role_id,
         codename: codename.to_owned(),
@@ -770,19 +864,21 @@ async fn seed_role_with_codenames(
     codenames: &[String],
 ) -> Result<(), ExecError> {
     use rustango::core::Column as _;
-    let existing: Vec<rustango::tenancy::permissions::Role> =
-        rustango::tenancy::permissions::Role::objects()
-            .where_(rustango::tenancy::permissions::Role::name.eq(name.to_owned()))
+    let existing: Vec<rustango::auth::permissions::Role> =
+        rustango::auth::permissions::Role::objects()
+            .where_(rustango::auth::permissions::Role::name.eq(name.to_owned()))
             .fetch(pool)
             .await?;
     if existing.into_iter().next().is_some() {
         return Ok(());
     }
-    let mut row = rustango::tenancy::permissions::Role {
+    let mut row = rustango::auth::permissions::Role {
         id: Auto::Unset,
         name: name.to_owned(),
         description: description.to_owned(),
         data: serde_json::Value::Object(serde_json::Map::new()),
+        // Seeded roles are the framework's to keep in step.
+        managed: true,
     };
     row.insert(pool).await?;
     let role_id = row.id.get().copied().unwrap_or_default();
@@ -797,7 +893,7 @@ async fn seed_role_with_codenames(
         if !seen.insert(codename.as_str()) {
             continue;
         }
-        let mut perm = rustango::tenancy::permissions::RolePermission {
+        let mut perm = rustango::auth::permissions::RolePermission {
             id: Auto::Unset,
             role_id,
             codename: codename.clone(),
@@ -931,19 +1027,19 @@ mod tests {
     use super::*;
     use rustango::core::Model as _;
     use rustango::sql::Pool;
-    use rustango::tenancy::permissions::{Role, RolePermission};
+    use rustango::auth::permissions::{Role, RolePermission};
 
     async fn mem_pool() -> Pool {
         let pool = Pool::connect("sqlite::memory:")
             .await
             .expect("in-memory sqlite");
-        for schema in [&Role::SCHEMA, &RolePermission::SCHEMA] {
+        for schema in [&Role::SCHEMA, &RolePermission::SCHEMA, &rustango::orm::audit::AuditLog::SCHEMA] {
             let ddl = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(
                 pool.dialect(),
                 schema,
             );
             for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                     .await
                     .expect("ddl");
             }

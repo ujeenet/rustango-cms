@@ -2,7 +2,7 @@
    `_widget.html` — single source of truth for rendering a `Widget` as
    an HTML form input. Both the flat extension-field surface
    (`page_form.html`) and (in a later slice) the stream-block editor
-   call into this macro so widget output is consistent everywhere.
+   call into this component so widget output is consistent everywhere.
 
    Multi-value contract: `Checkboxes` / `MultiSelect` widgets expect
    the CLIENT to JSON-encode the selected values into a single form
@@ -11,12 +11,12 @@
    otherwise drop duplicate keys. The bundled JS module
    (Phase 4, lands later) handles this transparently.
 
-   Macro: `render(w)` — `w` is a `Widget`-shaped struct/JSON value:
+   Component: `widget.render(w)` — `w` is a `Widget`-shaped struct/JSON value:
      { name, kind, label, value, options, help, placeholder,
        required, min, max, step, max_length, read_only }
    ===================================================================== #}
 
-{% macro render(w) -%}
+{% component widget.render(w, @LANG, @picker_options=[]) -%}
 <div class="rcms-field" data-widget="{{ w.kind }}">
     {% if w.kind != "hidden" %}
         <label for="w_{{ w.name }}">
@@ -338,11 +338,11 @@
         <div class="rcms-radio-group">
             {% for opt in w.options %}
                 <label class="rcms-radio-option">
-                    <input type="radio" name="{{ w.name }}" value="{{ opt.0 }}"
-                           {% if w.value == opt.0 %}checked{% endif %}
+                    <input type="radio" name="{{ w.name }}" value="{{ opt[0] }}"
+                           {% if w.value == opt[0] %}checked{% endif %}
                            {% if w.required and loop.first %}required{% endif %}
                            {% if w.read_only %}disabled{% endif %}>
-                    {{ opt.1 }}
+                    {{ opt[1] }}
                 </label>
             {% endfor %}
         </div>
@@ -353,7 +353,7 @@
                 {% if w.read_only %}disabled{% endif %}>
             {% if not w.required %}<option value="">{{ "— none —" | translate(locale=LANG) }}</option>{% endif %}
             {% for opt in w.options %}
-                <option value="{{ opt.0 }}"{% if w.value == opt.0 %} selected{% endif %}>{{ opt.1 }}</option>
+                <option value="{{ opt[0] }}"{% if w.value == opt[0] %} selected{% endif %}>{{ opt[1] }}</option>
             {% endfor %}
         </select>
 
@@ -369,11 +369,11 @@
             <input type="hidden" name="{{ w.name }}" value="{{ w.value | default(value='[]') }}">
             {% for opt in w.options %}
                 <label class="rcms-checkbox-option">
-                    <input type="checkbox" value="{{ opt.0 }}"
+                    <input type="checkbox" value="{{ opt[0] }}"
                            data-multivalue-option
-                           {% if w.value and (w.value is containing(opt.0)) %}checked{% endif %}
+                           {% if w.value and (w.value is containing(pat=opt[0])) %}checked{% endif %}
                            {% if w.read_only %}disabled{% endif %}>
-                    {{ opt.1 }}
+                    {{ opt[1] }}
                 </label>
             {% endfor %}
         </div>
@@ -390,9 +390,9 @@
             <select multiple size="6" data-multivalue-source
                     {% if w.read_only %}disabled{% endif %}>
                 {% for opt in w.options %}
-                    <option value="{{ opt.0 }}"
-                            {% if w.value and (w.value is containing(opt.0)) %}selected{% endif %}>
-                        {{ opt.1 }}
+                    <option value="{{ opt[0] }}"
+                            {% if w.value and (w.value is containing(pat=opt[0])) %}selected{% endif %}>
+                        {{ opt[1] }}
                     </option>
                 {% endfor %}
             </select>
@@ -417,9 +417,9 @@
             <select multiple size="6" data-multivalue-source
                     {% if w.read_only %}disabled{% endif %}>
                 {% for opt in w.options %}
-                    <option value="{{ opt.0 }}"
-                            {% if w.value and (w.value is containing(opt.0)) %}selected{% endif %}>
-                        {{ opt.1 }}
+                    <option value="{{ opt[0] }}"
+                            {% if w.value and (w.value is containing(pat=opt[0])) %}selected{% endif %}>
+                        {{ opt[1] }}
                     </option>
                 {% endfor %}
             </select>
@@ -526,4 +526,4 @@
 
     {% if w.help and w.kind != "boolean" %}<div class="rcms-hint">{{ w.help }}</div>{% endif %}
 </div>
-{%- endmacro %}
+{%- endcomponent widget.render %}

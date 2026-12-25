@@ -59,7 +59,7 @@
 
         <div class="rcms-menu-builder-tab-panel" data-panel="pages">
             <input type="search" placeholder="{{ "Search pages…" | translate(locale=LANG) }}" class="rcms-menu-builder-page-search" aria-label="{{ "Search pages" | translate(locale=LANG) }}">
-            <div class="rcms-menu-builder-page-list" role="list">
+            <div class="rcms-menu-builder-page-list">
                 {% for p in picker_pages %}
                     <button type="button"
                             class="rcms-menu-builder-picker-item"
@@ -78,7 +78,7 @@
 
         <div class="rcms-menu-builder-tab-panel" data-panel="recent" hidden>
             <p class="rcms-hint rcms-mt-0">{{ "The 20 most-recently-edited pages — handy for adding a just-published page without scrolling the full list." | translate(locale=LANG) }}</p>
-            <div class="rcms-menu-builder-page-list" role="list">
+            <div class="rcms-menu-builder-page-list">
                 {% for p in picker_recent %}
                     <button type="button"
                             class="rcms-menu-builder-picker-item"
@@ -89,7 +89,7 @@
                             title="{{ p.url_path }}">
                         <span class="material-symbols-rounded sm">schedule</span>
                         <span class="rcms-menu-builder-picker-label">{{ p.title }}</span>
-                        <time class="rcms-menu-builder-picker-meta" data-utc="{{ p.updated_at | date(format='%+') }}">{{ p.updated_at | naturaltime }}</time>
+                        <time class="rcms-menu-builder-picker-meta" data-utc="{{ p.updated_at | format_date(format='%+') }}">{{ p.updated_at | naturaltime }}</time>
                         <span class="rcms-menu-builder-picker-add" aria-hidden="true">+</span>
                     </button>
                 {% endfor %}
@@ -102,7 +102,7 @@
         {% if has_library_picker %}
             <div class="rcms-menu-builder-tab-panel" data-panel="library" hidden>
                 <p class="rcms-hint rcms-mt-0">{{ "Linkable resources contributed by registered library types — drop one to add it as an external link." | translate(locale=LANG) }}</p>
-                <div class="rcms-menu-builder-page-list" role="list">
+                <div class="rcms-menu-builder-page-list">
                     {% for e in picker_library %}
                         <button type="button"
                                 class="rcms-menu-builder-picker-item"

@@ -19,7 +19,7 @@ async fn file_pool(tag: &str) -> Pool {
         }
         let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), entry.schema);
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
         }
     }
     let mut pt = PageType {
@@ -71,4 +71,58 @@ async fn a_move_carries_every_url_in_the_subtree() {
     assert_eq!(child.url_path, "/news/post/note", "descendants follow");
     assert!(child.path.starts_with(&news.path), "the tree moved too");
     assert_eq!(moving.url_path, "/news/post", "the caller's copy is current");
+}
+
+async fn relocate(pool: &Pool, page: &mut Page, to: Option<&Page>) {
+    let subtree = page.descendants(pool).await.expect("subtree");
+    let mut tx = transaction_pool(pool).await.expect("tx");
+    page.move_to_in_tx(to, subtree, &mut tx).await.expect("move");
+    tx.commit().await.expect("commit");
+}
+
+#[tokio::test]
+async fn a_move_keeps_the_old_addresses_of_public_pages() {
+    use rustango_cms::page::PageStatus;
+    use rustango::sql::FetcherPool as _;
+    use rustango_cms::redirect::Redirect;
+    let pool = file_pool("redirects").await;
+    let tid = PageType::objects().first(&pool).await.expect("q").expect("type").id.get().copied().expect("tid");
+    let new = |title: &str, slug: &str, status| NewPage::new(tid, title, slug).with_status(status);
+    let live = PageStatus::Published;
+    let news = Page::create_root_pool(&pool, new("News", "news", live)).await.expect("news");
+    let mut post = Page::create_root_pool(&pool, new("Post", "post", live)).await.expect("post");
+    let note = Page::create_child_pool(&pool, &post, new("Note", "note", live)).await.expect("note");
+    Page::create_child_pool(&pool, &post, new("Draft", "draft", PageStatus::Draft)).await.expect("draft");
+
+    relocate(&pool, &mut post, Some(&news)).await;
+    let rules = || async {
+        let mut rules: Vec<_> = Redirect::objects()
+            .fetch(&pool)
+            .await
+            .expect("rules")
+            .into_iter()
+            .map(|r| (r.from_path, r.to_path, r.to_page_id))
+            .collect();
+        rules.sort();
+        rules
+    };
+    let (post_id, note_id) = (post.id.get().copied(), note.id.get().copied());
+    assert_eq!(
+        rules().await,
+        [
+            ("/post".to_owned(), "/news/post".to_owned(), post_id),
+            ("/post/note".to_owned(), "/news/post/note".to_owned(), note_id),
+        ],
+        "none for the draft"
+    );
+
+    // Back again: no rule may start at an address a page has now.
+    relocate(&pool, &mut post, None).await;
+    assert_eq!(
+        rules().await,
+        [
+            ("/news/post".to_owned(), "/post".to_owned(), post_id),
+            ("/news/post/note".to_owned(), "/post/note".to_owned(), note_id),
+        ]
+    );
 }

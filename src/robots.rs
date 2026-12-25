@@ -31,7 +31,7 @@
 
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 
 /// Site-setting scope and key a tenant can override the body with.
 const SETTING_SCOPE: &str = "seo";
@@ -48,7 +48,7 @@ const DISALLOWED: &[&str] = &["/cms-admin/", "/login", "/logout"];
 /// Answers `text/plain`, always 200 — a crawler that gets an error here
 /// may treat the whole site as disallowed, so a failure to read the
 /// override falls back to the default rather than surfacing a 5xx.
-pub async fn handle_robots(t: Tenant, headers: HeaderMap) -> Response {
+pub async fn handle_robots(t: TenantScope, headers: HeaderMap) -> Response {
     let body = match crate::site_setting::get(t.pool(), SETTING_SCOPE).await {
         Ok(Some(setting)) => custom_body(&setting.value_json),
         // No `seo` scope stored: the common case, not a problem.

@@ -12,7 +12,7 @@
 //! ## Caching
 //!
 //! Both have `_cached` variants that wrap the router with
-//! [`rustango::cache_page::CachePageLayer`] — a tower layer that
+//! [`rustango::cache::page::CachePageLayer`] — a tower layer that
 //! caches successful GET responses on a `(prefix, method, path,
 //! Host, vary-on)` key and emits the matching `Cache-Control` /
 //! `Vary` headers. GET-only, 200-only; the layer respects a
@@ -51,8 +51,8 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::Router;
 use rustango::cache::BoxedCache;
-use rustango::cache_page::CachePageLayer;
-use rustango::extractors::Tenant;
+use rustango::cache::page::CachePageLayer;
+use rustango::tenancy::extractors::TenantScope;
 use tera::Tera;
 
 use crate::locale_mode::{resolve_request_locale, LocaleMode};
@@ -112,7 +112,7 @@ impl PublicState {
             return cached;
         }
         let (tt, owned) = (Arc::clone(tt), slug.to_owned());
-        rustango::__private_runtime::tokio::task::spawn_blocking(move || tt.for_tenant(&owned))
+        tokio::task::spawn_blocking(move || tt.for_tenant(&owned))
             .await
             .unwrap_or_else(|_| Arc::clone(&self.tera))
     }
@@ -157,16 +157,35 @@ impl PublicState {
 /// default un-cached `router()` is unaffected.)
 fn apply_cache_layer(router: Router, cache: BoxedCache, ttl: Duration) -> Router {
     router
+        // The cache refuses a response whose `Vary` names a header it
+        // doesn't key on: inside, a JSON view's `Accept` goes by the name of
+        // the header it is distilled into.
+        .layer(axum::middleware::map_response(|resp: Response| async { rename_vary(resp, "accept", "x-rcms-accept") }))
         .layer(
             CachePageLayer::new(cache)
                 .timeout(ttl)
                 .key_prefix("rcms:page")
                 .vary_on(["accept-language", "x-rcms-locale", "x-rcms-accept"]),
         )
+        .layer(axum::middleware::map_response(|resp: Response| async { rename_vary(resp, "x-rcms-accept", "accept") }))
         // Outermost: run before the cache layer so the synthetic headers
         // are present when the cache key is computed.
         .layer(axum::middleware::map_request(inject_locale_cookie_header))
         .layer(axum::middleware::map_request(inject_accept_kind_header))
+}
+
+/// `resp` with the header `from` called `to` in its `Vary`.
+fn rename_vary(mut resp: Response, from: &str, to: &'static str) -> Response {
+    use axum::http::header::{HeaderValue, VARY};
+    let names: Vec<HeaderValue> = resp.headers().get_all(VARY).iter().cloned().collect();
+    if names.iter().any(|v| v.as_bytes().eq_ignore_ascii_case(from.as_bytes())) {
+        resp.headers_mut().remove(VARY);
+        for v in names {
+            let v = if v.as_bytes().eq_ignore_ascii_case(from.as_bytes()) { HeaderValue::from_static(to) } else { v };
+            resp.headers_mut().append(VARY, v);
+        }
+    }
+    resp
 }
 
 /// Distill `Accept` into a synthetic `x-rcms-accept` request header so
@@ -186,6 +205,8 @@ fn apply_cache_layer(router: Router, cache: BoxedCache, ttl: Duration) -> Router
 /// [`crate::page_view::PageViewKind`] resolves those two to the same
 /// body, so collapsing them is provably safe.
 async fn inject_accept_kind_header(mut req: axum::extract::Request) -> axum::extract::Request {
+    // A client must not choose the key.
+    req.headers_mut().remove("x-rcms-accept");
     let accept = crate::page_view::parse_accept(
         req.headers()
             .get(axum::http::header::ACCEPT)
@@ -205,6 +226,8 @@ async fn inject_accept_kind_header(mut req: axum::extract::Request) -> axum::ext
 /// locale without fragmenting on the whole (CSRF-bearing) `Cookie`
 /// header. No-op when the cookie is absent/malformed.
 async fn inject_locale_cookie_header(mut req: axum::extract::Request) -> axum::extract::Request {
+    // A client must not choose the key.
+    req.headers_mut().remove("x-rcms-locale");
     let code = crate::locale_mode::locale_cookie_value(
         req.headers()
             .get(axum::http::header::COOKIE)
@@ -334,7 +357,7 @@ impl PublicRouter {
         self
     }
 
-    /// Layer [`rustango::cache_page::CachePageLayer`] onto the built
+    /// Layer [`rustango::cache::page::CachePageLayer`] onto the built
     /// router. `cache` is the storage backend (any
     /// [`rustango::cache::BoxedCache`] — `InMemoryCache`,
     /// `RedisCache`, …); `ttl` is the per-entry expiration. Cache
@@ -440,7 +463,7 @@ impl PublicRouter {
                         // canonicalize + read are blocking file I/O; a
                         // large asset must not hold a runtime worker (#727).
                         async move {
-                            rustango::__private_runtime::tokio::task::spawn_blocking(move || {
+                            tokio::task::spawn_blocking(move || {
                                 serve_static_path(&root, &path.0)
                             })
                             .await
@@ -541,7 +564,7 @@ pub fn router(tera: Arc<Tera>) -> Router {
     fallback_router(PublicState::new(tera, String::new()))
 }
 
-/// Like [`router`], wrapped in [`rustango::cache_page::CachePageLayer`].
+/// Like [`router`], wrapped in [`rustango::cache::page::CachePageLayer`].
 /// GET responses are cached for `ttl` keyed on
 /// `(method, path, Host, vary-on)`; admin edits propagate after the
 /// TTL elapses (no manual invalidation).
@@ -570,7 +593,7 @@ pub fn router_at(prefix: &str, tera: Arc<Tera>) -> Router {
     explicit_router(prefix, PublicState::new(tera, prefix.to_owned()))
 }
 
-/// Like [`router_at`], wrapped in [`rustango::cache_page::CachePageLayer`].
+/// Like [`router_at`], wrapped in [`rustango::cache::page::CachePageLayer`].
 /// See [`router_cached`] for the trade-off (TTL-based invalidation).
 pub fn router_at_cached(prefix: &str, tera: Arc<Tera>, cache: BoxedCache, ttl: Duration) -> Router {
     apply_cache_layer(
@@ -706,14 +729,14 @@ pub(crate) fn host_header(headers: &axum::http::HeaderMap) -> &str {
 }
 
 /// The context the public router's hooks run with.
-fn hook_ctx<'a>(tenant: &'a Tenant, viewer: Option<&rustango::tenancy::auth::User>) -> crate::hooks::HookCtx<'a> {
+fn hook_ctx<'a>(tenant: &'a TenantScope, viewer: Option<&rustango::tenancy::auth::User>) -> crate::hooks::HookCtx<'a> {
     crate::hooks::HookCtx::new(tenant.pool(), &tenant.org.slug, viewer.and_then(|u| u.id.get().copied()))
 }
 
 async fn handle_page_request(
-    tenant: Tenant,
+    tenant: TenantScope,
     State(state): State<PublicState>,
-    rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
+    rustango::tenancy::extractors::SessionUser(session_user): rustango::tenancy::extractors::SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     headers: axum::http::HeaderMap,
     uri: Uri,
@@ -730,13 +753,17 @@ async fn handle_page_request(
     });
     crate::admin_bar::scope(
         bar,
-        crate::template_inspector::scope(inspect, serve_page(tenant, state, session_user, member, headers, uri)),
+        crate::template_inspector::scope(inspect, async {
+            let pool = tenant.pool().clone();
+            let view = serve_page(tenant, state, session_user, member, headers, uri);
+            crate::request_memo::scope(&pool, view).await
+        }),
     )
     .await
 }
 
 async fn serve_page(
-    tenant: Tenant,
+    tenant: TenantScope,
     state: PublicState,
     session_user: Option<rustango::tenancy::auth::User>,
     member: Option<rustango::tenancy::auth::User>,
@@ -750,23 +777,9 @@ async fn serve_page(
     // groups / permission) work identically for either.
     let viewer = member.as_ref().or(session_user.as_ref());
     let raw_path = uri.path();
-    // #553 — override-live redirect rules beat page resolution. The rule
-    // set is fragment-cached (and usually empty), so page views on
-    // rule-free tenants stay one-query — and none of the locale/page work
-    // below runs on a hit.
-    let _perf_t = crate::perf::start();
-    if let Some(resp) = crate::redirect::serve_override(
-        &tenant,
-        state.fragment_cache.as_ref().map(|(c, ttl)| (c, *ttl)),
-        raw_path,
-        uri.query(),
-    )
-    .await
-    {
-        crate::perf::mark("redirect_rules", _perf_t);
-        return resp;
-    }
-    crate::perf::mark("redirect_rules", _perf_t);
+    // Where a sign-in or password form sends the visitor back to.
+    let asked_for = format!("{}{}", state.url_prefix, uri.path_and_query().map_or(raw_path, |p| p.as_str()));
+    let asked_for = asked_for.as_str();
     // Locale resolved from path / query per the
     // configured mode. The resolver returns a stripped path so the
     // canonical url_path used for the page lookup never carries the
@@ -789,32 +802,50 @@ async fn serve_page(
             .get(axum::http::header::COOKIE)
             .and_then(|v| v.to_str().ok()),
     );
+    // The rules, the locale and the site don't depend on each other: one
+    // round trip of latency instead of three.
     let _perf_t = crate::perf::start();
-    let request_locale = resolve_request_locale(
-        tenant.pool(),
-        state.locale_mode,
-        raw_path,
-        uri.query(),
-        cookie_code.as_deref(),
-        accept_language,
-    )
-    .await;
-    crate::perf::mark("locale", _perf_t);
+    let (overrides, request_locale, site_prefix) = tokio::join!(
+        crate::redirect::overrides(&tenant, state.fragment_cache.as_ref().map(|(c, ttl)| (c, *ttl))),
+        resolve_request_locale(
+            tenant.pool(),
+            state.locale_mode,
+            raw_path,
+            uri.query(),
+            cookie_code.as_deref(),
+            accept_language,
+        ),
+        // Multi-site: which root does this hostname serve? With no
+        // `cms_site` rows this resolves to the conventional root and
+        // contributes an empty prefix, so the lookup below is
+        // byte-identical to what it always was.
+        crate::site::prefix_for_host(tenant.pool(), host_header(&headers)),
+    );
+    crate::perf::mark("rules_locale_site", _perf_t);
+    let site_prefix = site_prefix.unwrap_or_default();
     let locale_code = request_locale.code.clone();
     let locale_explicit = request_locale.explicit;
-    let lookup_path = request_locale.stripped_path;
+    let site_path = request_locale.stripped_path;
 
-    // Multi-site: which root does this hostname serve? With no `cms_site`
-    // rows this resolves to the conventional root and contributes an empty
-    // prefix, so the lookup below is byte-identical to what it always was.
-    let _perf_t = crate::perf::start();
-    let site_prefix = crate::site::prefix_for_host(tenant.pool(), host_header(&headers))
-        .await
-        .unwrap_or_default();
-    crate::perf::mark("site", _perf_t);
     // Stored paths are tenant-absolute; the visitor's path is relative to
     // the site root.
-    let lookup_path = crate::site::to_lookup_path(&site_prefix, &lookup_path);
+    let lookup_path = crate::site::to_lookup_path(&site_prefix, &site_path);
+
+    // #553 — override-live redirect rules beat page resolution.
+    if !overrides.is_empty() {
+        let mut paths = vec![raw_path, &site_path, &lookup_path];
+        paths.dedup();
+        for path in paths {
+            let Some((rule, to)) = crate::redirect::find_override(tenant.pool(), &overrides, path).await else {
+                continue;
+            };
+            let to = public_target(&to, raw_path, &site_path, &site_prefix);
+            // `/about` → `/fr/about` also matches `/fr/about` itself.
+            if to != raw_path {
+                return redirect_to(&tenant, &rule, to, uri.query());
+            }
+        }
+    }
 
     let _perf_t = crate::perf::start();
     let _resolved = resolve_path(&tenant, &lookup_path).await;
@@ -827,7 +858,7 @@ async fn serve_page(
             // unrestricted path stays a single resolve + render.
             let _perf_t = crate::perf::start();
             let _blocked =
-                crate::view_restriction_guard::enforce(&tenant, &page, viewer, &headers, raw_path)
+                crate::view_restriction_guard::enforce(&tenant, &page, viewer, &headers, asked_for)
                     .await;
             crate::perf::mark("view_restriction", _perf_t);
             if let Some(blocked) = _blocked {
@@ -852,7 +883,7 @@ async fn serve_page(
             // between it and the render can move the task to another
             // thread, stranding the entries for some other page's render.
             let _switcher =
-                install_locale_switcher(&tenant, &state, &page, locale_code.as_deref()).await;
+                install_locale_switcher(&tenant, &state, &page, &site_prefix, locale_code.as_deref()).await;
             // `site_origin` for absolute canonical / og:image URLs. Stashed
             // here, with no `.await` before the render reads it.
             let _origin = crate::meta_tags::stash_site_origin(crate::sitemap::base_url(&headers));
@@ -878,6 +909,7 @@ async fn serve_page(
             } else {
                 resp
             };
+            let resp = keep_private(&tenant, &page, resp).await;
             persist_locale(resp, locale_explicit, locale_code.as_deref())
         }
         Ok(None) => {
@@ -889,7 +921,7 @@ async fn serve_page(
             match resolve_routable(&tenant, &lookup_path).await {
                 Ok(Some((page, route_match))) => {
                     if let Some(blocked) = crate::view_restriction_guard::enforce(
-                        &tenant, &page, viewer, &headers, raw_path,
+                        &tenant, &page, viewer, &headers, asked_for,
                     )
                     .await
                     {
@@ -900,7 +932,7 @@ async fn serve_page(
                     }
                     let tera = state.tera_for(&tenant.org.slug).await;
                     let _switcher =
-                        install_locale_switcher(&tenant, &state, &page, locale_code.as_deref())
+                        install_locale_switcher(&tenant, &state, &page, &site_prefix, locale_code.as_deref())
                             .await;
                     let _origin =
                         crate::meta_tags::stash_site_origin(crate::sitemap::base_url(&headers));
@@ -930,6 +962,7 @@ async fn serve_page(
                     } else {
                         resp
                     };
+                    let resp = keep_private(&tenant, &page, resp).await;
                     return persist_locale(resp, locale_explicit, locale_code.as_deref());
                 }
                 Ok(None) => {}
@@ -941,6 +974,8 @@ async fn serve_page(
                 &tenant,
                 &state,
                 raw_path,
+                &site_path,
+                &site_prefix,
                 uri.query(),
                 locale_code.as_deref(),
             )
@@ -957,6 +992,18 @@ async fn serve_page(
             .await
         }
     }
+}
+
+/// A page shown because of a login, a role or a password belongs to this
+/// visitor: no shared cache may keep it.
+async fn keep_private(tenant: &TenantScope, page: &crate::page::Page, mut resp: Response) -> Response {
+    if crate::view_restriction_guard::is_restricted(tenant.pool(), page).await {
+        resp.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, no-store"),
+        );
+    }
+    resp
 }
 
 /// Attach locale-persistence headers to a page response. `Vary: Cookie`
@@ -988,16 +1035,26 @@ fn persist_locale(mut resp: Response, explicit: bool, code: Option<&str>) -> Res
 /// 403 page (an editor-made error page, else the styled fallback) instead
 /// of a bare text body; login and password redirects pass through.
 async fn styled_denial(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     state: &PublicState,
     blocked: Response,
     locale_code: Option<&str>,
 ) -> Response {
     if blocked.status() == StatusCode::FORBIDDEN {
-        crate::error_pages::respond(tenant, state, StatusCode::FORBIDDEN, locale_code).await
-    } else {
-        blocked
+        return crate::error_pages::respond(tenant, state, StatusCode::FORBIDDEN, locale_code).await;
     }
+    // The password form is mounted with this router.
+    let mut blocked = blocked;
+    let form = blocked
+        .headers()
+        .get(axum::http::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .filter(|to| !state.url_prefix.is_empty() && to.starts_with(PASSWORD_FORM))
+        .and_then(|to| axum::http::HeaderValue::from_str(&format!("{}{to}", state.url_prefix)).ok());
+    if let Some(form) = form {
+        blocked.headers_mut().insert(axum::http::header::LOCATION, form);
+    }
+    blocked
 }
 
 /// Fetch the active locales and stash the per-page language
@@ -1011,23 +1068,19 @@ async fn styled_denial(
 /// this fn's only `.await`, and the caller polls the render future with
 /// no intervening `.await`, so render's synchronous entry sees it.
 pub(crate) async fn install_locale_switcher(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     state: &PublicState,
     page: &crate::page::Page,
+    site_prefix: &str,
     current_code: Option<&str>,
 ) -> crate::language_switcher::PendingGuard {
-    use rustango::core::Column as _;
-    use rustango::sql::FetcherPool as _;
-    let locales: Vec<crate::locale::Locale> = crate::locale::Locale::objects()
-        .where_(crate::locale::Locale::active.eq(true))
-        .order_by(&[("sort_order", false)])
-        .fetch(tenant.pool())
-        .await
-        .unwrap_or_default();
+    let mut locales = crate::request_memo::locales(tenant.pool()).await.unwrap_or_default();
+    locales.retain(|l| l.active);
+    locales.sort_by_key(|l| l.sort_order);
     let entries = crate::language_switcher::build(
         &locales,
         &state.url_prefix,
-        &page.url_path,
+        &crate::site::to_public_path(site_prefix, &page.url_path),
         state.locale_mode,
         current_code,
     );
@@ -1040,55 +1093,96 @@ pub(crate) async fn install_locale_switcher(
 /// retired URLs.
 ///
 /// On a redirect hit, the framework's
-/// [`rustango::redirects::build_redirect_response`] emits the
+/// [`rustango::http::redirects::build_redirect_response`] emits the
 /// 301/302 with `Location` carrying any incoming query string. Hit
 /// count is bumped best-effort in the background; failure to
 /// increment is logged and swallowed.
+///
+/// A rule is looked up under the path as sent, then under `site_path`
+/// (without the language), then under the page address it stands for on a
+/// hostname-mapped site, which is what automatic rules hold.
 async fn fallthrough_to_redirect(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     state: &PublicState,
     raw_path: &str,
+    site_path: &str,
+    site_prefix: &str,
     query: Option<&str>,
     locale_code: Option<&str>,
 ) -> Response {
-    match crate::redirect::find_for_path(tenant.pool(), raw_path).await {
-        Ok(Some(row)) => {
+    let mut paths = vec![raw_path.to_owned(), site_path.to_owned()];
+    paths.push(crate::site::to_lookup_path(site_prefix, site_path));
+    paths.dedup();
+    let cache = state.fragment_cache.as_ref().map(|(c, ttl)| (c, *ttl));
+    for path in &paths {
+        let found = match crate::redirect::find_for_path(tenant.pool(), path).await {
             // #553 — a `to_page_id` destination resolves to the page's
             // CURRENT url_path (follows moves); `to_path` is the fallback.
-            let to = crate::redirect::resolve_destination(tenant.pool(), &row).await;
-            let rule = rustango::redirects::RedirectRule {
-                to,
-                permanent: row.is_permanent,
-            };
-            let resp = rustango::redirects::build_redirect_response(&rule, query);
-            // #555 — record the hit in-memory (no per-request DB write);
-            // the throttled flush persists the delta + last_hit_at.
-            crate::redirect::record_hit(
-                tenant.pool(),
-                &tenant.org.slug,
-                row.id.get().copied().unwrap_or_default(),
-            );
-            resp
-        }
-        // No exact rule, no live page — try #554 wildcard rules before
-        // giving up. Non-override wildcards fill in for URLs with no
-        // live page, exactly like exact non-override rules.
-        Ok(None) => {
-            let cache = state.fragment_cache.as_ref().map(|(c, ttl)| (c, *ttl));
-            if let Some(resp) =
-                crate::redirect::serve_wildcard(tenant, cache, raw_path, query).await
-            {
-                return resp;
+            Ok(Some(row)) => {
+                let to = crate::redirect::resolve_destination(tenant.pool(), &row).await;
+                Some((row, to))
             }
-            if raw_path.trim_matches('/').is_empty() && crate::error_pages::site_is_empty(tenant.pool()).await {
-                return crate::error_pages::empty_site_response();
+            // No exact rule, no live page — try #554 wildcard rules before
+            // giving up. Non-override wildcards fill in for URLs with no
+            // live page, exactly like exact non-override rules.
+            Ok(None) => crate::redirect::find_wildcard(tenant, cache, path).await,
+            Err(e) => {
+                tracing::warn!(path = %path, error = %e, "redirect lookup failed");
+                None
             }
-            crate::error_pages::respond(tenant, state, StatusCode::NOT_FOUND, locale_code).await
+        };
+        if let Some((row, to)) = found {
+            return redirect_to(tenant, &row, public_target(&to, raw_path, site_path, site_prefix), query);
         }
-        Err(e) => {
-            tracing::warn!(path = %raw_path, error = %e, "redirect lookup failed");
-            crate::error_pages::respond(tenant, state, StatusCode::NOT_FOUND, locale_code).await
-        }
+    }
+    if raw_path.trim_matches('/').is_empty() && crate::error_pages::site_is_empty(tenant.pool()).await {
+        return crate::error_pages::empty_site_response();
+    }
+    crate::error_pages::respond(tenant, state, StatusCode::NOT_FOUND, locale_code).await
+}
+
+/// Send the visitor to `to`, and count a hit for `rule`.
+fn redirect_to(tenant: &TenantScope, rule: &crate::redirect::Redirect, to: String, query: Option<&str>) -> Response {
+    // #555 — record the hit in-memory (no per-request DB write);
+    // the throttled flush persists the delta + last_hit_at.
+    crate::redirect::record_hit(tenant.pool(), &tenant.org.slug, rule.id.get().copied().unwrap_or_default());
+    rustango::http::redirects::build_redirect_response(
+        &rustango::http::redirects::RedirectRule { to, permanent: rule.is_permanent },
+        query,
+    )
+}
+
+/// A redirect's target as this visitor reaches it: relative to the site's
+/// root, and in the language of the address asked for. Another site's
+/// address stays as it is.
+fn public_target(to: &str, raw_path: &str, site_path: &str, site_prefix: &str) -> String {
+    if !to.starts_with('/') || to.starts_with("//") {
+        return to.to_owned();
+    }
+    let to = crate::site::to_public_path(site_prefix, to);
+    if raw_path == site_path {
+        return to;
+    }
+    let code = raw_path.trim_start_matches('/').split('/').next().unwrap_or_default();
+    if to.trim_start_matches('/').split('/').next() == Some(code) {
+        return to;
+    }
+    format!("/{code}{}", if to == "/" { "" } else { &to })
+}
+
+#[cfg(test)]
+mod public_target_tests {
+    use super::public_target;
+
+    #[test]
+    fn keeps_the_language_and_the_site() {
+        assert_eq!(public_target("/new", "/old", "/old", ""), "/new");
+        assert_eq!(public_target("/new", "/fr/old", "/old", ""), "/fr/new");
+        assert_eq!(public_target("/", "/fr/old", "/old", ""), "/fr");
+        assert_eq!(public_target("/fr/new", "/fr/old", "/old", ""), "/fr/new");
+        assert_eq!(public_target("/shop/new", "/fr/old", "/old", "/shop"), "/fr/new");
+        assert_eq!(public_target("https://x.test/a", "/fr/old", "/old", "/shop"), "https://x.test/a");
+        assert_eq!(public_target("//x.test/a", "/fr/old", "/old", ""), "//x.test/a");
     }
 }
 
@@ -1113,31 +1207,69 @@ struct PasswordSubmitForm {
     next: Option<String>,
 }
 
+/// Where a page's password is asked for, under the router's own prefix.
+const PASSWORD_FORM: &str = "/__cms-view-password";
+
+/// The password that page `id` itself asks for, if it does.
+async fn password_restriction(
+    tenant: &TenantScope,
+    id: i64,
+) -> Result<Option<crate::view_restriction::PageViewRestriction>, rustango::sql::ExecError> {
+    let found = crate::view_restriction::direct_for_page(tenant.pool(), id).await?;
+    Ok(found.filter(|r| r.kind == crate::view_restriction::RestrictionKind::Password.as_str()))
+}
+
 async fn handle_view_password_form(
-    tenant: Tenant,
+    tenant: TenantScope,
     State(state): State<PublicState>,
     headers: axum::http::HeaderMap,
     axum::extract::Query(q): axum::extract::Query<PasswordPromptQuery>,
 ) -> Response {
     use rustango::core::Column as _;
-    use rustango::sql::FetcherPool as _;
-    let _ = &tenant;
-    let page_rows: Vec<crate::page::Page> = crate::page::Page::objects()
+    // The form is open to anyone who types a page number: it answers for
+    // pages that ask for a password, and names only those that are live.
+    match password_restriction(&tenant, q.page).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return (StatusCode::NOT_FOUND, "Not found").into_response(),
+        Err(e) => {
+            tracing::warn!(target: "rustango_cms::view_restriction", page_id = q.page, error = %e, "password lookup failed");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response();
+        }
+    }
+    let now = chrono::Utc::now();
+    let page = crate::page::Page::objects()
         .where_(crate::page::Page::id.eq(q.page))
-        .fetch(tenant.pool())
+        .first(tenant.pool())
         .await
-        .unwrap_or_default();
-    let title = page_rows
-        .first()
-        .map(|p| p.title.clone())
-        .unwrap_or_else(|| "Protected page".to_owned());
-    let next = q.next.clone().unwrap_or_else(|| "/".to_owned());
-    let error_msg = q.error.as_deref().unwrap_or("");
+        .ok()
+        .flatten();
+    let title = match page {
+        Some(p) if crate::resolver::served_now(tenant.pool(), &p, now).await.unwrap_or(false) => Some(p.title),
+        _ => None,
+    };
+    let next = q.next.as_deref().map_or("/", |n| crate::path_prefix::site_path(&headers, n)).to_owned();
     let mut ctx = tera::Context::new();
+    // In the language of the page asked for.
+    let asked = next.strip_prefix(state.url_prefix.as_str()).unwrap_or(&next);
+    let (path, query) = asked.split_once('?').map_or((asked, None), |(p, q)| (p, Some(q)));
+    let header = |name| headers.get(name).and_then(|v: &axum::http::HeaderValue| v.to_str().ok());
+    let cookie_code = crate::locale_mode::locale_cookie_value(header(axum::http::header::COOKIE));
+    let locale = resolve_request_locale(
+        tenant.pool(),
+        state.locale_mode,
+        path,
+        query,
+        cookie_code.as_deref(),
+        header(axum::http::header::ACCEPT_LANGUAGE),
+    )
+    .await;
+    if let Some(code) = locale.code {
+        ctx.insert("LANG", &code);
+    }
     ctx.insert("page_id", &q.page);
     ctx.insert("page_title", &title);
     ctx.insert("next_path", &next);
-    ctx.insert("error_message", &error_msg);
+    ctx.insert("error", &q.error.as_deref().unwrap_or(""));
     // Seed the double-submit token on the GET so a host CSRF layer does not
     // reject the first POST (#677, same shape as the framework login).
     let (csrf_token, csrf_cookie) =
@@ -1158,40 +1290,57 @@ async fn handle_view_password_form(
     }
 }
 
+/// `address` as one visitor: an IPv6 client can use every address of its
+/// /64 network, so those count together.
+fn one_client(address: &str) -> String {
+    match address.parse::<std::net::Ipv6Addr>() {
+        Ok(v6) if v6.to_ipv4_mapped().is_none() => format!("{:x?}", &v6.segments()[..4]),
+        _ => address.to_owned(),
+    }
+}
+
 async fn handle_view_password_submit(
-    tenant: Tenant,
+    tenant: TenantScope,
+    State(state): State<PublicState>,
+    request: crate::security_log::LoginRequest,
     axum::extract::Form(form): axum::extract::Form<PasswordSubmitForm>,
 ) -> Response {
-    let Some(restriction) = crate::view_restriction::direct_for_page(tenant.pool(), form.page)
-        .await
-        .unwrap_or(None)
-        .filter(|r| r.kind == crate::view_restriction::RestrictionKind::Password.as_str())
-    else {
+    let Some(site) = rustango::core::tenant::TenantSlug::of(&tenant.org) else {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    };
+    let Some(restriction) = password_restriction(&tenant, form.page).await.unwrap_or(None) else {
         return (
             StatusCode::BAD_REQUEST,
             "no password restriction on this page",
         )
             .into_response();
     };
-    let _ = &tenant;
-    let _ = &restriction.password_hash;
-    // Verify the password against the stored argon2id hash.
-    let ok =
-        crate::passwords::verify(&form.password, &restriction.password_hash).await.unwrap_or(false);
     // A local path only — this form is reachable from any link (#728).
     let next = form
         .next
         .as_deref()
-        .and_then(rustango::auth_decorators::safe_next)
+        .and_then(rustango::auth::decorators::safe_next)
         .unwrap_or_else(|| "/".to_owned());
-    if !ok {
+    let refuse = |error: &str| {
         let next_enc = crate::view_restriction_guard::url_encode_path(&next);
-        return Redirect::to(&format!(
-            "/__cms-view-password?page={}&next={next_enc}&error=Wrong+password",
-            form.page
-        ))
-        .into_response();
+        Redirect::to(&format!("{}{PASSWORD_FORM}?page={}&next={next_enc}&error={error}", state.url_prefix, form.page))
+            .into_response()
+    };
+    // Wrong guesses count with the sign-ins, against this page and this
+    // address together: counting by page alone would let anyone lock its
+    // visitors out. Without an address only the site-wide limit applies.
+    let address = request.meta.ip_address.as_deref().map_or_else(|| chrono::Utc::now().timestamp_micros().to_string(), one_client);
+    let guess = format!("page-password:{}:{address}", form.page);
+    let scope = rustango::auth::login_throttle::LoginScope::Tenant(site);
+    let Ok(attempt) = rustango::auth::login_throttle::shared().begin(&scope, &request.ip, &guess).await else {
+        return refuse("throttled");
+    };
+    // Verify the password against the stored argon2id hash.
+    if !crate::passwords::verify(&form.password, &restriction.password_hash).await.unwrap_or(false) {
+        attempt.failed().await;
+        return refuse("wrong");
     }
+    attempt.succeeded().await;
     // 7-day grant, expired on the server too; rotate the password to
     // revoke early.
     let cookie =

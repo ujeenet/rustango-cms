@@ -14,9 +14,7 @@
 
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
-use rustango::core::Column as _;
-use rustango::extractors::Tenant;
-use rustango::sql::FetcherPool as _;
+use rustango::tenancy::extractors::TenantScope;
 use tera::{Context, Tera};
 
 use crate::page::Page;
@@ -36,7 +34,7 @@ use crate::page_type_model::PageType;
 /// `{{ url_prefix }}/{{ ancestor.slug }}` — the leaf slug alone breaks
 /// for any page deeper than one level (a grandchild `/a/b` → `/b`).
 pub async fn render(
-    t: &Tenant,
+    t: &TenantScope,
     tera: &Tera,
     page: &Page,
     url_prefix: &str,
@@ -69,7 +67,7 @@ pub async fn render(
 /// own preview route.
 #[allow(clippy::too_many_arguments)]
 pub async fn render_negotiated(
-    t: &Tenant,
+    t: &TenantScope,
     tera: &Tera,
     page: &Page,
     url_prefix: &str,
@@ -105,7 +103,7 @@ pub async fn render_negotiated(
 /// before the framework keys are stamped.
 #[allow(clippy::too_many_arguments)]
 pub async fn render_with_route(
-    t: &Tenant,
+    t: &TenantScope,
     tera: &Tera,
     page: &Page,
     url_prefix: &str,
@@ -170,7 +168,7 @@ async fn grandchild_ids(pool: &rustango::sql::Pool, children: &[Page]) -> Vec<i6
 /// that builds a virtual `Page` + delegates here. Nothing is
 /// persisted.
 pub async fn render_preview(
-    t: &Tenant,
+    t: &TenantScope,
     tera: &Tera,
     page: &Page,
     url_prefix: &str,
@@ -205,7 +203,7 @@ pub async fn render_preview(
 
 #[allow(clippy::too_many_arguments)]
 async fn render_inner(
-    t: &Tenant,
+    t: &TenantScope,
     tera: &Tera,
     page: &Page,
     url_prefix: &str,
@@ -325,18 +323,14 @@ async fn render_inner(
     };
 
     // Step 1: load the registry row for this page's type.
-    let pts: Vec<PageType> = match PageType::objects()
-        .where_(PageType::id.eq(page.page_type_id))
-        .fetch(t.pool())
-        .await
-    {
-        Ok(rows) => rows,
+    let pt: Option<PageType> = match crate::request_memo::page_type(t.pool(), page.page_type_id).await {
+        Ok(row) => row,
         Err(e) => {
             tracing::error!(error = %e, "render: failed to fetch PageType row");
             return (StatusCode::INTERNAL_SERVER_ERROR, "page-type lookup failed").into_response();
         }
     };
-    let Some(pt) = pts.into_iter().next() else {
+    let Some(pt) = pt else {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!(
@@ -425,7 +419,7 @@ async fn render_inner(
             .and_then(|l| l.id.get().copied());
         let builder = crate::page_builder::values::values_for(
             t.pool(),
-            page_id,
+            extension_id,
             page.page_type_id,
             preview_form,
         )
@@ -468,17 +462,80 @@ async fn render_inner(
     // hand-written links and lists with the same protection. Bounded,
     // fixed query count; short-circuits on tenants with nothing gated.
     //
-    // #748 — the three lookups are independent, so they run together:
-    // one round trip of latency instead of three.
-    let (children, access, ancestors) = rustango::__private_runtime::tokio::join!(
+    // #748 — the lookups are independent, so they run together: one round
+    // trip of latency instead of eight. The locale comes first, from the
+    // rows the router has already read.
+    let locale = crate::translation::resolve_locale(t.pool(), locale_code).await.ok().flatten();
+    // #409 — the active non-default locale id, used to substitute
+    // per-field snippet translations at prefetch. `None` on the default
+    // locale so canonical snippet text renders unchanged.
+    let snippet_locale_id = locale
+        .as_ref()
+        .filter(|l| !l.is_default)
+        .and_then(|l| l.id.get().copied());
+
+    let child_locale_code = locale.as_ref().filter(|l| !l.is_default).map(|l| l.code.clone());
+    // #244 — pre-fetch every `show_in_menus = true AND
+    // status = "published"` page once per render so the
+    // `auto_menu(parent_id=…, depth=…)` Tera function can build the
+    // nested item tree from the in-memory pool. The pool is bounded
+    // by menu-eligible cardinality (typically tens), so this is
+    // cheaper than letting each `auto_menu` call re-query.
+    // #316 — when the public router runs a page cache, reuse the same
+    // backend to cache the menu-eligible tree query (shared across
+    // every URL of the tenant). Keyed by tenant slug; TTL mirrors the
+    // page cache so menu staleness matches page staleness. Preview /
+    // admin renders pass `None` and always query live.
+    //
+    // #250 / #245 — the snippet and site-setting prefetches (documented
+    // below) don't depend on the menu, so they join the lookups above (#748).
+    let menu_fut = async {
+        match cache {
+            Some((c, ttl)) => {
+                let key = format!("rcms:menu:{}", t.org.slug);
+                crate::auto_menu::try_prefetch_cached(t.pool(), c, &key, Some(ttl)).await
+            }
+            None => crate::auto_menu::try_prefetch(t.pool()).await,
+        }
+    };
+    // #639 — the curated menus `menu(slug=…)` reads, filtered for this
+    // viewer, localized and marked against this page. One query when the
+    // tenant has no menus.
+    let curated_fut = crate::navigation::resolve_menus_with(
+        t.pool(),
+        None,
+        crate::navigation::MenuOptions {
+            viewer,
+            locale: locale.as_ref(),
+            current: Some(page),
+        },
+    );
+    // Prefetch every Library snippet under the tenant's schema so
+    // `{{ cms_snippet(slug=…) }}` resolves without the DB: the maps go
+    // into the context as `_snippets_html*` and, for the function, into a
+    // thread-local installed with the others below (#845).
+    let (children, access, ancestors, theme, snippets, menu_rows, site_settings, curated_menus) = tokio::join!(
         handler.children_query(t.pool(), page),
         crate::view_restriction::access_context(t.pool(), viewer),
         page.ancestors(t.pool()),
+        crate::theme_resolve::resolve_for_page(t.pool(), page),
+        crate::snippet::prefetch_all(t.pool(), snippet_locale_id),
+        menu_fut,
+        crate::site_setting::prefetch_for_render(t.pool(), child_locale_code.as_deref()),
+        curated_fut,
     );
     // #723 — a lookup that fails still renders the page, without that
     // part, but the response is marked `no-store` so the page cache never
     // keeps the partial page for its whole TTL.
-    let mut degraded = children.is_err() || ancestors.is_err();
+    let mut degraded =
+        children.is_err() || ancestors.is_err() || snippets.is_err() || curated_menus.is_err() || access.failed();
+    let menu_rows = menu_rows.unwrap_or_else(|e| {
+        tracing::warn!(target: "rustango_cms::auto_menu", error = %e, "page rendered without its menu");
+        degraded = true;
+        Vec::new()
+    });
+    let (snippets_html, snippets_html_inline) = snippets.unwrap_or_default();
+    let curated_menus = curated_menus.unwrap_or_default();
     let children = children.unwrap_or_default();
     let ancestors = ancestors.unwrap_or_default();
     // #688 — a gated child's title and URL are as private as its body.
@@ -492,6 +549,29 @@ async fn render_inner(
             .filter(|c| access.can_view(&c.path, c.page_type_id))
             .collect()
     };
+    // The page whose content each alias here shows: this one, or a child.
+    let mut children = children;
+    let mut content_of = crate::page::refresh_alias_titles(t.pool(), &access, &mut children).await.unwrap_or_else(|_| {
+        degraded = true;
+        Default::default()
+    });
+    if page_id != extension_page_id {
+        content_of.insert(page_id, extension_page_id);
+    }
+    // The way up leads only through pages this visitor can open.
+    let now = chrono::Utc::now();
+    let shown_ancestors: Vec<&Page> = ancestors
+        .iter()
+        .filter(|a| crate::resolver::visible_now(a, now) && access.can_view(&a.path, a.page_type_id))
+        .collect();
+    crate::request_memo::set_viewer(
+        t.pool(),
+        crate::request_memo::Viewer {
+            access: access.clone(),
+            url_prefix: url_prefix.to_owned(),
+            site_prefix: site_prefix.to_owned(),
+        },
+    );
 
     // Resolve the request's locale + materialize the
     // translation overrides for this page AND every page referenced
@@ -505,8 +585,8 @@ async fn render_inner(
         .filter_map(|p| p.id.get().copied())
         .collect();
     let (locale, translations, translations_by_page) =
-        match crate::translation::resolve_locale(t.pool(), locale_code).await {
-            Ok(Some(l)) => {
+        match locale {
+            Some(l) => {
                 if l.is_default {
                     // Default locale — canonical content IS the
                     // localized content. Skip the lookup entirely.
@@ -521,16 +601,22 @@ async fn render_inner(
                 } else {
                     let lid = l.id.get().copied().unwrap_or_default();
                     let mut all_ids = related_ids.clone();
-                    all_ids.push(page_id);
+                    // An alias shows its source, translations included.
+                    all_ids.push(extension_page_id);
+                    all_ids.extend(content_of.values());
                     // #i18n — grandchildren too, so an index-of-index page
                     // (teaser cards for posts two levels down) can translate
                     // them via `translations_by_page`. Ids only, bounded, and
                     // only off the default locale, where it is needed (#690).
                     all_ids.extend(grandchild_ids(t.pool(), &children).await);
-                    let by_page = crate::translation::fetch_for_pages(t.pool(), &all_ids, lid)
+                    let mut by_page = crate::translation::fetch_for_pages(t.pool(), &all_ids, lid)
                         .await
                         .unwrap_or_default();
-                    let here = by_page.get(&page_id).cloned().unwrap_or_default();
+                    let here = by_page.get(&extension_page_id).cloned().unwrap_or_default();
+                    for (alias, source) in &content_of {
+                        let lent = by_page.get(source).cloned().unwrap_or_default();
+                        by_page.insert(*alias, lent);
+                    }
                     (Some(l), here, by_page)
                 }
             }
@@ -540,20 +626,12 @@ async fn render_inner(
                 std::collections::HashMap::new(),
             ),
         };
-    // #409 — the active non-default locale id, used to substitute
-    // per-field snippet translations at prefetch. `None` on the default
-    // locale so canonical snippet text renders unchanged.
-    let snippet_locale_id = locale
-        .as_ref()
-        .filter(|l| !l.is_default)
-        .and_then(|l| l.id.get().copied());
-
     // v0.2 Slice T5 — resolve the active theme for this page (walks
     // page → ancestors → site default → admin default). The emitted
     // `<style>` block goes straight into `<head>` via the public
     // template; tokens are consumed via plain `var(--color-*)`.
     let (theme_css, theme_slug, theme_default_mode, theme_font_url) =
-        match crate::theme_resolve::resolve_for_page(t.pool(), page).await {
+        match theme {
             Ok(Some(rt)) => {
                 let css = crate::theme::emit_css(&rt.theme, &rt.brand_colors);
                 (
@@ -591,13 +669,31 @@ async fn render_inner(
     // `{% for tag in page.tags %}` / `{% for tag in post.tags %}`
     // without further DB hits.
     let mut tag_ids: Vec<i64> = Vec::with_capacity(children.len() + 1);
-    tag_ids.push(page_id);
-    tag_ids.extend(children.iter().filter_map(|c| c.id.get().copied()));
+    tag_ids.push(extension_page_id);
+    tag_ids.extend(children.iter().filter_map(|c| c.id.get().copied()).map(|id| *content_of.get(&id).unwrap_or(&id)));
     // #842 — each page's categories, the same way.
     // #863 — and each child's builder values + choice labels, localized,
     // so a listing's cards read `child.builder.*` in the visitor's language.
-    let child_locale_code = locale.as_ref().filter(|l| !l.is_default).map(|l| l.code.clone());
-    let (tags_by_page, categories_by_page, builder_by_child) = rustango::__private_runtime::tokio::join!(
+    // The handler's own context, its widget list and the page-builder body
+    // join them: none reads another's result.
+    let (handler_ctx, stream_widgets, built, tags_by_page, categories_by_page, builder_by_child) = tokio::join!(
+        // #246 — template-visible state (`latest_posts`, …).
+        handler.public_context(t.pool(), page),
+        handler.widgets(t.pool(), extension_page_id),
+        // #565 — page-builder body. Under preview, values come from the
+        // posted form so the iframe reflects unsaved edits.
+        crate::page_builder::values::public_render(
+            t.pool(),
+            extension_id,
+            page.page_type_id,
+            preview_form,
+            &translations,
+            tera,
+            snippet_locale_id,
+            page.id.get().copied(),
+            &t.org.slug,
+            child_locale_code.as_deref(),
+        ),
         crate::page_tag::prefetch_for_pages(t.pool(), &tag_ids),
         crate::category::assign::prefetch_for_pages(t.pool(), &tag_ids, snippet_locale_id),
         crate::page_builder::values::children_builder(
@@ -615,7 +711,7 @@ async fn render_inner(
     // as the page itself does in `og:image`: from its builder fields
     // (loaded above), else its code-made fields, looked up concurrently.
     let mut child_photos: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
-    let mut lookups = rustango::__private_runtime::tokio::task::JoinSet::new();
+    let mut lookups = tokio::task::JoinSet::new();
     for child in children.iter().filter(|c| c.og_image_media_id.is_none()) {
         let Some(id) = child.id.get().copied() else { continue };
         match builder_by_child.get(&id) {
@@ -646,20 +742,25 @@ async fn render_inner(
         let mut v = serde_json::to_value(row).unwrap_or(serde_json::Value::Null);
         if let Some(obj) = v.as_object_mut() {
             let pid = row.id.get().copied().unwrap_or_default();
-            let list = tags_by_page.get(&pid).cloned().unwrap_or_default();
+            let shows = content_of.get(&pid).copied().unwrap_or(pid);
+            let list = tags_by_page.get(&shows).cloned().unwrap_or_default();
             obj.insert(
                 "tags".to_owned(),
                 serde_json::to_value(list).unwrap_or_else(|_| serde_json::Value::Array(vec![])),
             );
-            let cats = categories_by_page.get(&pid).cloned().unwrap_or_default();
+            let cats = categories_by_page.get(&shows).cloned().unwrap_or_default();
             obj.insert(
                 "categories".to_owned(),
                 serde_json::to_value(cats).unwrap_or_else(|_| serde_json::Value::Array(vec![])),
             );
-            if let Some((values, labels, _)) = builder_by_child.get(&pid) {
-                obj.insert("builder".to_owned(), values.clone());
-                obj.insert("builder_labels".to_owned(), labels.clone());
-            }
+            // Always there, empty for a child without builder data: Tera 2
+            // refuses `child.builder.field` when `builder` is missing.
+            let (values, labels) = builder_by_child
+                .get(&pid)
+                .map(|(values, labels, _)| (values.clone(), labels.clone()))
+                .unwrap_or_else(|| (serde_json::json!({}), serde_json::json!({})));
+            obj.insert("builder".to_owned(), values);
+            obj.insert("builder_labels".to_owned(), labels);
             if let Some(photo) = child_photos.get(&pid) {
                 obj.insert("og_image_media_id".to_owned(), serde_json::json!(photo));
             }
@@ -675,13 +776,10 @@ async fn render_inner(
     // handler-supplied keys FIRST means a typo'd "page" key can't
     // shadow the canonical `page`; the framework wins every
     // collision.
-    let mut handler_ctx = handler
-        .public_context(t.pool(), page)
-        .await
-        .unwrap_or_else(|_| {
-            degraded = true;
-            Default::default()
-        });
+    let mut handler_ctx = handler_ctx.unwrap_or_else(|_| {
+        degraded = true;
+        Default::default()
+    });
 
     // #198 — routable_page: if the resolver routed to this page via
     // a regex pattern under the canonical `url_path`, merge the
@@ -713,7 +811,7 @@ async fn render_inner(
     // localized titles/intros/excerpts with no `t`-filter calls —
     // mirroring the automatic localization StreamField bodies get. No-op
     // on the default locale (empty `translations_by_page`).
-    let mut ancestors_value = serde_json::to_value(&ancestors).unwrap_or(serde_json::Value::Null);
+    let mut ancestors_value = serde_json::to_value(&shown_ancestors).unwrap_or(serde_json::Value::Null);
     if !translations_by_page.is_empty() {
         crate::translation::overlay_translations(&mut page_value, &translations_by_page);
         crate::translation::overlay_translations(&mut extension, &translations_by_page);
@@ -734,7 +832,7 @@ async fn render_inner(
     }
     let mut ctx = Context::new();
     for (k, v) in handler_ctx {
-        ctx.insert(&k, &v);
+        ctx.insert(k, &v);
     }
     ctx.insert("page", &page_value);
     ctx.insert("page_type", &pt);
@@ -771,7 +869,7 @@ async fn render_inner(
     // Resolve failures degrade to an empty list (same as public_context
     // above) rather than 500-ing the page.
     {
-        let page_id = page.id.get().copied().unwrap_or_default();
+        let page_id = extension_page_id;
         let mut snippet_relations = serde_json::Map::new();
         for (relation, _ty) in handler.snippet_m2m_relations() {
             let snippets = crate::page_snippet_m2m::related_snippets(t.pool(), page_id, relation)
@@ -823,17 +921,6 @@ async fn render_inner(
     ctx.insert("theme_default_mode", &theme_default_mode);
     ctx.insert("theme_font_url", &theme_font_url);
 
-    // Prefetch every Library snippet under the tenant's schema so
-    // `{{ cms_snippet(slug=…) }}` resolves without the DB: the maps go
-    // into the context as `_snippets_html*` and, for the function, into a
-    // thread-local installed with the others below (#845).
-    let (snippets_html, snippets_html_inline) =
-        crate::snippet::prefetch_all(t.pool(), snippet_locale_id)
-            .await
-            .unwrap_or_else(|_| {
-                degraded = true;
-                Default::default()
-            });
     ctx.insert("_snippets_html", &snippets_html);
     ctx.insert("_snippets_html_inline", &snippets_html_inline);
 
@@ -843,7 +930,7 @@ async fn render_inner(
     // the public template just does `{{ stream_render(name="body_stream") | safe }}`.
     // The widget list says where the body is. Without it there is no body
     // to render, so this fails like `load_extension` (#723).
-    let stream_widgets = match handler.widgets(t.pool(), page_id).await {
+    let stream_widgets = match stream_widgets {
         Ok(w) => w,
         Err(e) => {
             tracing::error!(error = %e, "render: widgets lookup failed");
@@ -887,20 +974,12 @@ async fn render_inner(
     // resolves. Under preview, values come from the posted form so the
     // iframe reflects unsaved edits. Additive to code handler streams.
     let mut builder_media: Option<i64> = None;
-    if let Some(built) = crate::page_builder::values::public_render(
-        t.pool(),
-        extension_id,
-        page.page_type_id,
-        preview_form,
-        &translations,
-        tera,
-        snippet_locale_id,
-        page.id.get().copied(),
-        &t.org.slug,
-        locale.as_ref().filter(|l| !l.is_default).map(|l| l.code.as_str()),
-    )
-    .await
-    {
+    // Always present, empty when the page has no builder body: Tera 2
+    // refuses `builder.intro` on an undefined `builder`. An empty map is
+    // falsy, so `{% if builder %}` still tells the two apart.
+    ctx.insert("builder", &serde_json::json!({}));
+    ctx.insert("builder_labels", &serde_json::json!({}));
+    if let Some(built) = built {
         ctx.insert("builder", &built.values);
         // #863 — choice fields' labels in the visitor's language.
         ctx.insert("builder_labels", &built.labels);
@@ -938,48 +1017,6 @@ async fn render_inner(
         .map(|(k, v)| (k.to_string(), v.clone()))
         .collect();
     ctx.insert("_pages_by_id", &pages_by_id_str);
-    // #244 — pre-fetch every `show_in_menus = true AND
-    // status = "published"` page once per render so the
-    // `auto_menu(parent_id=…, depth=…)` Tera function can build the
-    // nested item tree from the in-memory pool. The pool is bounded
-    // by menu-eligible cardinality (typically tens), so this is
-    // cheaper than letting each `auto_menu` call re-query.
-    // #316 — when the public router runs a page cache, reuse the same
-    // backend to cache the menu-eligible tree query (shared across
-    // every URL of the tenant). Keyed by tenant slug; TTL mirrors the
-    // page cache so menu staleness matches page staleness. Preview /
-    // admin renders pass `None` and always query live.
-    //
-    // #250 / #245 — the snippet and site-setting prefetches (documented
-    // below) don't depend on the menu, so all three run together (#748).
-    let menu_fut = async {
-        match cache {
-            Some((c, ttl)) => {
-                let key = format!("rcms:menu:{}", t.org.slug);
-                crate::auto_menu::prefetch_cached(t.pool(), c, &key, Some(ttl)).await
-            }
-            None => crate::auto_menu::prefetch(t.pool()).await,
-        }
-    };
-    // #639 — the curated menus `menu(slug=…)` reads, filtered for this
-    // viewer, localized and marked against this page. One query when the
-    // tenant has no menus.
-    let curated_fut = crate::navigation::resolve_menus_with(
-        t.pool(),
-        None,
-        crate::navigation::MenuOptions {
-            viewer,
-            locale: locale.as_ref(),
-            current: Some(page),
-        },
-    );
-    let (menu_rows, site_settings, curated_menus) = rustango::__private_runtime::tokio::join!(
-        menu_fut,
-        crate::site_setting::prefetch_for_render(t.pool(), child_locale_code.as_deref()),
-        curated_fut,
-    );
-    degraded |= curated_menus.is_err();
-    let curated_menus = curated_menus.unwrap_or_default();
     // #i18n — localize menu titles for the active locale so `auto_menu()`
     // nav (sidebars, footers, switchers) shows translated labels, not just
     // the canonical ones. The prefetched rows are canonical (cached
@@ -992,7 +1029,7 @@ async fn render_inner(
     let menu_rows = match &locale {
         Some(l) if !l.is_default && !menu_rows.is_empty() => {
             let lid = l.id.get().copied().unwrap_or_default();
-            let menu_ids: Vec<i64> = menu_rows.iter().map(|r| r.id).collect();
+            let menu_ids: Vec<i64> = menu_rows.iter().map(|r| r.title_of.unwrap_or(r.id)).collect();
             let menu_tr = crate::translation::fetch_for_pages(t.pool(), &menu_ids, lid)
                 .await
                 .unwrap_or_default();
@@ -1000,7 +1037,7 @@ async fn render_inner(
                 .into_iter()
                 .map(|mut r| {
                     if let Some(title) = menu_tr
-                        .get(&r.id)
+                        .get(&r.title_of.unwrap_or(r.id))
                         .and_then(|m| m.get("title"))
                         .filter(|s| !s.is_empty())
                     {
@@ -1093,7 +1130,8 @@ async fn render_inner(
     let snippet_keys = snippet_recorder.take();
     // Every thread-local guard above is only needed for `tera.render`.
     // Clear them before awaiting: snippet templates rendered by `fill`
-    // must see the same (empty) helpers whichever thread resumes it.
+    // must see the same (empty) helpers whichever thread resumes it. The
+    // two prefixes are passed on, for the links those templates make.
     drop((
         _pageurl_guard,
         _url_prefix_guard,
@@ -1109,10 +1147,13 @@ async fn render_inner(
     ));
     match rendered {
         Ok(html) => {
-            let html = crate::snippet_render::fill(t.pool(), tera, snippet_locale_id, html, snippet_keys).await;
+            let html = crate::snippet_render::fill_for(
+                t.pool(), tera, snippet_locale_id, html, snippet_keys, url_prefix, site_prefix,
+            )
+            .await;
             // Rich-text internal links anywhere in the page — extension
             // fields and stream blocks alike (#682).
-            let html = crate::richtext::resolve_internal_links(t.pool(), html).await;
+            let html = crate::richtext::resolve_internal_links_for(t.pool(), html, url_prefix, site_prefix).await;
             let html = if inject_beacon {
                 crate::analytics::inject_beacon(html)
             } else {
@@ -1123,7 +1164,7 @@ async fn render_inner(
                 // inspector): never cached.
                 let mut html = html;
                 if crate::template_inspector::active() {
-                    html = crate::template_inspector::annotate(html, tera, template, &t.org.slug);
+                    html = crate::template_inspector::annotate(html, template, &t.org.slug);
                 }
                 let html = crate::admin_bar::add(html, page.id.get().copied().unwrap_or_default());
                 return page_response(html, true);

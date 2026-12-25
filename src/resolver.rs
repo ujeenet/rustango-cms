@@ -20,7 +20,7 @@
 //! served states.
 
 use rustango::core::Column as _;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::FetcherPool as _;
 
 use crate::page::Page;
@@ -62,6 +62,28 @@ pub fn visible_now(page: &Page, now: chrono::DateTime<chrono::Utc>) -> bool {
     }
 }
 
+/// [`visible_now`], and for an alias its source too: an alias shows the
+/// source's content, so it is served only while the source is. Whether this
+/// visitor may see the source is the access check's question.
+///
+/// # Errors
+/// Driver / query failures.
+pub(crate) async fn served_now(
+    pool: &rustango::sql::Pool,
+    page: &Page,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool, rustango::sql::ExecError> {
+    if !visible_now(page, now) {
+        return Ok(false);
+    }
+    let Some(source_id) = page.alias_of else {
+        return Ok(true);
+    };
+    let source = Page::objects().where_(Page::id.eq(source_id)).first(pool).await?;
+    // A source that is gone has nothing to hide.
+    Ok(source.is_none_or(|s| visible_now(&s, now)))
+}
+
 /// Normalize a request path into the canonical form stored in
 /// `cms_page.url_path`. Leading slash kept; trailing slash stripped
 /// for non-root URLs. Empty / missing path collapses to `/`. Exposed
@@ -88,7 +110,18 @@ pub fn canonical_request_path(raw: &str) -> String {
 /// Returns `Ok(None)` when the row is missing OR isn't public
 /// (published / archived). The caller reads `page.status` to tell the
 /// two apart.
-pub async fn resolve_by_url_path(t: &Tenant, url_path: &str) -> Result<Option<Page>, TreeError> {
+pub async fn resolve_by_url_path(t: &TenantScope, url_path: &str) -> Result<Option<Page>, TreeError> {
+    served(t.pool(), by_url_path(t.pool(), url_path).await?).await
+}
+
+async fn served(pool: &rustango::sql::Pool, page: Option<Page>) -> Result<Option<Page>, TreeError> {
+    match page {
+        Some(p) if served_now(pool, &p, chrono::Utc::now()).await? => Ok(Some(p)),
+        _ => Ok(None),
+    }
+}
+
+async fn by_url_path(pool: &rustango::sql::Pool, url_path: &str) -> Result<Option<Page>, TreeError> {
     let canon = canonical_request_path(url_path);
     // Ordered so a duplicate URL (rows saved before #703 made edits
     // refuse one) always serves the same page: the oldest.
@@ -96,7 +129,7 @@ pub async fn resolve_by_url_path(t: &Tenant, url_path: &str) -> Result<Option<Pa
         .where_(Page::url_path.eq(canon))
         .where_(Page::status.is_in(served_statuses()))
         .order_by(&[("id", false)])
-        .fetch(t.pool())
+        .fetch(pool)
         .await?;
     let now = chrono::Utc::now();
     Ok(hits.into_iter().find(|p| visible_now(p, now)))
@@ -106,7 +139,11 @@ pub async fn resolve_by_url_path(t: &Tenant, url_path: &str) -> Result<Option<Pa
 /// materialized `url_path` lookup misses (legacy rows, preview
 /// routes, etc.) and for the per-segment ancestry queries that
 /// rendered content depends on.
-pub async fn resolve_by_walk(t: &Tenant, url_path: &str) -> Result<Option<Page>, TreeError> {
+pub async fn resolve_by_walk(t: &TenantScope, url_path: &str) -> Result<Option<Page>, TreeError> {
+    by_walk(t.pool(), url_path).await
+}
+
+async fn by_walk(pool: &rustango::sql::Pool, url_path: &str) -> Result<Option<Page>, TreeError> {
     let segments: Vec<&str> = url_path.split('/').filter(|s| !s.is_empty()).collect();
 
     let roots: Vec<Page> = Page::objects()
@@ -114,7 +151,7 @@ pub async fn resolve_by_walk(t: &Tenant, url_path: &str) -> Result<Option<Page>,
         .where_(Page::slug.eq(String::new()))
         .where_(Page::status.is_in(served_statuses()))
         .order_by(&[("id", false)])
-        .fetch(t.pool())
+        .fetch(pool)
         .await?;
     let now = chrono::Utc::now();
     let Some(mut current) = roots.into_iter().find(|p| visible_now(p, now)) else {
@@ -131,7 +168,7 @@ pub async fn resolve_by_walk(t: &Tenant, url_path: &str) -> Result<Option<Page>,
             .where_(Page::slug.eq(seg.to_string()))
             .where_(Page::status.is_in(served_statuses()))
             .order_by(&[("id", false)])
-            .fetch(t.pool())
+            .fetch(pool)
             .await?;
         let Some(child) = hits.into_iter().find(|p| visible_now(p, now)) else {
             return Ok(None);
@@ -150,11 +187,21 @@ pub async fn resolve_by_walk(t: &Tenant, url_path: &str) -> Result<Option<Page>,
 ///
 /// # Errors
 /// Driver / query failures.
-pub async fn resolve_path(t: &Tenant, url_path: &str) -> Result<Option<Page>, TreeError> {
-    if let Some(page) = resolve_by_url_path(t, url_path).await? {
-        return Ok(Some(page));
-    }
-    resolve_by_walk(t, url_path).await
+pub async fn resolve_path(t: &TenantScope, url_path: &str) -> Result<Option<Page>, TreeError> {
+    resolve_path_in(t.pool(), url_path).await
+}
+
+/// [`resolve_path`] for a caller holding the tenant's pool rather than
+/// the request extractor (the MCP tools).
+pub(crate) async fn resolve_path_in(
+    pool: &rustango::sql::Pool,
+    url_path: &str,
+) -> Result<Option<Page>, TreeError> {
+    let page = match by_url_path(pool, url_path).await? {
+        Some(page) => Some(page),
+        None => by_walk(pool, url_path).await?,
+    };
+    served(pool, page).await
 }
 
 /// When [`resolve_path`] misses, walk ancestor prefixes of
@@ -171,7 +218,7 @@ pub async fn resolve_path(t: &Tenant, url_path: &str) -> Result<Option<Page>, Tr
 /// # Errors
 /// Driver / query failures from the per-ancestor `Page` lookup.
 pub async fn resolve_routable(
-    t: &Tenant,
+    t: &TenantScope,
     request_path: &str,
 ) -> Result<Option<(Page, crate::routable::RouteMatch)>, TreeError> {
     let canon = canonical_request_path(request_path);
@@ -183,11 +230,7 @@ pub async fn resolve_routable(
         // the page type doesn't have one registered (a real
         // misconfiguration; surfacing it as "no route matched"
         // keeps the failure mode aligned with the slug resolver).
-        let Some(pt_row) = crate::page_type_model::PageType::objects()
-            .where_(crate::page_type_model::PageType::id.eq(page.page_type_id))
-            .first(t.pool())
-            .await?
-        else {
+        let Some(pt_row) = crate::request_memo::page_type(t.pool(), page.page_type_id).await? else {
             continue;
         };
         let Some(handler) = crate::page_type::find_handler(&pt_row.type_name) else {

@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use chrono::{DateTime, Utc};
 use rustango::core::Column as _;
 use rustango::core::Model as _;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::Auto;
 use rustango::sql::FetcherPool as _;
 use rustango::Model;
@@ -64,7 +64,7 @@ pub async fn ensure_table(pool: &rustango::sql::Pool) -> Result<(), rustango::sq
         &FormEntry::SCHEMA,
     );
     for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new()).await?;
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool).await?;
     }
     Ok(())
 }
@@ -78,7 +78,7 @@ pub const MAX_SUBMISSION_BYTES: usize = 10 * 1024 * 1024;
 
 pub(crate) async fn handle_form_submit(
     State(state): State<crate::router::PublicState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     Path(form_id): Path<i64>,
     req: axum::extract::Request,
@@ -111,7 +111,8 @@ pub(crate) async fn handle_form_submit(
     let mut pairs: Vec<(String, String)> = Vec::new();
     let mut file_answers: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
-    let mut pending_uploads: Vec<(String, axum::body::Bytes)> = Vec::new();
+    let mut pending_uploads: std::collections::HashMap<String, (String, axum::body::Bytes)> =
+        std::collections::HashMap::new();
     if content_type.starts_with("multipart/form-data") {
         let Ok(mut mp) = axum::extract::Multipart::from_request(req, &()).await else {
             return (axum::http::StatusCode::BAD_REQUEST, "Bad upload.").into_response();
@@ -138,10 +139,15 @@ pub(crate) async fn handle_form_submit(
                     Ok(b) => b,
                     Err(e) => return (e.status(), "Upload rejected.").into_response(),
                 };
-                if !bytes.is_empty() {
+                // Only an answer to one of the form's file questions is
+                // stored; nothing would refer to any other file.
+                let asked = form
+                    .fields()
+                    .any(|f| f.key == name && matches!(f.field_type, schema::FieldType::File));
+                if asked && !bytes.is_empty() {
                     if let Some(key) = upload_key(&fname, &bytes) {
-                        file_answers.insert(name, key.clone());
-                        pending_uploads.push((key, bytes));
+                        file_answers.insert(name.clone(), key.clone());
+                        pending_uploads.insert(name, (key, bytes));
                     }
                 }
             } else {
@@ -340,7 +346,7 @@ pub(crate) async fn handle_form_submit(
     // (#656): written earlier, every honeypot hit or missing-required
     // bounce left an upload no entry referred to.
     let mut written: Vec<String> = Vec::new();
-    for (key, bytes) in &pending_uploads {
+    for (key, bytes) in pending_uploads.values() {
         if write_upload(&tenant.org.slug, key, bytes).await {
             written.push(key.clone());
         }
@@ -484,7 +490,7 @@ fn source_path_is_usable(referer: &str) -> bool {
 
 /// Only allow same-origin (path-only) redirects to avoid open-redirects.
 fn is_safe_redirect(url: &str) -> bool {
-    rustango::auth_decorators::safe_next(url).is_some()
+    rustango::auth::decorators::safe_next(url).is_some()
 }
 
 /// The success redirect set on the `form` block `embed_id` of the source
@@ -574,8 +580,8 @@ fn upload_dir(slug: &str) -> std::path::PathBuf {
 async fn write_upload(slug: &str, key: &str, bytes: &[u8]) -> bool {
     let dir = upload_dir(slug);
     let written = async {
-        rustango::__private_runtime::tokio::fs::create_dir_all(&dir).await?;
-        rustango::__private_runtime::tokio::fs::write(dir.join(key), bytes).await
+        tokio::fs::create_dir_all(&dir).await?;
+        tokio::fs::write(dir.join(key), bytes).await
     }
     .await;
     if let Err(e) = written {
@@ -587,7 +593,7 @@ async fn write_upload(slug: &str, key: &str, bytes: &[u8]) -> bool {
 
 /// Remove an upload written for a submission that then failed to save.
 async fn remove_upload(slug: &str, key: &str) {
-    let _ = rustango::__private_runtime::tokio::fs::remove_file(upload_dir(slug).join(key)).await;
+    let _ = tokio::fs::remove_file(upload_dir(slug).join(key)).await;
 }
 
 /// Reduce an untrusted filename to a safe basename (no path separators,

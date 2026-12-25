@@ -24,7 +24,7 @@ use std::future::Future;
 
 use rustango::tenancy::auth::User;
 
-rustango::__private_runtime::tokio::task_local! {
+tokio::task_local! {
     static ACTIVE: bool;
 }
 
@@ -71,14 +71,46 @@ fn source(tenant_slug: &str, name: &str) -> (&'static str, bool) {
     }
 }
 
+/// `name` and the templates it extends, read from the sources the site can
+/// edit; Tera 2 keeps its parent chain private. A built-in parent ends it.
+fn extends_chain(name: &str, tenant_slug: &str) -> Vec<String> {
+    let tt = crate::tenant_templates::installed();
+    let mut chain = vec![name.to_owned()];
+    while chain.len() < 16 {
+        let current = chain.last().map(String::as_str).unwrap_or_default();
+        let Some(body) = tt
+            .as_ref()
+            .and_then(|t| t.read_override(tenant_slug, current).or_else(|| t.read_global(current)))
+        else {
+            break;
+        };
+        match parent_of(&body) {
+            Some(parent) if !chain.contains(&parent) => chain.push(parent),
+            _ => break,
+        }
+    }
+    chain
+}
+
+/// The template a body's `{% extends "…" %}` names.
+fn parent_of(body: &str) -> Option<String> {
+    body.match_indices("extends").find_map(|(at, _)| {
+        let head = body[..at].trim_end().trim_end_matches('-');
+        if !head.ends_with("{%") {
+            return None;
+        }
+        let rest = body[at + "extends".len()..].trim_start();
+        let quote = rest.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        let rest = &rest[1..];
+        Some(rest[..rest.find(quote)?].to_owned())
+    })
+}
+
 /// The page with the inspector panel added before `</body>`.
 #[must_use]
-pub fn annotate(html: String, tera: &tera::Tera, page_template: &str, tenant_slug: &str) -> String {
+pub fn annotate(html: String, page_template: &str, tenant_slug: &str) -> String {
     // The page template and the chain it extends.
-    let mut layout = vec![page_template.to_owned()];
-    if let Some(t) = tera.templates.get(page_template) {
-        layout.extend(t.parents.iter().cloned());
-    }
+    let layout = extends_chain(page_template, tenant_slug);
     // Block templates, in page order, once each.
     let mut blocks: Vec<String> = Vec::new();
     let mut rest = html.as_str();
@@ -185,7 +217,7 @@ mod tests {
             mark("blocks/cards.html", "<section>b</section>"),
             mark("blocks/hero.html", "<section>c</section>"),
         );
-        let out = annotate(html, &tera::Tera::default(), "page.html", "demo");
+        let out = annotate(html, "page.html", "demo");
         let panel = &out[out.find("rcms-tpl-panel").unwrap()..];
         let hero = panel.find("<code>blocks/hero.html</code>").unwrap();
         let cards = panel.find("<code>blocks/cards.html</code>").unwrap();
@@ -193,6 +225,13 @@ mod tests {
         assert_eq!(panel.matches("<code>blocks/hero.html</code>").count(), 1, "listed once");
         assert!(panel.contains("<code>page.html</code>"));
         assert!(out.find("rcms-tpl-panel").unwrap() < out.find("</body>").unwrap(), "before </body>");
+    }
+
+    #[test]
+    fn parent_is_read_from_the_extends_tag() {
+        assert_eq!(parent_of(r#"{% extends "base.html" %}x"#).as_deref(), Some("base.html"));
+        assert_eq!(parent_of("{# extends #}{%- extends 'a/b.html' -%}").as_deref(), Some("a/b.html"));
+        assert_eq!(parent_of("<p>no parent extends here</p>"), None);
     }
 
     #[tokio::test]

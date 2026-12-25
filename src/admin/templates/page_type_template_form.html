@@ -4,7 +4,7 @@
 {% block description %}{{ "Which template this page type renders with. Create one under Templates first, then pick it here." | translate(locale=LANG) }}{% endblock %}
 {% block body %}
 <div class="rcms-page-head">
-    <h1>{{ verbose_name }} <code class="rcms-text-sm">{{ type_name }}</code></h1>
+    <h2>{{ verbose_name }} <code class="rcms-text-sm">{{ type_name }}</code></h2>
     <a class="rcms-btn rcms-btn-outlined rcms-btn-small" href="{{ url(name='rcms-admin:page-types') }}">
         <span class="material-symbols-rounded sm">arrow_back</span> {{ "Page types" | translate(locale=LANG) }}
     </a>

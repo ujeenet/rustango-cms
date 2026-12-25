@@ -1,6 +1,6 @@
 {% extends "rcms_admin/_base.html" %}
 {% block title %}{{ "Notifications" | translate(locale=LANG) }} — {{ site_name | default(value="CMS Admin") }}{% endblock %}
-{% block heading %}<h1>{{ "Notifications" | translate(locale=LANG) }}</h1>{% endblock %}
+{% block heading %}{{ "Notifications" | translate(locale=LANG) }}{% endblock %}
 {% block content %}
 <div class="rcms-card-stack">
 
@@ -120,7 +120,7 @@
             <th>{{ "Event" | translate(locale=LANG) }}</th>
             <th>{{ "Destination" | translate(locale=LANG) }}</th>
             <th>{{ "Status" | translate(locale=LANG) }}</th>
-            <th class="rcms-actions"></th>
+            <th class="rcms-actions" aria-label="{{ "Actions" | translate(locale=LANG) }}"></th>
           </tr>
         </thead>
         <tbody>

@@ -55,7 +55,7 @@
 //! | `cache_cloudflare`, `cache_varnish`, `cache_cloudfront`, `cache_gcp`, `cache_azure` | Front-cache purge backends ([`cache_invalidate`]) |
 //! | `search_elasticsearch` | Elasticsearch search backend (`search_elasticsearch` module) |
 //! | `avif` | AVIF image renditions |
-//! | `test_utils` | rustango's `Tenant::for_test` for integration tests |
+//! | `test_utils` | rustango's `Tenant::for_test_*` constructors for integration tests |
 
 pub mod a11y;
 pub mod access;
@@ -146,6 +146,7 @@ pub mod reference_index;
 pub mod render;
 pub mod rendition;
 pub mod rendition_route;
+mod request_memo;
 pub mod resolver;
 pub mod revision;
 pub mod richtext;
@@ -158,6 +159,7 @@ pub mod search_promotion;
 pub mod schedule;
 pub mod security_log;
 pub mod seed;
+pub mod shared_cache;
 pub mod signing;
 pub mod site;
 pub mod site_setting;
@@ -170,7 +172,10 @@ pub mod snippet_render;
 pub mod snippet_translation;
 pub mod task_kind;
 pub mod task_queue;
+pub mod tenant_keys;
+pub mod tenant_pools;
 pub mod tenant_templates;
+pub(crate) mod tera_compat;
 pub mod theme;
 pub mod theme_resolve;
 pub mod theme_seed;

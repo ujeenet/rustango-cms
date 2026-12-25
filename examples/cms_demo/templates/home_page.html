@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ page.seo_title | default(value=page.title) }}</title>
+    <title>{% if page.seo_title %}{{ page.seo_title }}{% else %}{{ page.title }}{% endif %}</title>
     <meta name="description" content="{{ page.seo_description }}">
     {% if not page.robots_index %}<meta name="robots" content="noindex">{% endif %}
     {% include "_site.css.html" %}

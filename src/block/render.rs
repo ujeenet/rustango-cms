@@ -85,7 +85,7 @@ pub fn default_render<B: Block + ?Sized>(
     let mut tera_ctx = Context::new();
     let extras = block.extra_context(&value_object, ctx);
     for (k, v) in extras {
-        tera_ctx.insert(&k, &v);
+        tera_ctx.insert(k, &v);
     }
     tera_ctx.insert("value", &value_object);
     tera_ctx.insert("block_type", &block.type_name());
@@ -167,8 +167,8 @@ pub fn prerender_stream(value: &Value, ctx: &BlockRenderCtx<'_>) -> Result<Strin
                        Schema drift: unknown block type \"{}\" — \
                        was it removed without a migration?\
                      </div>",
-                    tera::escape_html(type_name),
-                    tera::escape_html(type_name),
+                    rustango::text::html_escape(type_name),
+                    rustango::text::html_escape(type_name),
                 ));
             }
         }
@@ -181,6 +181,6 @@ pub fn prerender_stream(value: &Value, ctx: &BlockRenderCtx<'_>) -> Result<Strin
 fn failed_block_marker(type_name: &str) -> String {
     format!(
         "<div class=\"rcms-stream-error\" data-block-type=\"{}\" hidden></div>",
-        tera::escape_html(type_name)
+        rustango::text::html_escape(type_name)
     )
 }

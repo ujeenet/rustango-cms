@@ -94,7 +94,7 @@ async fn pool() -> Pool {
     let pool = Pool::connect("sqlite::memory:").await.expect("mem pool");
     let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), Cause::SCHEMA);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
     }
     pool
 }

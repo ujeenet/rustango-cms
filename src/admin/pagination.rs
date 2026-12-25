@@ -8,7 +8,7 @@
 //!
 //! This builds the context that `rcms_admin/_pagination.html` renders,
 //! so every list gets the same controls from one place. The page
-//! arithmetic itself comes from [`rustango::pagination::Paginator`].
+//! arithmetic itself comes from [`rustango::api::pagination::Paginator`].
 
 /// Rows per page when the request doesn't say.
 pub const DEFAULT_PER_PAGE: usize = 50;
@@ -43,7 +43,7 @@ pub fn clamp_per_page(requested: Option<usize>) -> usize {
 /// prev/next links.
 #[must_use]
 pub fn context(page: i64, per_page: usize, total: usize) -> serde_json::Value {
-    let paginator = rustango::pagination::Paginator::new(total, per_page);
+    let paginator = rustango::api::pagination::Paginator::new(total, per_page);
     let total_pages = paginator.num_pages().max(1) as i64;
     let current = page.clamp(1, total_pages);
     let start = if total == 0 {

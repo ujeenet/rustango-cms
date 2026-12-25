@@ -42,8 +42,8 @@ use std::sync::Arc;
 
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use rustango::extractors::Tenant;
-pub use rustango::messages::Level as MessageLevel;
+use rustango::tenancy::extractors::TenantScope;
+pub use rustango::http::messages::Level as MessageLevel;
 
 use crate::permissions::Action;
 
@@ -77,7 +77,7 @@ impl SidebarSection {
 /// the Tera instance / per-tenant pool.
 pub struct AdminPageCtx<'a> {
     pub tera: &'a Arc<tera::Tera>,
-    pub tenant: &'a Tenant,
+    pub tenant: &'a TenantScope,
     pub headers: &'a HeaderMap,
     /// The signed-in user, which the dispatcher has already resolved.
     ///
@@ -134,7 +134,7 @@ impl AdminPageCtx<'_> {
     #[must_use]
     pub fn redirect(&self, to: &str, level: MessageLevel, message: &str) -> Response {
         let body = super::i18n::tr(self.headers, message, &[]);
-        rustango::messages::redirect_with_message(
+        rustango::http::messages::redirect_with_message(
             super::handlers::messages_secret(),
             self.headers,
             level,

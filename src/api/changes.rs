@@ -35,17 +35,17 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use rustango::core::Column as _;
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use rustango::sql::{CounterPool as _, FetcherPool as _};
 
 use crate::media::Media;
 use crate::navigation::{Menu, MenuItem};
-use crate::page::{Page, PageStatus};
+use crate::page::Page;
 use crate::snippet::Snippet;
 
 /// `GET /api/v2/changes/`
 pub async fn changes(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -117,12 +117,10 @@ async fn page_fingerprint(
     pool: &rustango::sql::Pool,
     viewer: Option<&rustango::tenancy::auth::User>,
 ) -> Result<(usize, Option<DateTime<Utc>>), rustango::sql::ExecError> {
+    let now = Utc::now();
     let listed = || {
         Page::objects()
-            .where_(Page::status.is_in([
-                PageStatus::Published.as_str().to_owned(),
-                PageStatus::Archived.as_str().to_owned(),
-            ]))
+            .where_(crate::page::public_at(now))
             .where_(Page::locale_variant_of.is_null())
     };
     let access = crate::view_restriction::access_context(pool, viewer).await;

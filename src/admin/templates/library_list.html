@@ -218,7 +218,7 @@
                 {% if has_handler_bulk %}
                     {% for a in bulk_actions %}
                         <button type="submit" name="action" value="{{ a.name }}" class="{{ a.style_class }} rcms-btn-small"
-                                {% if a.confirm_message %}onclick="return confirm('{{ a.confirm_message }}');"{% endif %}>
+                                {% if a.confirm_message %}onclick="return confirm({{ a.confirm_message | json_encode() }});"{% endif %}>
                             {% if a.icon %}<span class="material-symbols-rounded sm">{{ a.icon }}</span>{% endif %}
                             {{ a.label }}
                         </button>
@@ -251,7 +251,7 @@
             <table class="rcms-data" data-col-picker="library:{{ active_type }}">
                 <thead>
                     <tr>
-                        {% if has_handler_bulk or has_plugin_bulk %}<th class="rcms-library-list-bulk-th"></th>{% endif %}
+                        {% if has_handler_bulk or has_plugin_bulk %}<th class="rcms-library-list-bulk-th" aria-label="{{ "Select" | translate(locale=LANG) }}"></th>{% endif %}
                         {% for h in column_headers %}<th data-col-key="{{ h.key }}" data-col-label="{{ h.label }}">{{ h.label }}</th>{% endfor %}
                         <th class="rcms-actions">{{ "Actions" | translate(locale=LANG) }}</th>
                     </tr>
@@ -267,7 +267,7 @@
                             <a href="{{ url(name='rcms-admin:library:edit', id=r.id) }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">
                                 <span class="material-symbols-rounded sm">edit</span> {{ "Edit" | translate(locale=LANG) }}
                             </a>
-                            <form method="post" action="{{ url(name='rcms-admin:library:delete', id=r.id) }}" onsubmit="return confirm('Delete snippet `{{ r.slug }}`?');" class="rcms-inline">
+                            <form method="post" action="{{ url(name='rcms-admin:library:delete', id=r.id) }}" onsubmit="return confirm({{ ("Delete snippet `" ~ r.slug ~ "`?") | json_encode() }});" class="rcms-inline">
                                 {{ csrf_token | csrf_input | safe }}
                                 <button type="submit" class="rcms-btn rcms-btn-danger rcms-btn-small">
                                     <span class="material-symbols-rounded sm">delete</span> {{ "Delete" | translate(locale=LANG) }}

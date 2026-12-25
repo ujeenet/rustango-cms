@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::Form;
 use rustango::core::Column as _;
 use rustango::sql::FetcherPool as _;
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use serde::Deserialize;
 
 use tera::Context;
@@ -28,7 +28,7 @@ use crate::notify::{channel_for, registered_channels};
 pub const CODENAME: &str = "cms_notification.manage";
 
 async fn ensure_access(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     user: Option<&rustango::tenancy::auth::User>,
 ) -> Option<Response> {
     super::codename_gate(tenant, user, CODENAME).await
@@ -37,7 +37,7 @@ async fn ensure_access(
 /// `GET /cms-admin/notifications`
 pub(crate) async fn list(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
 ) -> Result<Response, AdminError> {
@@ -140,7 +140,7 @@ pub(crate) struct TargetForm {
 
 /// `POST /cms-admin/notifications/new`
 pub(crate) async fn create(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     Form(form): Form<TargetForm>,
 ) -> Result<Response, AdminError> {
@@ -171,7 +171,7 @@ pub(crate) async fn create(
         label: form.label.trim().to_owned(),
         kind: form.kind.clone(),
         config: serde_json::Value::Object(config).to_string(),
-        secret: rustango::casts::Cast::new(form.secret.trim().to_owned().into()),
+        secret: rustango::orm::casts::Cast::new(form.secret.trim().to_owned().into()),
         events: form.events.trim().to_owned(),
         source_id: 0,
         enabled: true,
@@ -183,7 +183,7 @@ pub(crate) async fn create(
 
 /// `POST /cms-admin/notifications/{id}/toggle`
 pub(crate) async fn toggle(
-    tenant: Tenant,
+    tenant: TenantScope,
     Path(id): Path<i64>,
     SessionUser(session_user): SessionUser,
 ) -> Result<Response, AdminError> {
@@ -203,7 +203,7 @@ pub(crate) async fn toggle(
 
 /// `POST /cms-admin/notifications/{id}/delete`
 pub(crate) async fn delete(
-    tenant: Tenant,
+    tenant: TenantScope,
     Path(id): Path<i64>,
     SessionUser(session_user): SessionUser,
 ) -> Result<Response, AdminError> {
@@ -223,7 +223,7 @@ pub(crate) async fn delete(
 /// `POST /cms-admin/notifications/deliveries/{id}/retry`
 pub(crate) async fn retry_delivery(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     Path(id): Path<i64>,
     SessionUser(session_user): SessionUser,
 ) -> Result<Response, AdminError> {

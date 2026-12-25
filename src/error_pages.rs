@@ -21,7 +21,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use rustango::core::Column as _;
 use rustango::core::Model as _;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::FetcherPool as _;
 use rustango::sql::{Auto, ExecError, Pool};
 use rustango::Model;
@@ -69,7 +69,7 @@ pub async fn ensure_table(pool: &Pool) -> Result<(), ExecError> {
         &ErrorPageExt::SCHEMA,
     );
     for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new()).await?;
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool).await?;
     }
     Ok(())
 }
@@ -173,6 +173,13 @@ impl crate::PageTypeHandler for ErrorPage {
         }
         Ok(())
     }
+
+    async fn drop_extension(&self, pool: &Pool, page_id: i64) -> Result<bool, ExecError> {
+        if let Some(row) = fetch_ext(pool, page_id).await? {
+            row.delete(pool).await?;
+        }
+        Ok(true)
+    }
 }
 
 crate::register_page_type!(ErrorPage);
@@ -190,12 +197,11 @@ async fn fetch_ext(pool: &Pool, page_id: i64) -> Result<Option<ErrorPageExt>, Ex
 /// if seeded. Used to exclude error pages from surfaces that walk the
 /// published tree (sitemap).
 pub(crate) async fn error_page_type_id(pool: &Pool) -> Option<i64> {
-    crate::page_type_model::PageType::objects()
-        .where_(crate::page_type_model::PageType::type_name.eq(TYPE_NAME.to_owned()))
-        .first(pool)
+    crate::request_memo::page_types(pool)
         .await
-        .ok()
-        .flatten()
+        .ok()?
+        .into_iter()
+        .find(|pt| pt.type_name == TYPE_NAME)
         .and_then(|pt| pt.id.get().copied())
 }
 
@@ -235,7 +241,7 @@ pub async fn find_for_status(pool: &Pool, code: u16) -> Result<Option<Page>, Exe
 /// — anything else (including a failure inside the error page itself)
 /// drops to the Tera-free fallback, so this path cannot recurse.
 pub(crate) async fn respond(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     state: &crate::router::PublicState,
     status: StatusCode,
     locale_code: Option<&str>,
@@ -246,7 +252,7 @@ pub(crate) async fn respond(
             // guard must live across the render so the language
             // switcher thread-local survives into `tera.render`.
             let _switcher =
-                crate::router::install_locale_switcher(tenant, state, &page, locale_code).await;
+                crate::router::install_locale_switcher(tenant, state, &page, "", locale_code).await;
             let mut resp = crate::render::render(
                 tenant,
                 &state.tera,
@@ -447,7 +453,7 @@ mod tests {
         let pool = Pool::connect("sqlite::memory:").await.expect("pool");
         let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), Page::SCHEMA);
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
         }
         assert!(site_is_empty(&pool).await);
     }
@@ -489,7 +495,7 @@ mod tests {
                     schema,
                 );
                 for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                    rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+                    rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                         .await
                         .expect("ddl");
                 }

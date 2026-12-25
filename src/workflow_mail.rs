@@ -80,9 +80,9 @@ pub async fn role_member_user_ids(
 ) -> Result<Vec<i64>, rustango::sql::ExecError> {
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
-    let memberships: Vec<rustango::tenancy::permissions::UserRole> =
-        rustango::tenancy::permissions::UserRole::objects()
-            .where_(rustango::tenancy::permissions::UserRole::role_id.eq(role_id))
+    let memberships: Vec<rustango::auth::permissions::UserRole> =
+        rustango::auth::permissions::UserRole::objects()
+            .where_(rustango::auth::permissions::UserRole::role_id.eq(role_id))
             .fetch(pool)
             .await?;
     let user_ids: Vec<i64> = memberships.iter().map(|m| m.user_id).collect();
@@ -106,13 +106,9 @@ pub async fn role_member_user_ids(
 ///
 /// ## Email source
 ///
-/// The framework's `rustango_users` table (today) doesn't carry an
-/// `email` column. As a transitional measure, we look for a
-/// per-user `data.email` JSON entry (set by the host app when
-/// provisioning users); when absent, falls back to
-/// `<username>@<tenant_slug>.invalid` so logs surface who *would*
-/// have been notified. Once the framework adds a first-class email
-/// column, swap the lookup to the column and delete this fallback.
+/// The user's own address (see [`email_for`]); when there is none, falls
+/// back to `<username>@<tenant_slug>.invalid` so logs surface who *would*
+/// have been notified.
 ///
 /// # Errors
 /// Driver / query failures.
@@ -123,9 +119,9 @@ pub async fn role_member_emails(
 ) -> Result<Vec<(String, String)>, rustango::sql::ExecError> {
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
-    let memberships: Vec<rustango::tenancy::permissions::UserRole> =
-        rustango::tenancy::permissions::UserRole::objects()
-            .where_(rustango::tenancy::permissions::UserRole::role_id.eq(role_id))
+    let memberships: Vec<rustango::auth::permissions::UserRole> =
+        rustango::auth::permissions::UserRole::objects()
+            .where_(rustango::auth::permissions::UserRole::role_id.eq(role_id))
             .fetch(pool)
             .await?;
     let user_ids: Vec<i64> = memberships.iter().map(|m| m.user_id).collect();
@@ -156,6 +152,8 @@ pub async fn user_email(
     use rustango::sql::FetcherPool as _;
     let rows: Vec<rustango::tenancy::auth::User> = rustango::tenancy::auth::User::objects()
         .where_(rustango::tenancy::auth::User::id.eq(user_id))
+        // Someone whose account was closed gets no more mail.
+        .where_(rustango::tenancy::auth::User::active.eq(true))
         .fetch(pool)
         .await?;
     Ok(rows
@@ -164,15 +162,14 @@ pub async fn user_email(
         .map(|u| (u.username.clone(), email_for(&u, tenant_slug))))
 }
 
-/// Look up an email for a user: first the `data.email` JSON field
-/// (per-user prefs), then a synthetic
-/// `<username>@<tenant_slug>.invalid` fallback that surfaces in
-/// the mailer's logs but isn't a real address.
+/// Look up an email for a user: the address the admin shows for them —
+/// people who signed up or came through SSO have only the `email` column —
+/// then a synthetic `<username>@<tenant_slug>.invalid` fallback that
+/// surfaces in the mailer's logs but isn't a real address.
 fn email_for(user: &rustango::tenancy::auth::User, tenant_slug: &str) -> String {
-    if let Some(email) = user.data.get("email").and_then(|v| v.as_str()) {
-        if !email.trim().is_empty() {
-            return email.to_owned();
-        }
+    let email = crate::admin::user_email(user);
+    if !email.is_empty() {
+        return email;
     }
     format!("{}@{}.invalid", user.username, tenant_slug)
 }
@@ -231,4 +228,39 @@ pub fn render_notification(
     }
     body.push_str(&format!("Edit: /cms-admin/pages/{page_id}/edit\n"));
     (subject, body)
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod tests {
+    use rustango::core::Model as _;
+    use rustango::sql::FetcherPool as _;
+    use rustango::tenancy::auth::User;
+
+    /// Mail goes to the address a person signed up with, and none to an
+    /// account that was closed.
+    #[tokio::test]
+    async fn mail_goes_to_the_users_own_address_while_the_account_is_open() {
+        let pool = rustango::sql::Pool::connect("sqlite::memory:").await.expect("pool");
+        let ddl = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), &User::SCHEMA);
+        for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
+        }
+        for (name, active) in [("ana", true), ("gone", false)] {
+            let mut user = User::new(name, "x");
+            user.email = Some(format!("{name}@shop.example"));
+            user.active = active;
+            user.save(&pool).await.expect("user");
+        }
+        let ids: Vec<i64> = User::objects()
+            .order_by(&[("username", false)])
+            .fetch(&pool)
+            .await
+            .expect("users")
+            .iter()
+            .filter_map(|u| u.id.get().copied())
+            .collect();
+        let ana = super::user_email(&pool, ids[0], "demo").await.expect("lookup");
+        assert_eq!(ana, Some(("ana".to_owned(), "ana@shop.example".to_owned())));
+        assert_eq!(super::user_email(&pool, ids[1], "demo").await.expect("lookup"), None);
+    }
 }

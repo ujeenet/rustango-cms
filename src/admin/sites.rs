@@ -14,7 +14,7 @@
 //! registry row and the mapping in one action, and removing it undoes
 //! both.
 //!
-//! The base host ([`rustango::tenancy::Org::host_pattern`]) has no
+//! The base host ([`rustango::core::tenant::Org::host_pattern`]) has no
 //! registry row to delete — see the module docs on `org_host` — so it
 //! renders without a remove button. Its *root mapping* is still editable,
 //! which is how an operator points the original domain at a different
@@ -26,13 +26,12 @@
 //! any other is added disabled and an operator enables it from the
 //! operator console once ownership is confirmed.
 
-use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::{Extension, Form};
+use axum::Form;
 use rustango::core::Column as _;
-use rustango::extractors::{SessionUser, Tenant, TenantContext};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use rustango::sql::{FetcherPool as _, Pool};
 use rustango::tenancy::HostError;
 use serde::Deserialize;
@@ -50,7 +49,7 @@ use crate::site::Site;
 pub const CODENAME: &str = "cms_site.manage";
 
 async fn ensure_access(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     user: Option<&rustango::tenancy::auth::User>,
 ) -> Option<Response> {
     super::codename_gate(tenant, user, CODENAME).await
@@ -140,15 +139,15 @@ async fn set_mapping(
 /// `GET /cms-admin/sites`
 pub(crate) async fn list(
     State(state): State<super::AdminState>,
-    Extension(ctx): Extension<Arc<TenantContext>>,
-    tenant: Tenant,
+    ctx: crate::tenant_keys::TenantKeys,
+    tenant: TenantScope,
     headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
 ) -> Result<Response, AdminError> {
     if let Some(r) = ensure_access(&tenant, session_user.as_ref()).await {
         return Ok(r);
     }
-    let registry = ctx.pools.registry_pool();
+    let registry = ctx.registry.clone();
     let hosts = rustango::tenancy::list_for_org(&registry, &tenant.org.slug)
         .await
         .map_err(host_err)?;
@@ -283,11 +282,12 @@ fn host_under_suffixes(host: &str, suffixes: &str) -> bool {
 /// extra one. Disabled from the start, so an unapproved host never routes.
 async fn add_pending_host(
     registry: &rustango::sql::Pool,
-    org: &rustango::tenancy::Org,
+    org: &rustango::core::tenant::Org,
     host: &str,
 ) -> Result<(), AdminError> {
     use rustango::core::Column as _;
-    use rustango::tenancy::{Org, OrgHost};
+    use rustango::core::tenant::Org;
+    use rustango::tenancy::OrgHost;
     let taken = Org::objects()
         .where_(Org::host_pattern.eq(Some(host.to_owned())))
         .first(registry)
@@ -301,13 +301,8 @@ async fn add_pending_host(
     if taken {
         return Err(host_err(HostError::Taken(host.to_owned())));
     }
-    let mut row = OrgHost {
-        id: rustango::sql::Auto::Unset,
-        org_id: org.id.get().copied().unwrap_or_default(),
-        hostname: host.to_owned(),
-        enabled: false,
-        created_at: rustango::sql::Auto::Unset,
-    };
+    let mut row = OrgHost::new(org.id.get().copied().unwrap_or_default(), host);
+    row.enabled = false;
     // The unique index on `hostname` settles a race with another claim.
     row.insert(registry).await?;
     Ok(())
@@ -315,8 +310,8 @@ async fn add_pending_host(
 
 /// `POST /cms-admin/sites/new`
 pub(crate) async fn add(
-    Extension(ctx): Extension<Arc<TenantContext>>,
-    tenant: Tenant,
+    ctx: crate::tenant_keys::TenantKeys,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     Form(form): Form<SiteForm>,
 ) -> Result<Response, AdminError> {
@@ -326,7 +321,7 @@ pub(crate) async fn add(
     let host = rustango::tenancy::normalize_hostname(&form.hostname).map_err(host_err)?;
     let root = resolve_root(tenant.pool(), parse_page_id(&form.root_page_id)?).await?;
 
-    let registry = ctx.pools.registry_pool();
+    let registry = ctx.registry.clone();
     let known = rustango::tenancy::list_for_org(&registry, &tenant.org.slug)
         .await
         .map_err(host_err)?;
@@ -354,8 +349,8 @@ pub(crate) async fn add(
 
 /// `POST /cms-admin/sites/root`
 pub(crate) async fn set_root(
-    Extension(ctx): Extension<Arc<TenantContext>>,
-    tenant: Tenant,
+    ctx: crate::tenant_keys::TenantKeys,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     Form(form): Form<SiteForm>,
 ) -> Result<Response, AdminError> {
@@ -367,7 +362,7 @@ pub(crate) async fn set_root(
     // Only for hostnames that actually reach this tenant. Without the
     // check one tenant could seed a mapping for another's domain — inert
     // today, but live the moment that domain is ever pointed here.
-    let registry = ctx.pools.registry_pool();
+    let registry = ctx.registry.clone();
     let known = rustango::tenancy::list_for_org(&registry, &tenant.org.slug)
         .await
         .map_err(host_err)?;
@@ -383,8 +378,8 @@ pub(crate) async fn set_root(
 
 /// `POST /cms-admin/sites/toggle`
 pub(crate) async fn toggle(
-    Extension(ctx): Extension<Arc<TenantContext>>,
-    tenant: Tenant,
+    ctx: crate::tenant_keys::TenantKeys,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     Form(form): Form<HostForm>,
 ) -> Result<Response, AdminError> {
@@ -392,7 +387,7 @@ pub(crate) async fn toggle(
         return Ok(r);
     }
     let host = rustango::tenancy::normalize_hostname(&form.hostname).map_err(host_err)?;
-    let registry = ctx.pools.registry_pool();
+    let registry = ctx.registry.clone();
     let known = rustango::tenancy::list_for_org(&registry, &tenant.org.slug)
         .await
         .map_err(host_err)?;
@@ -417,8 +412,8 @@ pub(crate) async fn toggle(
 
 /// `POST /cms-admin/sites/delete`
 pub(crate) async fn remove(
-    Extension(ctx): Extension<Arc<TenantContext>>,
-    tenant: Tenant,
+    ctx: crate::tenant_keys::TenantKeys,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     Form(form): Form<HostForm>,
 ) -> Result<Response, AdminError> {
@@ -426,7 +421,7 @@ pub(crate) async fn remove(
         return Ok(r);
     }
     let host = rustango::tenancy::normalize_hostname(&form.hostname).map_err(host_err)?;
-    let registry = ctx.pools.registry_pool();
+    let registry = ctx.registry.clone();
     match rustango::tenancy::remove_host(&registry, &tenant.org.slug, &host).await {
         Ok(()) => {}
         // No registry row: an orphaned mapping. Dropping the local half is

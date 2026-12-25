@@ -92,7 +92,7 @@ Under **Options**, click **+ Option** for each glaze. Each option has two boxes:
 
 ### 5. Add the photo and the description
 
-1. Click **+ Field** and choose **mediapicker** (it is in the group **Media / References** at the bottom of the list). Label: `Photo`, key: `photo`.
+1. Click **+ Field** and choose **mediapicker** (it is in the group **Media / references** at the bottom of the list). Label: `Photo`, key: `photo`.
 2. Click **+ Field** and choose **richtext** (text with bold, lists and links). Label: `Description`, key: `description`.
 
 ![The four fields in order: Price (number), Glaze (select), Photo (mediapicker) and Description (richtext)](img/shop/product-type-06.png)

@@ -8,8 +8,8 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::{TimeZone, Utc};
 use rustango::setup_test_data;
-use rustango::sitemaps::{render_sitemap, ChangeFreq, SitemapEntry};
-use rustango::test_assertions::{
+use rustango::templates::sitemaps::{render_sitemap, ChangeFreq, SitemapEntry};
+use rustango::testkit::assertions::{
     assert_contains, assert_content_type, assert_not_contains, assert_status,
 };
 

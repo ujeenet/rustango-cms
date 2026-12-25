@@ -473,14 +473,28 @@ fn emit_md3_bridge(buf: &mut String, indent: &str, b: Md3Bridge<'_>) {
     // Container/fixed derivations tinted appropriately per mode.
     let (p_container_t, p_fixed_t, p_fixed_dim_t, p_on_fixed_variant_t) = match b.mode {
         BridgeMode::Light => (-0.35_f32, -0.78, -0.55, 0.35),
-        BridgeMode::Dark => (0.30_f32, -0.55, -0.30, 0.55),
+        BridgeMode::Dark => (0.30_f32, 0.70, 0.56, -0.55),
+    };
+    // A theme has one accent for both modes. Dark mode lifts it until it
+    // reads on every surface tier.
+    let highest = mix_or_same(b.surface, cstep_highest);
+    let link = match b.mode {
+        BridgeMode::Light => b.link.to_owned(),
+        BridgeMode::Dark => readable(b.link, &[b.bg, b.surface, &highest], b.mode),
     };
     let primary_container = mix_or_same(b.link, p_container_t);
     let primary_fixed = mix_or_same(b.link, p_fixed_t);
     let primary_fixed_dim = mix_or_same(b.link, p_fixed_dim_t);
-    let on_primary_fixed_variant = mix_or_same(b.link, p_on_fixed_variant_t);
-    push(buf, "md-sys-color-primary", b.link);
-    push(buf, "md-sys-color-on-primary", wcag_foreground(b.link));
+    // Buttons, tabs and the current menu item: accent ink on the accent's tint.
+    let fixed = [primary_fixed.as_str(), primary_fixed_dim.as_str()];
+    let fixed = match b.mode {
+        BridgeMode::Light => &fixed[..1],
+        BridgeMode::Dark => &fixed[..],
+    };
+    let on_primary_fixed = readable(&link, fixed, b.mode);
+    let on_primary_fixed_variant = readable(&mix_or_same(&link, p_on_fixed_variant_t), fixed, b.mode);
+    push(buf, "md-sys-color-primary", &link);
+    push(buf, "md-sys-color-on-primary", wcag_foreground(&link));
     push(buf, "md-sys-color-primary-container", &primary_container);
     push(
         buf,
@@ -489,7 +503,7 @@ fn emit_md3_bridge(buf: &mut String, indent: &str, b: Md3Bridge<'_>) {
     );
     push(buf, "md-sys-color-primary-fixed", &primary_fixed);
     push(buf, "md-sys-color-primary-fixed-dim", &primary_fixed_dim);
-    push(buf, "md-sys-color-on-primary-fixed", b.link);
+    push(buf, "md-sys-color-on-primary-fixed", &on_primary_fixed);
     push(
         buf,
         "md-sys-color-on-primary-fixed-variant",
@@ -537,8 +551,8 @@ fn emit_md3_bridge(buf: &mut String, indent: &str, b: Md3Bridge<'_>) {
     };
     let tertiary_fixed = mix_or_same(b.link, tertiary_fixed_t);
     let tertiary_fixed_dim = mix_or_same(b.link, tertiary_fixed_t - 0.20);
-    push(buf, "md-sys-color-tertiary", b.link);
-    push(buf, "md-sys-color-on-tertiary", wcag_foreground(b.link));
+    push(buf, "md-sys-color-tertiary", &link);
+    push(buf, "md-sys-color-on-tertiary", wcag_foreground(&link));
     push(buf, "md-sys-color-tertiary-container", &tertiary_container);
     push(
         buf,
@@ -744,6 +758,38 @@ fn mix_with_neutral(hex: &str, t: f32) -> Option<String> {
     Some(format!("#{:02x}{:02x}{:02x}", mix(r), mix(g), mix(b)))
 }
 
+/// WCAG contrast ratio of two 6-digit hex colours, 1 to 21.
+fn contrast(a: &str, b: &str) -> Option<f32> {
+    let luminance = |hex: &str| {
+        let (r, g, b) = parse_rgb6(hex.trim())?;
+        let channel = |c: u8| {
+            let c = f32::from(c) / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        Some(0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b))
+    };
+    let (a, b) = (luminance(a)?, luminance(b)?);
+    Some((a.max(b) + 0.05) / (a.min(b) + 0.05))
+}
+
+/// `color` as text on each of `backgrounds`: darkened in light mode,
+/// lightened in dark mode, by as little as WCAG AA (4.5:1) needs. A value
+/// that isn't 6-digit hex can't be judged and is returned as it is.
+fn readable(color: &str, backgrounds: &[&str], mode: BridgeMode) -> String {
+    let sign = match mode {
+        BridgeMode::Light => 1.0,
+        BridgeMode::Dark => -1.0,
+    };
+    let reads = |c: &str| backgrounds.iter().all(|bg| contrast(c, bg).is_none_or(|ratio| ratio >= 4.5));
+    if reads(color) {
+        return color.to_owned();
+    }
+    (1..=20u8)
+        .map(|step| mix_or_same(color, sign * f32::from(step) / 20.0))
+        .find(|c| reads(c))
+        .unwrap_or_else(|| mix_or_same(color, sign))
+}
+
 /// WCAG-style luminance check; returns `#000` for light backgrounds,
 /// `#fff` for dark ones. Good enough for body text on a brand color.
 fn wcag_foreground(hex: &str) -> &'static str {
@@ -811,6 +857,32 @@ pub(crate) mod tests {
         assert_eq!(hex_to_rgb_triplet("linear-gradient(...)"), None);
         assert_eq!(hex_to_rgb_triplet("#fff"), None); // 3-digit not supported yet
         assert_eq!(hex_to_rgb_triplet("rgb(0,0,0)"), None);
+    }
+
+    /// Whatever accent a theme picks, the admin's buttons, tabs and current
+    /// menu item stay readable in both modes.
+    #[test]
+    fn accent_text_is_readable_in_both_modes() {
+        for accent in ["#4a6d9e", "#6366f1", "#facc15", "#ffffff", "#000000", "#dc2626"] {
+            let mut theme = fixture_theme();
+            theme.color_link = accent.into();
+            theme.color_bg_dark = "#0f1117".into();
+            theme.color_surface_dark = "#171b24".into();
+            let css = emit_css(&theme, &[]);
+            let (light, dark) = css.split_once("[data-theme=\"dark\"]").expect("dark block");
+            let value = |css: &str, name: &str| {
+                let from = css.split_once(&format!("--md-sys-color-{name}: ")).expect("token").1;
+                from.split(';').next().expect("value").to_owned()
+            };
+            let on = |css: &str, fg: &str, bg: &str| contrast(&value(css, fg), &value(css, bg)).expect("hex");
+            assert!(on(light, "on-primary-fixed", "primary-fixed") >= 4.5, "{accent} light button");
+            for bg in ["primary-fixed", "primary-fixed-dim"] {
+                assert!(on(dark, "on-primary-fixed", bg) >= 4.5, "{accent} dark {bg}");
+            }
+            for bg in ["surface", "surface-container-highest"] {
+                assert!(on(dark, "primary", bg) >= 4.5, "{accent} dark {bg}");
+            }
+        }
     }
 
     #[test]

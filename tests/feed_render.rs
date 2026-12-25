@@ -1,5 +1,5 @@
 //! Tests for the RSS / Atom feed mapping. Exercises the
-//! `Page → FeedItem` conversion + `rustango::syndication::render_*`
+//! `Page → FeedItem` conversion + `rustango::templates::syndication::render_*`
 //! end-to-end without the tenant / DB stack.
 //!
 //! Uses `rustango::setup_test_data!` to share a `Vec<Page>` fixture
@@ -11,8 +11,8 @@ use axum::response::{IntoResponse, Response};
 use chrono::{TimeZone, Utc};
 use rustango::setup_test_data;
 use rustango::sql::Auto;
-use rustango::syndication::{render_atom, render_rss, Feed, FeedItem};
-use rustango::test_assertions::{assert_contains, assert_content_type, assert_status};
+use rustango::templates::syndication::{render_atom, render_rss, Feed, FeedItem};
+use rustango::testkit::assertions::{assert_contains, assert_content_type, assert_status};
 use rustango_cms::feed::_item_from_page;
 use rustango_cms::Page;
 
@@ -206,11 +206,11 @@ fn named_feed_urls_reverse() {
     let mut params: HashMap<String, String> = HashMap::new();
     params.insert("kind".to_owned(), "articles".to_owned());
     assert_eq!(
-        rustango::urls::reverse_owned("rcms:feed:rss", &params).unwrap(),
+        rustango::http::urls::reverse_owned("rcms:feed:rss", &params).unwrap(),
         "/feed/articles/rss.xml",
     );
     assert_eq!(
-        rustango::urls::reverse_owned("rcms:feed:atom", &params).unwrap(),
+        rustango::http::urls::reverse_owned("rcms:feed:atom", &params).unwrap(),
         "/feed/articles/atom.xml",
     );
 }

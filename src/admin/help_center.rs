@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use serde::Deserialize;
 use serde_json::json;
 use tera::Context;
@@ -137,7 +137,7 @@ fn snippet(markdown: &str, needle: &str) -> String {
 /// `GET /cms-admin/help?q=…` — the contents, or search results.
 pub(crate) async fn index(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     SessionUser(user): SessionUser,
     Query(q): Query<SearchQuery>,
@@ -166,7 +166,7 @@ pub(crate) async fn index(
 /// `GET /cms-admin/help/{slug}` — one guide.
 pub(crate) async fn guide(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     SessionUser(user): SessionUser,
     Path(slug): Path<String>,

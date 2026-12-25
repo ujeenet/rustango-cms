@@ -85,7 +85,7 @@ pub async fn sync_form_email(
                 kind: "email".to_owned(),
                 config,
                 // No secret: the mailer holds the credentials, not the target.
-                secret: rustango::casts::Cast::new(String::new().into()),
+                secret: rustango::orm::casts::Cast::new(String::new().into()),
                 events: "form.submitted".to_owned(),
                 source_id: form_id,
                 enabled: true,

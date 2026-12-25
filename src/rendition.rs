@@ -526,7 +526,7 @@ pub async fn crop_image_off_runtime(
     source_mime: String,
     (x, y, w, h): (u32, u32, u32, u32),
 ) -> Result<(Vec<u8>, String), String> {
-    rustango::__private_runtime::tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         crop_image(&bytes, &source_mime, x, y, w, h)
     })
     .await
@@ -540,7 +540,7 @@ pub async fn strip_exif_off_runtime(bytes: Vec<u8>, mime: String) -> (Vec<u8>, O
     if !mime.starts_with("image/") || mime == "image/svg+xml" {
         return (bytes, None);
     }
-    rustango::__private_runtime::tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let (stripped, dims) = strip_exif_if_image(&bytes, &mime);
         (stripped.unwrap_or(bytes), dims)
     })
@@ -570,7 +570,7 @@ pub fn crop_image(
                 .to_owned(),
         );
     }
-    let img = image::load_from_memory(bytes).map_err(|e| format!("decode source: {e}"))?;
+    let img = decode_upright(bytes).map_err(|e| format!("decode source: {e}"))?;
     let (sw, sh) = (img.width(), img.height());
     if w == 0 || h == 0 {
         return Err("Crop rectangle must have non-zero width + height.".to_owned());
@@ -607,6 +607,17 @@ pub fn crop_image(
     Ok((out, out_mime))
 }
 
+/// Decode an image turned the way its EXIF orientation says to show it:
+/// what is encoded from it carries no EXIF.
+fn decode_upright(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    use image::ImageDecoder as _;
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
+
 /// Re-encode an image's bytes to strip EXIF metadata. Returns
 /// `(Some(stripped_bytes), Some((width, height)))` on success; for
 /// non-image MIMEs or SVGs returns `(None, None)`; for decode errors
@@ -620,7 +631,7 @@ pub fn strip_exif_if_image(bytes: &[u8], mime: &str) -> (Option<Vec<u8>>, Option
     if !mime.starts_with("image/") || mime == "image/svg+xml" {
         return (None, None);
     }
-    let img = match image::load_from_memory(bytes) {
+    let img = match decode_upright(bytes) {
         Ok(img) => img,
         Err(e) => {
             tracing::warn!(
@@ -632,6 +643,10 @@ pub fn strip_exif_if_image(bytes: &[u8], mime: &str) -> (Option<Vec<u8>>, Option
         }
     };
     let dims = (img.width(), img.height());
+    // A GIF has no EXIF, and re-encoding it keeps only the first frame.
+    if image::guess_format(bytes).is_ok_and(|f| f == image::ImageFormat::Gif) {
+        return (None, Some(dims));
+    }
     let format = match mime {
         "image/jpeg" | "image/jpg" => image::ImageFormat::Jpeg,
         "image/png" => image::ImageFormat::Png,
@@ -669,12 +684,12 @@ pub fn strip_exif_if_image(bytes: &[u8], mime: &str) -> (Option<Vec<u8>>, Option
 /// Call once during Tera setup, alongside
 /// `rustango_cms::admin::register_templates(&mut tera)`.
 pub fn register_tera_function(tera: &mut tera::Tera) {
-    tera.register_function("rcms_image_url", RcmsImageUrlFn);
+    crate::tera_compat::register_function(tera, "rcms_image_url", RcmsImageUrlFn);
     // #426 — responsive helpers. `srcset` emits the `srcset` value;
     // `picture` emits a full multi-format `<picture>`.
-    tera.register_function("rcms_image_srcset", RcmsImageSrcsetFn);
-    tera.register_function("rcms_image_srcset_dpi", RcmsImageSrcsetDpiFn);
-    tera.register_function("rcms_picture", RcmsPictureFn);
+    crate::tera_compat::register_function(tera, "rcms_image_srcset", RcmsImageSrcsetFn);
+    crate::tera_compat::register_function(tera, "rcms_image_srcset_dpi", RcmsImageSrcsetDpiFn);
+    crate::tera_compat::register_function(tera, "rcms_picture", RcmsPictureFn);
 }
 
 /// `is_safe = true` so Tera autoescape doesn't mangle `/` into
@@ -683,11 +698,11 @@ pub fn register_tera_function(tera: &mut tera::Tera) {
 /// no user input flows into it.
 struct RcmsImageUrlFn;
 
-impl tera::Function for RcmsImageUrlFn {
+impl crate::tera_compat::Function for RcmsImageUrlFn {
     fn call(
         &self,
-        args: &std::collections::HashMap<String, tera::Value>,
-    ) -> tera::Result<tera::Value> {
+        args: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> rustango::templates::extensions::Result<serde_json::Value> {
         rcms_image_url(args)
     }
     fn is_safe(&self) -> bool {
@@ -696,26 +711,26 @@ impl tera::Function for RcmsImageUrlFn {
 }
 
 fn rcms_image_url(
-    args: &std::collections::HashMap<String, tera::Value>,
-) -> tera::Result<tera::Value> {
+    args: &std::collections::HashMap<String, serde_json::Value>,
+) -> rustango::templates::extensions::Result<serde_json::Value> {
     let media_id = parse_media_id_arg(args)
-        .ok_or_else(|| tera::Error::msg("rcms_image_url: `media_id` (i64) is required"))?;
+        .ok_or_else(|| rustango::templates::extensions::Error::msg("rcms_image_url: `media_id` (i64) is required"))?;
     let filter = args
         .get("filter")
-        .and_then(tera::Value::as_str)
-        .ok_or_else(|| tera::Error::msg("rcms_image_url: `filter` (string) is required"))?;
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| rustango::templates::extensions::Error::msg("rcms_image_url: `filter` (string) is required"))?;
     // A full pipeline (`width-800|format-jpeg`), like the srcset and
     // picture helpers; a bare resize op is a pipeline with no hints.
     let pipeline = FilterPipeline::parse(filter)
-        .map_err(|e| tera::Error::msg(format!("rcms_image_url: {e}")))?;
+        .map_err(|e| rustango::templates::extensions::Error::msg(format!("rcms_image_url: {e}")))?;
     // Optional content-hash cache-buster. The route serves renditions
     // with `Cache-Control: immutable`, so when the underlying bytes
     // change (e.g. an in-place crop) the URL must change too. Callers
     // pass `v=<media.content_hash>`; `rendition_url` truncates to 12
     // hex chars. `rendition_url` also appends the `s=` signature when
     // signed URLs are enabled (#425).
-    let v = args.get("v").and_then(tera::Value::as_str);
-    Ok(tera::Value::String(rendition_url(
+    let v = args.get("v").and_then(serde_json::Value::as_str);
+    Ok(serde_json::Value::String(rendition_url(
         media_id,
         &pipeline.canonical(),
         v,
@@ -756,7 +771,7 @@ impl FilterOp {
 
 /// `media_id` arg shared by every image helper — accepts an `i64` or a
 /// trimmed non-empty stringified integer (the live-preview shape).
-fn parse_media_id_arg(args: &std::collections::HashMap<String, tera::Value>) -> Option<i64> {
+fn parse_media_id_arg(args: &std::collections::HashMap<String, serde_json::Value>) -> Option<i64> {
     args.get("media_id").and_then(|v| {
         v.as_i64().or_else(|| {
             v.as_str()
@@ -770,23 +785,23 @@ fn parse_media_id_arg(args: &std::collections::HashMap<String, tera::Value>) -> 
 /// Parse the `filters` arg (a Tera array of spec strings) into
 /// pipelines, surfacing a clear error on a bad spec or wrong shape.
 fn parse_filters_arg(
-    args: &std::collections::HashMap<String, tera::Value>,
+    args: &std::collections::HashMap<String, serde_json::Value>,
     fn_name: &str,
-) -> tera::Result<Vec<FilterPipeline>> {
+) -> rustango::templates::extensions::Result<Vec<FilterPipeline>> {
     let arr = args
         .get("filters")
         .and_then(|v| v.as_array())
         .ok_or_else(|| {
-            tera::Error::msg(format!(
+            rustango::templates::extensions::Error::msg(format!(
                 "{fn_name}: `filters` (array of spec strings) is required"
             ))
         })?;
     arr.iter()
         .map(|v| {
             let s = v.as_str().ok_or_else(|| {
-                tera::Error::msg(format!("{fn_name}: each filter must be a string"))
+                rustango::templates::extensions::Error::msg(format!("{fn_name}: each filter must be a string"))
             })?;
-            FilterPipeline::parse(s).map_err(|e| tera::Error::msg(format!("{fn_name}: {e}")))
+            FilterPipeline::parse(s).map_err(|e| rustango::templates::extensions::Error::msg(format!("{fn_name}: {e}")))
         })
         .collect()
 }
@@ -1079,16 +1094,16 @@ fn build_picture(
 /// `rcms_image_srcset(media_id, filters=[…], [v])` → the `srcset`
 /// value (no markup). `is_safe` — output is CMS-controlled URLs.
 struct RcmsImageSrcsetFn;
-impl tera::Function for RcmsImageSrcsetFn {
+impl crate::tera_compat::Function for RcmsImageSrcsetFn {
     fn call(
         &self,
-        args: &std::collections::HashMap<String, tera::Value>,
-    ) -> tera::Result<tera::Value> {
+        args: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> rustango::templates::extensions::Result<serde_json::Value> {
         let media_id = parse_media_id_arg(args)
-            .ok_or_else(|| tera::Error::msg("rcms_image_srcset: `media_id` (i64) is required"))?;
+            .ok_or_else(|| rustango::templates::extensions::Error::msg("rcms_image_srcset: `media_id` (i64) is required"))?;
         let specs = parse_filters_arg(args, "rcms_image_srcset")?;
-        let v = args.get("v").and_then(tera::Value::as_str);
-        Ok(tera::Value::String(build_srcset(media_id, &specs, v)))
+        let v = args.get("v").and_then(serde_json::Value::as_str);
+        Ok(serde_json::Value::String(build_srcset(media_id, &specs, v)))
     }
     fn is_safe(&self) -> bool {
         true
@@ -1099,22 +1114,22 @@ impl tera::Function for RcmsImageSrcsetFn {
 /// [v])` → a pixel-density `srcset` (`Nx` descriptors) of one base spec
 /// at each density. `is_safe` — CMS-controlled URLs.
 struct RcmsImageSrcsetDpiFn;
-impl tera::Function for RcmsImageSrcsetDpiFn {
+impl crate::tera_compat::Function for RcmsImageSrcsetDpiFn {
     fn call(
         &self,
-        args: &std::collections::HashMap<String, tera::Value>,
-    ) -> tera::Result<tera::Value> {
+        args: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> rustango::templates::extensions::Result<serde_json::Value> {
         let media_id = parse_media_id_arg(args).ok_or_else(|| {
-            tera::Error::msg("rcms_image_srcset_dpi: `media_id` (i64) is required")
+            rustango::templates::extensions::Error::msg("rcms_image_srcset_dpi: `media_id` (i64) is required")
         })?;
         let filter = args
             .get("filter")
-            .and_then(tera::Value::as_str)
+            .and_then(serde_json::Value::as_str)
             .ok_or_else(|| {
-                tera::Error::msg("rcms_image_srcset_dpi: `filter` (string) is required")
+                rustango::templates::extensions::Error::msg("rcms_image_srcset_dpi: `filter` (string) is required")
             })?;
         let base = FilterPipeline::parse(filter)
-            .map_err(|e| tera::Error::msg(format!("rcms_image_srcset_dpi: {e}")))?;
+            .map_err(|e| rustango::templates::extensions::Error::msg(format!("rcms_image_srcset_dpi: {e}")))?;
         let densities: Vec<u32> = args
             .get("densities")
             .and_then(|v| v.as_array())
@@ -1124,8 +1139,8 @@ impl tera::Function for RcmsImageSrcsetDpiFn {
                     .collect()
             })
             .unwrap_or_else(|| vec![1, 2]);
-        let v = args.get("v").and_then(tera::Value::as_str);
-        Ok(tera::Value::String(build_dpi_srcset(
+        let v = args.get("v").and_then(serde_json::Value::as_str);
+        Ok(serde_json::Value::String(build_dpi_srcset(
             media_id, &base, &densities, v,
         )))
     }
@@ -1138,13 +1153,13 @@ impl tera::Function for RcmsImageSrcsetDpiFn {
 /// [alt], [sizes], [v])` → a full `<picture>`. `is_safe` — URLs are
 /// CMS-controlled and `alt`/`sizes` are escaped internally.
 struct RcmsPictureFn;
-impl tera::Function for RcmsPictureFn {
+impl crate::tera_compat::Function for RcmsPictureFn {
     fn call(
         &self,
-        args: &std::collections::HashMap<String, tera::Value>,
-    ) -> tera::Result<tera::Value> {
+        args: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> rustango::templates::extensions::Result<serde_json::Value> {
         let media_id = parse_media_id_arg(args)
-            .ok_or_else(|| tera::Error::msg("rcms_picture: `media_id` (i64) is required"))?;
+            .ok_or_else(|| rustango::templates::extensions::Error::msg("rcms_picture: `media_id` (i64) is required"))?;
         let specs = parse_filters_arg(args, "rcms_picture")?;
         let formats: Vec<String> = args
             .get("formats")
@@ -1155,10 +1170,10 @@ impl tera::Function for RcmsPictureFn {
                     .collect()
             })
             .unwrap_or_else(|| vec!["avif".to_owned(), "webp".to_owned()]);
-        let alt = args.get("alt").and_then(tera::Value::as_str).unwrap_or("");
-        let sizes = args.get("sizes").and_then(tera::Value::as_str);
-        let v = args.get("v").and_then(tera::Value::as_str);
-        Ok(tera::Value::String(build_picture(
+        let alt = args.get("alt").and_then(serde_json::Value::as_str).unwrap_or("");
+        let sizes = args.get("sizes").and_then(serde_json::Value::as_str);
+        let v = args.get("v").and_then(serde_json::Value::as_str);
+        Ok(serde_json::Value::String(build_picture(
             media_id, &specs, &formats, alt, sizes, v,
         )))
     }
@@ -1172,9 +1187,8 @@ mod tests {
     use super::*;
 
     /// A large decode + re-encode must not freeze the runtime.
-    #[rustango::__private_runtime::tokio::test(flavor = "current_thread")]
+    #[tokio::test(flavor = "current_thread")]
     async fn image_work_runs_off_the_runtime() {
-        use rustango::__private_runtime::tokio;
         use std::sync::atomic::{AtomicUsize, Ordering};
         let img = image::RgbImage::from_fn(1200, 900, |x, y| image::Rgb([(x % 251) as u8, (y % 241) as u8, 90]));
         let mut jpeg = Vec::new();
@@ -1263,12 +1277,12 @@ mod tests {
         tera
     }
 
-    fn render_one(src: &str, ctx_values: &[(&str, tera::Value)]) -> tera::Result<String> {
+    fn render_one(src: &str, ctx_values: &[(&str, serde_json::Value)]) -> tera::TeraResult<String> {
         let mut tera = fresh_tera();
         tera.add_raw_template("t.html", src)?;
         let mut ctx = tera::Context::new();
         for (k, v) in ctx_values {
-            ctx.insert(*k, v);
+            ctx.insert(k.to_string(), v);
         }
         tera.render("t.html", &ctx)
     }
@@ -1289,7 +1303,7 @@ mod tests {
         // `media_id` as a string after live-preview / form posts.
         let out = render_one(
             r#"{{ rcms_image_url(media_id=v, filter="width-1600") }}"#,
-            &[("v", tera::Value::String("99".to_owned()))],
+            &[("v", serde_json::Value::String("99".to_owned()))],
         )
         .unwrap();
         assert_eq!(crate::rendition::strip_sig(&out), "/__media__/width-1600/99");
@@ -1299,7 +1313,7 @@ mod tests {
     fn image_url_trims_whitespace_around_string_id() {
         let out = render_one(
             r#"{{ rcms_image_url(media_id=v, filter="max-1200x900") }}"#,
-            &[("v", tera::Value::String("  17  ".to_owned()))],
+            &[("v", serde_json::Value::String("  17  ".to_owned()))],
         )
         .unwrap();
         assert_eq!(crate::rendition::strip_sig(&out), "/__media__/max-1200x900/17");
@@ -1309,7 +1323,7 @@ mod tests {
     fn image_url_empty_string_id_errors() {
         let err = render_one(
             r#"{{ rcms_image_url(media_id=v, filter="width-1600") }}"#,
-            &[("v", tera::Value::String("".to_owned()))],
+            &[("v", serde_json::Value::String("".to_owned()))],
         )
         .unwrap_err();
         assert!(

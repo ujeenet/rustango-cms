@@ -1,0 +1,3 @@
+# LF everywhere, also on Windows: shell scripts, templates and migrations
+# are run or embedded as they are on disk.
+* text=auto eol=lf

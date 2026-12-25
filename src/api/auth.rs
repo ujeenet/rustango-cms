@@ -22,12 +22,11 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::tenancy::auth::User;
 use rustango::tenancy::member_auth;
 use serde::Deserialize;
 use std::convert::Infallible;
-use std::sync::Arc;
 
 /// Where credentials are posted.
 pub const LOGIN_PATH: &str = "/api/v2/auth/login";
@@ -47,8 +46,8 @@ pub struct LoginForm {
 /// `Content-Type`, so a SPA and a plain HTML form can both post here.
 /// Two separate handlers would need two routes for one path.
 pub async fn login(
-    tenant: Tenant,
-    axum::Extension(ctx): axum::Extension<Arc<rustango::extractors::TenantContext>>,
+    tenant: TenantScope,
+    ctx: crate::tenant_keys::TenantKeys,
     request: crate::security_log::LoginRequest,
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
@@ -74,14 +73,14 @@ pub async fn login(
 }
 
 async fn login_inner(
-    tenant: &Tenant,
-    ctx: &rustango::extractors::TenantContext,
+    tenant: &TenantScope,
+    ctx: &crate::tenant_keys::TenantKeys,
     request: &crate::security_log::LoginRequest,
     form: &LoginForm,
 ) -> Response {
     use crate::admin::MemberLoginError;
     use crate::api::error::{ApiError, ErrorCode};
-    let Some(tenant_slug) = rustango::tenancy::TenantSlug::of(&tenant.org) else {
+    let Some(tenant_slug) = rustango::core::tenant::TenantSlug::of(&tenant.org) else {
         return ApiError::new(ErrorCode::Internal, "tenant has no id").into_response();
     };
     let outcome = crate::admin::authenticate_member(
@@ -107,15 +106,17 @@ async fn login_inner(
 
     let uid = user.id.get().copied().unwrap_or_default();
     let ttl = crate::admin::members::MEMBER_SESSION_TTL;
-    let token = member_auth::encode(
-        &ctx.session_secret,
-        &member_auth::MemberSessionPayload::new(
-            uid,
-            &tenant_slug,
-            ttl,
-            rustango::session::PasswordFingerprint::of(&ctx.session_secret, &user.password_hash),
-        ),
+    let mut payload = member_auth::MemberSessionPayload::new(
+        uid,
+        &tenant_slug,
+        ttl,
+        rustango::auth::signed_cookie::PasswordFingerprint::of(&ctx.session_secret, &user.password_hash),
     );
+    // After the last revocation, or a login in that same second is refused.
+    if let Some(revoked) = user.sessions_revoked_at {
+        payload.iat = payload.iat.max(revoked.timestamp() + 1);
+    }
+    let token = member_auth::encode(&ctx.session_secret, &payload);
 
     Json(serde_json::json!({
         "token": token,
@@ -132,15 +133,16 @@ async fn login_inner(
 
 /// A login the throttle refused, in the API's error envelope, with the
 /// framework's `Retry-After`.
-fn refused_response(refused: rustango::login_throttle::LoginRefused) -> Response {
+fn refused_response(refused: rustango::auth::login_throttle::LoginRefused) -> Response {
     use crate::api::error::{ApiError, ErrorCode};
-    use rustango::login_throttle::LoginRefused;
+    use rustango::auth::login_throttle::LoginRefused;
     let (error, retry_after) = match refused {
         LoginRefused::Throttled { retry_after_secs } => (
             ApiError::new(ErrorCode::RateLimited, "too many login attempts"),
             retry_after_secs,
         ),
-        LoginRefused::Busy => (
+        // `Busy`, and any refusal a later release adds.
+        _ => (
             ApiError::new(ErrorCode::Unavailable, "login is busy, try again"),
             1,
         ),
@@ -167,46 +169,38 @@ impl<S: Send + Sync> FromRequestParts<S> for BearerMember {
         let Some(token) = bearer_token(parts) else {
             return Ok(Self(None));
         };
-        let Some(ctx) = parts
-            .extensions
-            .get::<Arc<rustango::extractors::TenantContext>>()
-            .cloned()
-        else {
+        let Some(keys) = crate::tenant_keys::TenantKeys::of(parts) else {
             return Ok(Self(None));
         };
-        use rustango::tenancy::OrgResolver as _;
-        let org = match ctx.resolver.resolve(parts, &ctx.pools.registry_pool()).await {
-            Ok(Some(o)) => o,
-            _ => return Ok(Self(None)),
+        let Ok(scope) = rustango::tenancy::extractors::TenantScope::from_request_parts(parts, &()).await else {
+            return Ok(Self(None));
         };
         // Same verification the cookie path runs: signature, expiry, and
         // the tenant the token was minted for.
-        let Some(tenant) = rustango::tenancy::TenantSlug::of(&org) else {
+        let Some(tenant) = rustango::core::tenant::TenantSlug::of(&scope.org) else {
             return Ok(Self(None));
         };
-        let Ok(payload) = member_auth::decode(&ctx.session_secret, &tenant, &token) else {
+        let Ok(payload) = member_auth::decode(&keys.session_secret, &tenant, &token) else {
             return Ok(Self(None));
         };
-        let Ok(pool) = ctx.pools.scoped_pool_dyn(&org).await else {
-            return Ok(Self(None));
-        };
+        let pool = scope.pool();
 
         use rustango::core::Column as _;
         use rustango::sql::FetcherPool as _;
         let user = User::objects()
             .where_(User::id.eq(payload.uid))
-            .fetch(&pool)
+            .fetch(pool)
             .await
             .unwrap_or_default()
             .into_iter()
             .next()
             .filter(|u| u.active)
-            // A token minted before the user's last password change is
-            // dead, exactly as the cookie is. Rotating a password must
-            // log out every device, including SPA ones.
-            .filter(|u| match u.password_changed_at {
-                Some(changed) => payload.iat >= changed.timestamp(),
-                None => true,
+            // The cookie's rule: a password change, a sign-out everywhere
+            // or a deactivation ends every session, SPA ones included.
+            .filter(|u| {
+                payload.pwf.matches(&keys.session_secret, &u.password_hash)
+                    && u.password_changed_at.is_none_or(|t| payload.iat >= t.timestamp())
+                    && u.sessions_revoked_at.is_none_or(|t| payload.iat > t.timestamp())
             });
         Ok(Self(user))
     }

@@ -1,12 +1,12 @@
 //! Tests for the unified widget renderer — `_widget.html` Tera
-//! macro driven by `Widget` + `WidgetKind`. Renders every kind
+//! component driven by `Widget` + `WidgetKind`. Renders every kind
 //! against a stubbed context and asserts the expected HTML element
 //! lands in the body, using the framework's
-//! `rustango::test_assertions::*` helpers consistently with the
+//! `rustango::testkit::assertions::*` helpers consistently with the
 //! rest of the suite.
 
 use axum::response::{Html, IntoResponse, Response};
-use rustango::test_assertions::{assert_contains, assert_not_contains};
+use rustango::testkit::assertions::{assert_contains, assert_not_contains};
 use rustango_cms::admin;
 use rustango_cms::{Widget, WidgetKind};
 use tera::{Context, Tera};
@@ -17,15 +17,13 @@ fn fresh_tera() -> Tera {
     tera
 }
 
-/// Render the macro `widget::render(w)` against a stubbed
-/// `_test.html` that imports it. Wraps in a `Response` for the
-/// framework's assert helpers.
+/// Render the `widget.render` component through a stub `_test.html`.
+/// Wraps in a `Response` for the framework's assert helpers.
 fn render_widget(tera: &Tera, w: &Widget) -> Response {
     let mut t = tera.clone();
     t.add_raw_template(
         "_test.html",
-        "{% import \"rcms_admin/_widget.html\" as widget %}\
-         {{ widget::render(w=w) }}",
+        "{{ <widget.render w={w} /> }}",
     )
     .expect("add stub template");
     let mut ctx = Context::new();

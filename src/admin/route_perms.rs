@@ -34,6 +34,8 @@ const SECTIONS: &[(&str, &str)] = &[
     ("/cms-admin/media", "cms_media"),
     ("/cms-admin/documents", "cms_document"),
     ("/cms-admin/pages", "cms_page"),
+    // Categories file pages, so they follow the rights on pages.
+    ("/cms-admin/taxonomies", "cms_page"),
     ("/cms-admin/library", "cms_library"),
     ("/cms-admin/forms", "cms_library"),
     ("/cms-admin/redirects", "cms_redirect"),
@@ -44,6 +46,11 @@ const SECTIONS: &[(&str, &str)] = &[
     ("/cms-admin/settings", "cms_settings"),
     ("/cms-admin/history", "cms_history"),
     ("/cms-admin/reports", "cms_history"),
+    // One report, and the traffic figures: the sidebar's Reports group.
+    ("/cms-admin/report", "cms_history"),
+    ("/cms-admin/analytics", "cms_history"),
+    // The overview of every role; the role editor itself is superuser-only.
+    ("/cms-admin/permissions", "rustango_roles"),
 ];
 
 /// What a request needs: a codename, or — for a route on one page — a
@@ -123,9 +130,13 @@ pub(crate) async fn allows_id(
 /// enough.
 pub(crate) fn required(method: &Method, path: &str) -> Option<Requirement> {
     let path = path.trim_end_matches('/');
-    // Granting per-page permissions is security configuration, not
-    // content editing.
-    if path.starts_with("/cms-admin/pages/") && path.ends_with("/permissions") {
+    // Granting per-page or per-collection permissions is security
+    // configuration, not content editing. The collection's screen also
+    // holds its privacy, so it stays open to read.
+    if path.ends_with("/permissions")
+        && (path.starts_with("/cms-admin/pages/")
+            || (method == Method::POST && path.starts_with("/cms-admin/media/collections/")))
+    {
         return Some(Requirement {
             codename: "rustango_roles.edit".to_owned(),
             page: None,
@@ -148,7 +159,8 @@ pub(crate) fn required(method: &Method, path: &str) -> Option<Requirement> {
         || ["/subscribe", "/unsubscribe", "/preview"].iter().any(|s| path.ends_with(s));
     let action = if reads {
         Action::View
-    } else if path.ends_with("/delete") {
+    } else if path.ends_with("/delete") && *prefix != "cms_settings" {
+        // The matrix has no delete right for settings: clearing one is an edit.
         Action::Delete
     } else if *prefix == "cms_page" && (path.ends_with("/publish") || path.ends_with("/unpublish"))
     {
@@ -204,10 +216,22 @@ mod tests {
         assert_eq!(code(Method::POST, "/cms-admin/media/upload"), Some("cms_media.add".into()));
         assert_eq!(code(Method::POST, "/cms-admin/redirects/import"), Some("cms_redirect.add".into()));
         assert_eq!(code(Method::POST, "/cms-admin/site-settings"), Some("cms_settings.edit".into()));
+        assert_eq!(
+            code(Method::POST, "/cms-admin/site-settings/footer/delete"),
+            Some("cms_settings.edit".into())
+        );
+        let cats = "/cms-admin/taxonomies/category/categories";
+        assert_eq!(code(Method::GET, "/cms-admin/taxonomies/category"), Some("cms_page.view".into()));
+        assert_eq!(code(Method::POST, &format!("{cats}/new")), Some("cms_page.add".into()));
+        assert_eq!(code(Method::POST, &format!("{cats}/3/edit")), Some("cms_page.edit".into()));
+        assert_eq!(code(Method::POST, &format!("{cats}/3/translate")), Some("cms_page.edit".into()));
+        assert_eq!(code(Method::POST, &format!("{cats}/3/delete")), Some("cms_page.delete".into()));
         assert_eq!(code(Method::POST, "/cms-admin/pages/7/subscribe"), Some("cms_page.view".into()));
         assert_eq!(code(Method::POST, "/cms-admin/pages/7/preview"), Some("cms_page.view".into()));
         assert_eq!(code(Method::GET, "/cms-admin/mediafoo"), None, "a section is a path segment");
         assert_eq!(code(Method::GET, "/cms-admin/dashboard"), None);
+        assert_eq!(code(Method::GET, "/cms-admin/report/page-types"), Some("cms_history.view".into()));
+        assert_eq!(code(Method::GET, "/cms-admin/analytics"), Some("cms_history.view".into()));
     }
 
     #[test]

@@ -33,7 +33,7 @@ The assistant works **as you**: the CMS checks the same permissions as in the ad
 
 In the menu on the left, near your name at the bottom, click **Preferences**. Scroll down to **MCP keys**.
 
-In **Key label**, type **Product writer**. Under **Limit to skills**, tick only **CMS read** and **CMS write**. Leave **CMS publish** empty: the assistant can write, but only you can make a page live.
+In **Key label**, type **Product writer**. Under **Limit to skills (optional)**, tick only **CMS read** and **CMS write**. Leave **CMS publish** empty: the assistant can write, but only you can make a page live.
 
 ![The MCP keys card: "Product writer" as the label, and only CMS read and CMS write ticked](img/shop/ai-01.png)
 
@@ -78,7 +78,7 @@ The server speaks MCP over HTTP (JSON-RPC requests, with an event stream for cli
 npx mcp-remote http://shop.localhost:8080/cms-admin/mcp --header "Authorization: Bearer $RCMS_KEY"
 ```
 
-When it works, the assistant lists the tools it got. With the **Product writer** key that is 13 tools — `list_page_types`, `search_pages`, `get_page`, `create_page`, `update_page`, `upload_media`, `attach_media` and the other read tools — and **no** `publish_page`.
+When it works, the assistant lists the tools it got. With the **Product writer** key that is 23 tools — `list_page_types`, `search_pages`, `get_page`, `create_page`, `update_page`, `upload_media`, `attach_media`, `submit_for_review` and the other read and write tools — and **no** `publish_page`.
 
 ### 4. Ask for a product
 
@@ -123,15 +123,23 @@ Back in **Preferences → MCP keys**, each key has a row with its label, the sta
 
 ![The MCP keys list: one row "Product writer" with the skills CMS read and CMS write, and a Revoke button](img/shop/ai-04.png)
 
-> **For administrators:** under **Users**, open a person and you find the same **MCP keys** card. You can make or revoke keys for that person there — for example, when somebody leaves the team.
+> **For administrators:** under **Users**, open a person and you find the same **MCP keys** card. You can make or revoke keys for that person there — for example, when an assistant is replaced. **Deactivate** deletes all keys of that person for good.
 
 ## What each skill allows
 
 | Skill | Tools | Needs the permission |
 |---|---|---|
-| **CMS read** | `list_page_types`, `search_pages`, `get_page`, `list_locales`, `list_media`, `list_collections`, `list_snippets`, `list_translatable_fields` | view pages |
-| **CMS write** | `create_page`, `update_page`, `upload_media`, `attach_media`, `upsert_snippet` | add or change pages |
+| **CMS read** | `list_page_types`, `search_pages`, `get_page`, `list_locales`, `list_media`, `list_collections`, `list_snippets`, `list_translatable_fields`, `list_taxonomies` | view pages |
+| **CMS write** | `create_page`, `update_page`, `upload_media`, `attach_media`, `upsert_snippet`, `submit_for_review`, `cancel_review`, `move_page`, `clone_page`, `schedule_page`, `list_page_revisions`, `revert_page`, `preview_link`, `set_page_privacy` | add or change pages |
 | **CMS publish** | `publish_page` | publish pages |
+| **CMS review** | `approve_review`, `reject_review` | view pages, and membership of the review step's role |
+| **CMS structure** | `create_page_type`, `update_page_type`, `change_page_type` | build page types |
+| **CMS delete** | `delete_page`, `delete_media` | delete pages or media |
+| **CMS media** | `update_media`, `replace_media`, `list_unused_media`, `upsert_collection` | change media, or add or change collections |
+| **CMS redirects** | `list_redirects`, `upsert_redirect`, `delete_redirect` | view, add, change or delete redirects |
+| **CMS library** | `get_library_item`, `list_forms` | view the Library |
+| **CMS library, forms and categories** | `revert_library_item`, `publish_form`, `upsert_category`, `set_page_categories` | change the Library, or change pages |
+| **CMS form submissions** | `list_form_submissions` | view the Library |
 | **CMS templates** | `list_templates`, `read_template`, `write_template`, `validate_template`, `set_page_type_template` | edit templates |
 | **CMS translate** | `upsert_translations` | change pages |
 
@@ -140,7 +148,7 @@ A skill only works when the key's owner has its permission. So a key made by an 
 ## Check it worked
 
 - The key's row in **MCP keys** shows **CMS read** and **CMS write**.
-- The assistant lists 13 tools, without `publish_page`.
+- The assistant lists 23 tools, without `publish_page`.
 - The new product is in **Pages** as a **Draft**, and its history shows your name.
 - After **Revoke**, the assistant gets "invalid token".
 

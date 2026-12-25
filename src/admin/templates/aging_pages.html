@@ -69,7 +69,7 @@
                     <td><strong>{{ r.days_stale }}</strong></td>
                     <td>
                         {% if r.updated_at %}
-                            <time data-utc="{{ r.updated_at | date(format='%+') }}">{{ r.updated_at | naturaltime }}</time>
+                            <time data-utc="{{ r.updated_at | format_date(format='%+') }}">{{ r.updated_at | naturaltime }}</time>
                         {% endif %}
                     </td>
                     <td>

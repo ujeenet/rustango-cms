@@ -59,7 +59,7 @@
                 {% for item in root.children %}<a href="{{ item.url_path }}" class="hover:text-[color:var(--accent)]">{{ item.title }}</a>{% endfor %}
             </nav>
             {% endif %}{% endfor %}
-            <p>© {{ now() | date(format="%Y") }} {{ shop_name }}</p>
+            <p>© {{ now() | format_date(format="%Y") }} {{ shop_name }}</p>
         </div>
     </footer>
 </body>

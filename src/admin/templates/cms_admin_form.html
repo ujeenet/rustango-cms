@@ -1,6 +1,5 @@
 {#- The add / edit screen of a `#[derive(CmsAdmin)]` model editor. -#}
 {% extends "rcms_admin/_base.html" %}
-{% import "rcms_admin/_widget.html" as widget %}
 {% block title %}{% if record_id %}{{ record_title }}{% else %}{{ "Add" | translate(locale=LANG) }} {{ meta.singular | translate(locale=LANG) }}{% endif %} — {{ site_name | default(value="CMS Admin") }}{% endblock %}
 {% block heading %}{% if record_id %}{{ record_title }}{% else %}{{ "Add" | translate(locale=LANG) }} {{ meta.singular | translate(locale=LANG) }}{% endif %}{% endblock %}
 
@@ -24,7 +23,7 @@
     {{ csrf_token | csrf_input | safe }}
     {% if record_id %}<input type="hidden" name="id" value="{{ record_id }}">{% endif %}
     {% for w in fields %}
-        {{ widget::render(w=w) }}
+        {{ <widget.render w={w} /> }}
         {% if errors[w.name] %}
             {% for m in errors[w.name] %}<p class="rcms-error">{{ m | translate(locale=LANG) }}</p>{% endfor %}
         {% endif %}

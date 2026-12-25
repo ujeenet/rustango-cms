@@ -7,11 +7,10 @@
 //! is observable.
 #![cfg(feature = "sqlite")]
 
-use chrono::Utc;
 use rustango::core::Column as _;
 use rustango::core::SqlValue;
 use rustango::mcp::{call_tool, CancelToken, McpAgent, McpContext, ProgressReporter};
-use rustango::sql::{Auto, Pool};
+use rustango::sql::Pool;
 use rustango::tenancy::auth::User;
 use serde_json::{json, Value};
 
@@ -29,7 +28,7 @@ async fn setup() -> Pool {
             entry.schema,
         );
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                 .await
                 .unwrap_or_else(|e| panic!("ddl for {}: {e}", entry.schema.table));
         }
@@ -38,17 +37,10 @@ async fn setup() -> Pool {
 }
 
 async fn superuser(pool: &Pool) -> i64 {
-    let mut u = User {
-        id: Auto::Unset,
-        username: "root".to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: true,
-        active: true,
-        created_at: Utc::now(),
-        data: json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut u = {
+        let mut u = User::new("root".to_owned(), String::new());
+        u.is_superuser = true;
+        u
     };
     u.save(pool).await.expect("user");
     u.id.get().copied().expect("user id")
@@ -58,12 +50,12 @@ async fn update_page(pool: &Pool, uid: i64, args: Value) -> Value {
     let ctx = McpContext {
         pool: pool.clone(),
         agent: McpAgent {
-            agent_id: 1,
+            agent_id: rustango::auth::AgentId::new(1),
             org_id: 1,
             tenant: "t".to_owned(),
             skills: Vec::new(),
             tools: vec!["update_page".to_owned()],
-            user_id: Some(uid),
+            user_id: Some(rustango::auth::UserId::new(uid)),
             jti: "j".to_owned(),
             secret_prefix: String::new(),
         },
@@ -90,7 +82,7 @@ async fn a_partial_update_keeps_the_builder_body() {
            (id, page_type_id, title, slug, path, depth, sort_order, status, seo_title, seo_description) \
          VALUES (42, 7, 'Report', 'report', '0001/', 1, 0, 'draft', '', '')",
     ] {
-        rustango::sql::raw_execute_pool(&pool, sql, Vec::new())
+        rustango::sql::raw_execute_pool(sql, Vec::new(), &pool)
             .await
             .expect("parent row");
     }
@@ -115,10 +107,10 @@ async fn a_partial_update_keeps_the_builder_body() {
         ]
     });
     rustango::sql::raw_execute_pool(
-        &pool,
         "INSERT INTO cms_page_type_schema (page_type_id, status, version, document) \
          VALUES (7, 'published', 1, ?)",
         vec![SqlValue::Json(document)],
+        &pool,
     )
     .await
     .expect("schema");
@@ -127,10 +119,10 @@ async fn a_partial_update_keeps_the_builder_body() {
         "sections": [{ "type": "rpt_note", "id": "z1", "value": { "caption": "authored" } }]
     });
     rustango::sql::raw_execute_pool(
-        &pool,
         "INSERT INTO cms_page_builder_data (page_id, schema_version, component_versions, data) \
          VALUES (42, 1, '{}', ?)",
         vec![SqlValue::Json(stored)],
+        &pool,
     )
     .await
     .expect("builder data");

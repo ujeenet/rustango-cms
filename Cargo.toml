@@ -1,6 +1,6 @@
 [package]
 name = "rustango-cms"
-version = "0.5.0"
+version = "0.6.0"
 description = "A page-tree content management system for Rust, built on rustango"
 readme = "README.md"
 keywords = ["cms", "content", "headless", "rustango", "web"]
@@ -31,7 +31,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/ujeenet/rustango-cms"
 homepage = "https://cms.rustango.com"
 authors = ["Ievgenii Svyryd <ujeenet2@gmail.com>"]
-rust-version = "1.88"
+rust-version = "1.94"
 
 # Lints every workspace crate opts into with `[lints] workspace = true`.
 # The crate has no unsafe code; forbidding it keeps it that way.
@@ -56,7 +56,7 @@ default = ["postgres"]
 postgres = ["rustango/postgres"]
 mysql = ["rustango/mysql"]
 sqlite = ["rustango/sqlite"]
-# Exposes the framework's `Tenant::for_test(...)` constructor so
+# Exposes the framework's `Tenant::for_test_*` constructors so
 # DATABASE_URL-gated integration tests can build a tenant + drive the
 # write paths directly. Off by default; enable with `--features test_utils`.
 test_utils = ["rustango/test_utils"]
@@ -88,16 +88,15 @@ search_elasticsearch = ["rustango/http-client"]
 storage_s3 = ["rustango/storage-s3"]
 
 [dependencies]
-# 0.71.0 is on GitHub only, not on crates.io.
-rustango = { version = "0.71", git = "https://github.com/ujeenet/rustango", tag = "v0.71.0", default-features = false, features = [
+rustango = { version = "0.99", default-features = false, features = [
     "admin", "admin-sso", "auth_flows", "cache", "cache-page", "config", "email", "forms", "jobs", "manage", "passwords", "runtime", "signals", "signed_url", "storage", "tenancy", "template_views", "websocket", "mcp", "http-client",
 ] }
 # In-tree proc-macro crate for `#[derive(PageType)]` — re-exported
 # from the lib via `pub use rustango_cms_macros::PageType` so users
 # only depend on `rustango-cms`.
-rustango-cms-macros = { path = "crates/rustango-cms-macros", version = "0.5.0" }
+rustango-cms-macros = { path = "crates/rustango-cms-macros", version = "0.6.0" }
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "form", "query", "multipart", "ws"] }
-tera = { version = "1.20", default-features = false, features = ["builtins"] }
+tera = { version = "2.4", default-features = false, features = ["preserve_order", "glob_fs"] }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # Theme packages (`rustango_cms::starter::package`): theme.json + templates as a .zip.
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
@@ -107,13 +106,15 @@ serde_urlencoded = "0.7"
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["serde", "clock"] }
 async-trait = "0.1"
+# Spawns, task locals, sync and fs; rustango no longer re-exports tokio.
+tokio = { version = "1", features = ["rt", "sync", "time", "fs", "net", "macros"] }
 inventory = "0.3"
 # Catches a panic inside an async hook across its awaits (src/hooks.rs).
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-# Already in the tree through rustango's http-client; declared to build the
-# notification channels' egress-guarded client: redirects off and the
-# vetted address pinned, which the framework's wrapper doesn't expose.
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# Same reqwest as rustango's http-client: the notification channels build an
+# egress-guarded client (redirects off, the vetted address pinned) on the
+# framework's TLS builder and hand it over with `FromReqwest`.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 thiserror = "2.0.18"
 tracing = "0.1"
 sha2 = "0.11.0"
@@ -152,6 +153,8 @@ aws-config = { version = "1", optional = true, default-features = false, feature
 aws-sdk-cloudfront = { version = "1", optional = true, default-features = false, features = ["default-https-client", "rt-tokio"] }
 
 [dev-dependencies]
+# `SqlValue::Decimal` in tests; already in the tree through rustango.
+rust_decimal = "1"
 # `#[rustango::main]` resolves tokio through rustango's
 # `__private_runtime` re-export (since rustango 0.31.1), so the
 # example doesn't need a direct tokio dep here. Integration tests

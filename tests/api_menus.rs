@@ -251,17 +251,10 @@ async fn a_gated_item_is_hidden_from_an_anonymous_caller() {
 async fn a_gated_item_is_visible_to_a_signed_in_viewer() {
     let f = fixture().await;
     seed_menu(&f).await;
-    let viewer = rustango::tenancy::auth::User {
-        id: rustango::sql::Auto::Set(1),
-        username: "member".to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: false,
-        active: true,
-        created_at: chrono::Utc::now(),
-        data: serde_json::json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let viewer = {
+        let mut u = rustango::tenancy::auth::User::new("member".to_owned(), String::new());
+        u.id = rustango::sql::Auto::Set(1);
+        u
     };
     let body = json(
         detail_inner(&f.pool, Some(&viewer), "main", &q(None, None))

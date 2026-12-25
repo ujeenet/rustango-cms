@@ -11,7 +11,7 @@ use crate::api::query::{Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rustango::core::Column as _;
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use rustango::sql::FetcherPool as _;
 use serde::Deserialize;
 
@@ -29,7 +29,7 @@ pub struct ImageListQuery {
 
 /// `GET /api/v2/images/`
 pub async fn list(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -46,7 +46,7 @@ pub async fn list(
 }
 
 async fn list_inner(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     viewer: Option<&rustango::tenancy::auth::User>,
     qs: &ImageListQuery,
 ) -> Result<Response, rustango::sql::ExecError> {
@@ -99,7 +99,7 @@ async fn list_inner(
 
 /// `GET /api/v2/images/{id}/`
 pub async fn detail(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -117,7 +117,7 @@ pub async fn detail(
 }
 
 async fn detail_inner(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     viewer: Option<&rustango::tenancy::auth::User>,
     id: i64,
     q: &crate::api::query::DetailFields,
@@ -142,7 +142,7 @@ async fn detail_inner(
 
 /// Is this asset's collection closed to `viewer`?
 async fn gated_for(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     viewer: Option<&rustango::tenancy::auth::User>,
     media: &Media,
 ) -> bool {

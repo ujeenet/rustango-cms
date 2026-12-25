@@ -38,7 +38,7 @@ pub enum RestrictionKind {
     Groups,
     /// Gate by the framework **permission engine**: the viewer must
     /// hold at least one of the restriction's permission codenames
-    /// (checked via `rustango::tenancy::has_any_perm_pool`, which bakes
+    /// (checked via `rustango::auth::permissions::has_any_perm`, which bakes
     /// in superuser bypass + per-user grant/deny overrides). Roles like
     /// "Pro" / "Moderator" *carry* those codenames; admins assign the
     /// roles. Distinct from `Groups`, which matches raw `role_id`s.
@@ -206,9 +206,6 @@ pub async fn effective_for_page(
     pool: &rustango::sql::Pool,
     page: &crate::page::Page,
 ) -> Result<Option<PageViewRestriction>, rustango::sql::ExecError> {
-    use rustango::core::Column as _;
-    use rustango::sql::FetcherPool as _;
-
     // Collect the page's own id + every ancestor id from the
     // materialized path. `tree::MaterializedPath::ancestors_of`
     // returns ancestor paths in root-first order; we want
@@ -217,15 +214,7 @@ pub async fn effective_for_page(
     let ancestor_ids: Vec<i64> = if let Some(parent_id) = page.parent_id {
         // Pull every ancestor row in one query via materialized-path
         // ancestor list, then collect ids in nearest-first order.
-        let ancestor_paths = crate::tree::MaterializedPath::ancestors_of(&page.path);
-        let ancestors: Vec<crate::page::Page> = if ancestor_paths.is_empty() {
-            Vec::new()
-        } else {
-            crate::page::Page::objects()
-                .where_(crate::page::Page::path.is_in(ancestor_paths.iter().cloned()))
-                .fetch(pool)
-                .await?
-        };
+        let ancestors = crate::request_memo::ancestors(pool, &page.path).await?;
         // Sort by depth desc so the deepest (nearest) ancestor comes
         // first; if no ancestors loaded, fall back to just parent_id.
         let mut by_id: std::collections::HashMap<i64, &crate::page::Page> = ancestors
@@ -247,16 +236,9 @@ pub async fn effective_for_page(
     search.push(own_id);
     search.extend(ancestor_ids);
 
-    // One query for every candidate page, then pick the first hit
-    // in our nearest-first order.
-    let restrictions: Vec<PageViewRestriction> = if search.is_empty() {
-        Vec::new()
-    } else {
-        PageViewRestriction::objects()
-            .where_(PageViewRestriction::page_id.is_in(search.iter().copied()))
-            .fetch(pool)
-            .await?
-    };
+    // Pick the first hit in our nearest-first order.
+    let mut restrictions = crate::request_memo::restrictions(pool).await?;
+    restrictions.retain(|r| search.contains(&r.page_id));
     if restrictions.is_empty() {
         return Ok(None);
     }
@@ -304,15 +286,8 @@ async fn type_restriction_for_page(
     pool: &rustango::sql::Pool,
     page: &crate::page::Page,
 ) -> Result<Option<TypeViewRestriction>, rustango::sql::ExecError> {
-    use rustango::core::Column as _;
-    use rustango::sql::FetcherPool as _;
-    let pts: Vec<crate::PageType> = crate::PageType::objects()
-        .where_(crate::PageType::id.eq(page.page_type_id))
-        .fetch(pool)
-        .await?;
-    Ok(pts
-        .into_iter()
-        .next()
+    Ok(crate::request_memo::page_type(pool, page.page_type_id)
+        .await?
         .and_then(|pt| crate::page_type::find_handler(&pt.type_name)?.view_restriction()))
 }
 
@@ -363,7 +338,7 @@ pub async fn effective_restrictions_for(
     if pages.is_empty() {
         return out;
     }
-    let all: Vec<PageViewRestriction> = match PageViewRestriction::objects().fetch(pool).await {
+    let all: Vec<PageViewRestriction> = match crate::request_memo::restrictions(pool).await {
         Ok(rows) => rows,
         Err(e) => return deny_every_page(pages, &e),
     };
@@ -513,7 +488,7 @@ pub async fn viewer_facts(
     let (perm_set, role_ids) = match viewer {
         Some(u) if gated && !is_super => {
             let uid = u.id.get().copied().unwrap_or_default();
-            let perms = rustango::tenancy::user_permissions_pool(uid, pool)
+            let perms = rustango::auth::permissions::user_permissions(rustango::auth::permissions::UserId::new(uid), pool)
                 .await
                 .unwrap_or_default();
             (
@@ -542,6 +517,7 @@ pub async fn viewer_facts(
 /// resolved facts + every tenant view-restriction (page/subtree and
 /// per-type), so [`AccessContext::can_view`] answers with zero further
 /// queries.
+#[derive(Clone)]
 pub struct AccessContext {
     is_authed: bool,
     is_super: bool,
@@ -554,14 +530,24 @@ pub struct AccessContext {
     /// `page_type_id → restriction` for every type whose handler
     /// declares one (empty when nothing gates by type).
     type_restrictions: std::collections::HashMap<i64, PageViewRestriction>,
+    /// Tree paths of the aliases whose source is not public, or not open
+    /// to this viewer. Nobody sees them, whatever their own restrictions.
+    hidden_aliases: std::collections::HashSet<String>,
+    /// The rules could not be read, so everything is hidden.
+    failed: bool,
 }
 
 impl AccessContext {
+    /// The rules could not be read: a page made with this must not be cached.
+    pub(crate) fn failed(&self) -> bool {
+        self.failed
+    }
+
     /// True when nothing is gated at all — callers can short-circuit to
     /// "everything visible" without inspecting each page.
     #[must_use]
     pub fn is_unrestricted(&self) -> bool {
-        self.restricted.is_empty() && self.type_restrictions.is_empty()
+        self.restricted.is_empty() && self.type_restrictions.is_empty() && self.hidden_aliases.is_empty()
     }
 
     /// True when some page type carries a view restriction.
@@ -573,9 +559,15 @@ impl AccessContext {
     /// Can the viewer see the page with this materialized `path` +
     /// `page_type_id`? A page/subtree restriction (nearest ancestor by
     /// longest path prefix) wins; otherwise the page-type restriction
-    /// applies; otherwise the page is public.
+    /// applies; otherwise the page is public. An alias is visible only
+    /// when its source is.
     #[must_use]
     pub fn can_view(&self, path: &str, page_type_id: i64) -> bool {
+        !self.hidden_aliases.contains(path) && self.allows(path, page_type_id)
+    }
+
+    /// The restrictions alone, as [`Self::can_view`] applies them.
+    fn allows(&self, path: &str, page_type_id: i64) -> bool {
         let restriction = self
             .restricted
             .iter()
@@ -624,7 +616,7 @@ impl AccessContext {
     /// count and page in SQL without checking each row.
     pub(crate) fn denies_nothing(&self) -> bool {
         let (prefixes, types) = self.denied_scopes();
-        prefixes.is_empty() && types.is_empty()
+        prefixes.is_empty() && types.is_empty() && self.hidden_aliases.is_empty()
     }
 }
 
@@ -639,7 +631,11 @@ pub async fn only_anonymous_visible(
     mut qs: rustango::query::QuerySet<crate::page::Page>,
 ) -> rustango::query::QuerySet<crate::page::Page> {
     use rustango::core::Column as _;
-    let (prefixes, types) = access_context(pool, None).await.denied_scopes();
+    let access = access_context(pool, None).await;
+    let (prefixes, types) = access.denied_scopes();
+    if !access.hidden_aliases.is_empty() {
+        qs = qs.where_(crate::page::Page::path.not_in(access.hidden_aliases));
+    }
     for prefix in prefixes {
         qs = qs.where_(crate::page::Page::path.not_like(format!("{prefix}%")));
     }
@@ -660,6 +656,8 @@ impl AccessContext {
             role_ids: std::collections::HashSet::new(),
             restricted: vec![(String::new(), deny_restriction(0))],
             type_restrictions: std::collections::HashMap::new(),
+            hidden_aliases: std::collections::HashSet::new(),
+            failed: true,
         }
     }
 }
@@ -688,6 +686,8 @@ impl AccessContext {
             role_ids: std::collections::HashSet::new(),
             restricted: vec![(deny_prefix.to_owned(), r)],
             type_restrictions: std::collections::HashMap::new(),
+            hidden_aliases: std::collections::HashSet::new(),
+            failed: false,
         }
     }
 
@@ -708,6 +708,8 @@ impl AccessContext {
             role_ids: std::collections::HashSet::new(),
             restricted: Vec::new(),
             type_restrictions: std::collections::HashMap::new(),
+            hidden_aliases: std::collections::HashSet::new(),
+            failed: false,
         }
     }
 }
@@ -747,7 +749,7 @@ async fn try_access_context(
     use std::collections::HashMap;
 
     // Page/subtree restrictions + their materialized paths.
-    let all: Vec<PageViewRestriction> = PageViewRestriction::objects().fetch(pool).await?;
+    let all = crate::request_memo::restrictions(pool).await?;
     let restricted: Vec<(String, PageViewRestriction)> = if all.is_empty() {
         Vec::new()
     } else {
@@ -771,7 +773,7 @@ async fn try_access_context(
     // Per-type restrictions (only when some handler gates by type).
     let type_restrictions: HashMap<i64, PageViewRestriction> =
         if crate::page_type::any_type_view_restriction() {
-            let type_rows: Vec<crate::PageType> = crate::PageType::objects().fetch(pool).await?;
+            let type_rows = crate::request_memo::page_types(pool).await?;
             type_rows
                 .into_iter()
                 .filter_map(|pt| {
@@ -786,14 +788,24 @@ async fn try_access_context(
     let gated = !restricted.is_empty() || !type_restrictions.is_empty();
     let facts = viewer_facts(pool, viewer, gated).await;
 
-    Ok(AccessContext {
+    let mut access = AccessContext {
         is_authed: facts.is_authed,
         is_super: facts.is_super,
         perm_set: facts.perm_set,
         role_ids: facts.role_ids,
         restricted,
         type_restrictions,
-    })
+        hidden_aliases: std::collections::HashSet::new(),
+        failed: false,
+    };
+    let now = chrono::Utc::now();
+    access.hidden_aliases = crate::request_memo::aliases(pool)
+        .await?
+        .into_iter()
+        .filter(|(_, src)| !(crate::resolver::visible_now(src, now) && access.allows(&src.path, src.page_type_id)))
+        .map(|(path, _)| path)
+        .collect();
+    Ok(access)
 }
 
 /// A restriction nobody but a superuser satisfies: `groups` with no
@@ -856,9 +868,9 @@ pub async fn denied_page_ids(
 async fn viewer_role_ids(pool: &rustango::sql::Pool, uid: i64) -> std::collections::HashSet<i64> {
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
-    let rows: Vec<rustango::tenancy::permissions::UserRole> =
-        rustango::tenancy::permissions::UserRole::objects()
-            .where_(rustango::tenancy::permissions::UserRole::user_id.eq(uid))
+    let rows: Vec<rustango::auth::permissions::UserRole> =
+        rustango::auth::permissions::UserRole::objects()
+            .where_(rustango::auth::permissions::UserRole::user_id.eq(uid))
             .fetch(pool)
             .await
             .unwrap_or_default();

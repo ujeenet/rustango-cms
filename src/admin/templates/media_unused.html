@@ -39,7 +39,7 @@
             <table class="rcms-data" id="unused-media-table">
                 <thead>
                     <tr>
-                        <th class="rcms-w-32"></th>
+                        <th class="rcms-w-32" aria-label="{{ "Select" | translate(locale=LANG) }}"></th>
                         <th>{{ "Title" | translate(locale=LANG) }}</th>
                         <th>{{ "Filename" | translate(locale=LANG) }}</th>
                         <th>{{ "Kind" | translate(locale=LANG) }}</th>
@@ -59,7 +59,7 @@
                                 {% if m.uploaded_at %}
                                     {{ m.uploaded_at | naturaltime }}
                                     <br>
-                                    <time class="rcms-hint rcms-text-2xs" data-utc="{{ m.uploaded_at | date(format='%+') }}">{{ m.uploaded_at }}</time>
+                                    <time class="rcms-hint rcms-text-2xs" data-utc="{{ m.uploaded_at | format_date(format='%+') }}">{{ m.uploaded_at }}</time>
                                 {% else %}
                                     —
                                 {% endif %}

@@ -323,7 +323,7 @@ async fn a_page_builder_zone_enriches_like_an_extension_stream() {
             schema,
         );
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                 .await
                 .expect("ddl");
         }
@@ -339,7 +339,7 @@ async fn a_page_builder_zone_enriches_like_an_extension_stream() {
            (id, page_type_id, title, slug, path, depth, sort_order, status, seo_title, seo_description) \
          VALUES (42, 7, 'Probe', 'probe', '0001', 1, 0, 'published', '', '')",
     ] {
-        rustango::sql::raw_execute_pool(&pool, sql, Vec::new())
+        rustango::sql::raw_execute_pool(sql, Vec::new(), &pool)
             .await
             .expect("parent row");
     }
@@ -362,10 +362,10 @@ async fn a_page_builder_zone_enriches_like_an_extension_stream() {
         }]
     });
     rustango::sql::raw_execute_pool(
-        &pool,
         "INSERT INTO cms_page_type_schema (page_type_id, status, version, document) \
          VALUES (7, 'published', 1, ?)",
         vec![rustango::core::SqlValue::Json(document.clone())],
+        &pool,
     )
     .await
     .expect("insert schema");
@@ -377,10 +377,10 @@ async fn a_page_builder_zone_enriches_like_an_extension_stream() {
         ]
     });
     rustango::sql::raw_execute_pool(
-        &pool,
         "INSERT INTO cms_page_builder_data (page_id, schema_version, component_versions, data) \
          VALUES (42, 1, '{}', ?)",
         vec![rustango::core::SqlValue::Json(data.clone())],
+        &pool,
     )
     .await
     .expect("insert data");

@@ -17,11 +17,11 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::Query;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::{Auto, Pool};
 use serde::Deserialize;
 
-use super::collect::{classify_ua, geo_country, header_str, host_of, is_bot, sanitize_path};
+use super::collect::{classify_ua, geo_country, header_str, host_of, is_admin_path, is_bot, privacy_optout, sanitize_path};
 use super::model::AnalyticsEvent;
 
 #[derive(Deserialize, Default)]
@@ -46,7 +46,7 @@ struct ScrollMsg {
 /// Immutable per-connection context moved into the socket future.
 struct Engage {
     pool: Pool,
-    host: String,
+    tenant: String,
     visitor_id: String,
     session_id: String,
     path: String,
@@ -60,27 +60,29 @@ struct Engage {
 
 /// `GET /__cms__/ws` — upgrade + track one visitor's engagement.
 pub(crate) async fn handle_ws(
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     Query(q): Query<WsParams>,
     ws: WebSocketUpgrade,
 ) -> Response {
     let ua = header_str(&headers, axum::http::header::USER_AGENT.as_str());
-    if is_bot(&ua) {
+    let path = sanitize_path(crate::path_prefix::site_path(&headers, &q.p));
+    if is_bot(&ua) || privacy_optout(&headers) || is_admin_path(&path) {
         return (axum::http::StatusCode::BAD_REQUEST, "").into_response();
     }
-    // Clone the pool handle (no connection held) + capture the tenant
-    // Host, then drop `tenant` before the socket future.
+    // Clone the pool handle (no connection held) + capture the tenant's
+    // slug, then drop `tenant` before the socket future.
     let pool = tenant.pool().clone();
+    let slug = tenant.org.slug.clone();
     drop(tenant);
 
     let (device, browser, os) = classify_ua(&ua);
     let ctx = Engage {
         pool,
-        host: header_str(&headers, "host"),
+        tenant: slug,
         visitor_id: q.vid.chars().take(36).collect(),
         session_id: q.sid.chars().take(36).collect(),
-        path: sanitize_path(crate::path_prefix::site_path(&headers, &q.p)),
+        path,
         referrer_host: host_of(&q.referrer),
         country: geo_country(&headers),
         device: device.to_owned(),
@@ -92,7 +94,7 @@ pub(crate) async fn handle_ws(
 }
 
 async fn run(mut socket: WebSocket, ctx: Engage) {
-    super::presence_incr(&ctx.host);
+    super::presence_incr(&ctx.tenant);
     let start = std::time::Instant::now();
     let mut max_scroll: i32 = 0;
 
@@ -121,7 +123,7 @@ async fn run(mut socket: WebSocket, ctx: Engage) {
         }
     }
 
-    super::presence_decr(&ctx.host);
+    super::presence_decr(&ctx.tenant);
 
     let dur_ms = i64::try_from(start.elapsed().as_millis()).unwrap_or(i64::MAX);
     let mut entry = AnalyticsEvent {

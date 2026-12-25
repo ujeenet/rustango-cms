@@ -111,9 +111,10 @@ pub fn inject_beacon(html: String) -> String {
     out
 }
 
-// ---- "active now" presence (in-memory, per-tenant by Host) ----------
+// ---- "active now" presence (in-memory, per tenant) ------------------
 
-/// Process-global live-connection counts, keyed by tenant `Host`. This
+/// Process-global live-connection counts, keyed by tenant slug: a site may
+/// answer on several hostnames, and several sites on one. This
 /// is a gauge, not persisted — it resets on restart, which is fine for
 /// "who's online right now".
 fn presence() -> &'static Mutex<HashMap<String, u64>> {
@@ -121,29 +122,29 @@ fn presence() -> &'static Mutex<HashMap<String, u64>> {
     P.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub(crate) fn presence_incr(host: &str) {
+pub(crate) fn presence_incr(tenant: &str) {
     if let Ok(mut m) = presence().lock() {
-        *m.entry(host.to_owned()).or_insert(0) += 1;
+        *m.entry(tenant.to_owned()).or_insert(0) += 1;
     }
 }
 
-pub(crate) fn presence_decr(host: &str) {
+pub(crate) fn presence_decr(tenant: &str) {
     if let Ok(mut m) = presence().lock() {
-        if let Some(c) = m.get_mut(host) {
+        if let Some(c) = m.get_mut(tenant) {
             *c = c.saturating_sub(1);
             if *c == 0 {
-                m.remove(host);
+                m.remove(tenant);
             }
         }
     }
 }
 
-/// Current "active now" count for a tenant `Host`.
+/// Current "active now" count for a tenant, by slug.
 #[must_use]
-pub fn presence_count(host: &str) -> u64 {
+pub fn presence_count(tenant: &str) -> u64 {
     presence()
         .lock()
         .ok()
-        .and_then(|m| m.get(host).copied())
+        .and_then(|m| m.get(tenant).copied())
         .unwrap_or(0)
 }

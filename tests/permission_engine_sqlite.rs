@@ -5,11 +5,10 @@
 //! so deleting any one tool's gate fails here.
 #![cfg(feature = "sqlite")]
 
-use chrono::Utc;
 use rustango::mcp::{call_tool, CancelToken, McpAgent, McpContext, ProgressReporter};
 use rustango::sql::{Auto, Pool};
 use rustango::tenancy::auth::User;
-use rustango::tenancy::permissions::{Role, RolePermission, UserRole};
+use rustango::auth::permissions::{Role, RolePermission, UserRole};
 use serde_json::{json, Value};
 
 use rustango_cms::media::MediaCollection;
@@ -33,7 +32,7 @@ async fn setup() -> Pool {
             entry.schema,
         );
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                 .await
                 .unwrap_or_else(|e| panic!("ddl for {}: {e}", entry.schema.table));
         }
@@ -111,17 +110,11 @@ async fn collection(pool: &Pool, name: &str, parent: Option<i64>) -> i64 {
 }
 
 async fn user(pool: &Pool, name: &str, superuser: bool, active: bool) -> i64 {
-    let mut u = User {
-        id: Auto::Unset,
-        username: name.to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: superuser,
-        active,
-        created_at: Utc::now(),
-        data: json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut u = {
+        let mut u = User::new(name.to_owned(), String::new());
+        u.is_superuser = superuser;
+        u.active = active;
+        u
     };
     u.save(pool).await.expect("user");
     u.id.get().copied().expect("user id")
@@ -129,7 +122,7 @@ async fn user(pool: &Pool, name: &str, superuser: bool, active: bool) -> i64 {
 
 /// Put `uid` in a fresh role and return the role id.
 async fn role_for(pool: &Pool, uid: i64, name: &str) -> i64 {
-    let mut role = Role { id: Auto::Unset, name: name.to_owned(), description: String::new(), data: json!({}) };
+    let mut role = Role { id: Auto::Unset, name: name.to_owned(), description: String::new(), data: json!({}), managed: false };
     role.save(pool).await.expect("role");
     let rid = role.id.get().copied().expect("role id");
     let mut ur = UserRole { id: Auto::Unset, user_id: uid, role_id: rid };
@@ -215,12 +208,12 @@ async fn call(pool: &Pool, user_id: Option<i64>, tool: &str, args: Value) -> Res
     let ctx = McpContext {
         pool: pool.clone(),
         agent: McpAgent {
-            agent_id: 1,
+            agent_id: rustango::auth::AgentId::new(1),
             org_id: 1,
             tenant: "t".to_owned(),
             skills: Vec::new(),
             tools: vec![tool.to_owned()],
-            user_id,
+            user_id: user_id.map(rustango::auth::UserId::new),
             jti: "j".to_owned(),
             secret_prefix: String::new(),
         },
@@ -277,6 +270,14 @@ async fn every_tool_refuses_a_user_who_holds_nothing() {
         ("attach_media", json!({ "page_id": p, "media_id": 1 })),
         ("upsert_translations", json!({ "page_id": p, "locale": "fr", "updates": [] })),
         ("upsert_snippet", json!({ "type_name": "form", "title": "New" })),
+        ("get_library_item", json!({ "id": 1 })),
+        ("revert_library_item", json!({ "id": 1, "sequence": 1 })),
+        ("list_forms", json!({})),
+        ("list_form_submissions", json!({ "form_id": 1 })),
+        ("publish_form", json!({ "form_id": 1 })),
+        ("list_taxonomies", json!({})),
+        ("upsert_category", json!({ "taxonomy": "category", "name": "X" })),
+        ("set_page_categories", json!({ "page_id": p, "category_ids": [] })),
     ];
     let mut allowed = Vec::new();
     for (tool, args) in calls {

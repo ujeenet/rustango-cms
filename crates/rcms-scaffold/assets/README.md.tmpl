@@ -27,7 +27,7 @@ it reports a wrong password.
 The same steps by hand, if you want to name the site or its host yourself:
 
 ```sh
-cargo run -- migrate-registry
+cargo run -- dbmigrate apply
 cargo run -- create-tenant demo --mode database --database-url "sqlite:./var/demo.db?mode=rwc" --host-pattern demo.localhost
 cargo run -- create-superuser demo admin
 cargo run -- runserver
@@ -54,7 +54,7 @@ $env:RUSTANGO_APEX_DOMAIN = "localtest.me"
 Then, in either shell:
 
 ```sh
-cargo run --no-default-features --features postgres -- migrate-registry
+cargo run --no-default-features --features postgres -- dbmigrate apply
 cargo run --no-default-features --features postgres -- create-tenant demo
 cargo run --no-default-features --features postgres -- create-superuser demo admin
 cargo run --no-default-features --features postgres -- runserver
@@ -67,9 +67,9 @@ __TEMPLATE_NOTE__
 
 Build once with `cargo build --release` (SQLite; add `--no-default-features --features postgres` for PostgreSQL), then on the server:
 
-1. Copy the binary, `templates/` and `migrations/` to one folder, and set `RCMS_SITE_DIR` to it.
-2. Set the production variables from `.env.example`: `RUSTANGO_ENV=prod`, `RUSTANGO_SESSION_SECRET`, `RUSTANGO_SECRET_KEY`, `RCMS_SECRET_KEY`, `RUSTANGO_APEX_DOMAIN`, `DATABASE_URL`.
-3. On every deploy run `./__NAME__ migrate` before `./__NAME__ runserver`.
+1. Copy the binary, `templates/`, `migrations/` (if you have it) and `cms/` to one folder, and set `RCMS_SITE_DIR` to it.
+2. Set the production variables from `.env.example`: `RUSTANGO_ENV=prod`, `RUSTANGO_SESSION_SECRET`, `RUSTANGO_SECRET_KEY`, `RUSTANGO_TENANT_ROLE_SECRET` (PostgreSQL), `RCMS_SECRET_KEY`, `RUSTANGO_APEX_DOMAIN`, `RCMS_TRUSTED_PROXIES`, `DATABASE_URL`.
+3. On every deploy run `./__NAME__ dbmigrate apply` before `./__NAME__ runserver`.
 4. Put a reverse proxy with HTTPS in front, and back up the database and `./var/` (uploaded media, generated keys).
 
 The full guide: <https://cms.rustango.com/production>.
@@ -79,8 +79,13 @@ The full guide: <https://cms.rustango.com/production>.
 - `src/main.rs` — wires the admin + public router into the manage runner and seeds page types.
 - `src/models.rs` — your page types (`HomePage`, `ArticlePage`). Add more with `register_page_type!` and a force-link line in `main.rs`.
 - `templates/` — public page templates (the admin ships its own).
-- `migrations/` — the database migrations. The app writes the Rustango-CMS ones here from its `rustango-cms` dependency every time it starts, so a new release's migrations arrive with the upgrade. Generate your own with `cargo run -- makemigrations`; never hand-edit the CMS ones.
+- `cms/migrations/` — the Rustango-CMS database migrations. The app writes them here from its `rustango-cms` dependency when it starts, so a new release's migrations arrive with the upgrade. Commit them; never edit them.
+- `migrations/` — your own migrations, for the tables of your page types. Generate them with `cargo run -- dbmigrate make`. Add `--backends sqlite,pg` if the site will run on PostgreSQL too.
+
+### MariaDB
+
+These migrations need PostgreSQL 11, SQLite or MySQL 8.0.16. On MariaDB, call `rustango_cms::migrations::materialize_v1` instead of `materialize` in `src/main.rs`, and use `makemigrations`, `migrate-registry` and `migrate-tenants`.
 
 ## Dependencies
 
-`rustango-cms` and the `rustango` framework both come from crates.io. Keep `rustango` on the minor version that `rustango-cms` requires: two copies of the framework in one build give you `Tenant` and `Pool` types that do not match. (A project made with `rcms new --local` depends on a rustango-cms checkout by path instead.)
+`rustango-cms` and the `rustango` framework both come from crates.io. Keep `rustango` on the minor version that `rustango-cms` requires: two copies of the framework in one build give you `TenantScope` and `Pool` types that do not match. (A project made with `rcms new --local` depends on a rustango-cms checkout by path instead.)

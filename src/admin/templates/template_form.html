@@ -8,7 +8,7 @@
 {% endblock %}
 {% block body %}
 <div class="rcms-page-head">
-    <h1><code>{{ name }}</code></h1>
+    <h2><code>{{ name }}</code></h2>
     <a class="rcms-btn rcms-btn-outlined rcms-btn-small" href="{{ url(name='rcms-admin:templates:list') }}">
         <span class="material-symbols-rounded sm">arrow_back</span> {{ "All templates" | translate(locale=LANG) }}
     </a>
@@ -51,7 +51,7 @@
             {% if is_override %}
             <button type="submit" class="rcms-btn rcms-btn-outlined rcms-btn-small rcms-btn-danger"
                     formaction="{{ url(name='rcms-admin:templates:delete') }}"
-                    onclick="return confirm('{{ "Revert this template to the inherited version?" | translate(locale=LANG) }}');">
+                    onclick="return confirm({{ "Revert this template to the inherited version?" | translate(locale=LANG) | json_encode() }});">
                 {{ "Revert to inherited" | translate(locale=LANG) }}
             </button>
             {% endif %}

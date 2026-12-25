@@ -29,7 +29,8 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use tera::{Filter, Function, Tera, Value};
+use serde_json::Value;
+use tera::Tera;
 
 use crate::view_restriction::AccessContext;
 
@@ -66,9 +67,9 @@ pub fn install(ctx: AccessContext) -> AccessGuard {
 /// Register `can_view` (function + filter) and `visible` (filter) on
 /// `tera`. Wired from [`crate::urls::register_tera_helpers`].
 pub fn register_tera_function(tera: &mut Tera) {
-    tera.register_function("can_view", CanViewFn);
-    tera.register_filter("can_view", CanViewFilter);
-    tera.register_filter("visible", VisibleFilter);
+    crate::tera_compat::register_function(tera, "can_view", CanViewFn);
+    crate::tera_compat::register_filter(tera, "can_view", CanViewFilter);
+    crate::tera_compat::register_filter(tera, "visible", VisibleFilter);
 }
 
 /// Resolve whether the current viewer may see the page described by a
@@ -102,8 +103,8 @@ fn value_visible(value: &Value) -> bool {
 
 struct CanViewFn;
 
-impl Function for CanViewFn {
-    fn call(&self, args: &std::collections::HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Function for CanViewFn {
+    fn call(&self, args: &std::collections::HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let visible = args.get("page").map(value_visible).unwrap_or(true);
         Ok(Value::Bool(visible))
     }
@@ -111,24 +112,24 @@ impl Function for CanViewFn {
 
 struct CanViewFilter;
 
-impl Filter for CanViewFilter {
+impl crate::tera_compat::Filter for CanViewFilter {
     fn filter(
         &self,
         value: &Value,
         _args: &std::collections::HashMap<String, Value>,
-    ) -> tera::Result<Value> {
+    ) -> rustango::templates::extensions::Result<Value> {
         Ok(Value::Bool(value_visible(value)))
     }
 }
 
 struct VisibleFilter;
 
-impl Filter for VisibleFilter {
+impl crate::tera_compat::Filter for VisibleFilter {
     fn filter(
         &self,
         value: &Value,
         _args: &std::collections::HashMap<String, Value>,
-    ) -> tera::Result<Value> {
+    ) -> rustango::templates::extensions::Result<Value> {
         Ok(filter_list(value))
     }
 }

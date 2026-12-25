@@ -70,20 +70,20 @@ pub fn sanitize_html(src: &str) -> String {
 /// already calling `crate::translation::register_tera_filter` should
 /// call this too so `{{ … | markdown }}` resolves.
 pub fn register_tera_filter(tera: &mut tera::Tera) {
-    tera.register_filter("markdown", markdown_filter);
+    crate::tera_compat::register_filter(tera, "markdown", markdown_filter);
 }
 
 fn markdown_filter(
-    value: &tera::Value,
-    _args: &std::collections::HashMap<String, tera::Value>,
-) -> tera::Result<tera::Value> {
+    value: &serde_json::Value,
+    _args: &std::collections::HashMap<String, serde_json::Value>,
+) -> rustango::templates::extensions::Result<serde_json::Value> {
     let Some(src) = value.as_str() else {
         return Ok(value.clone());
     };
     if src.is_empty() {
-        return Ok(tera::Value::String(String::new()));
+        return Ok(serde_json::Value::String(String::new()));
     }
-    Ok(tera::Value::String(render(src)))
+    Ok(serde_json::Value::String(render(src)))
 }
 
 #[cfg(test)]

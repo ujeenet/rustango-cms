@@ -4,19 +4,251 @@ What to change in a host application when upgrading rustango-cms. Find
 your symptom below; each entry names the change and the fix. The full list
 is in [CHANGELOG.md](CHANGELOG.md).
 
-## Unreleased
+## 0.6.0
 
-### rustango 0.71
+This release moves from Rustango 0.69 to 0.99, from Tera 1 to Tera 2 and to
+Rustango's migrations engine v2. Do it in this order:
 
-rustango 0.71.0 is not on crates.io. Depend on it from GitHub, the same
-way for every rustango crate you use:
+1. Change `Cargo.toml` and your Rust code.
+2. Port your templates.
+3. If you have migrations of your own, join them with the CMS ones: see
+   "Your own migrations beside the CMS ones" below.
+4. Deploy, and run `migrate`. Your site stays on migrations engine v1.
+5. Switch to engine v2 later, in a deploy of its own.
+
+### Rustango 0.99, Tera 2.4 and Rust 1.94
+
+Set `rustango` to 0.99 and `tera` to 2.4. `load_from_glob` needs Tera's `glob_fs` feature:
 
 ```toml
-rustango = { git = "https://github.com/ujeenet/rustango", tag = "v0.71.0", default-features = false, features = [...] }
+tera = { version = "2.4", default-features = false, features = ["preserve_order", "glob_fs"] }
 ```
 
-Then follow rustango's own 0.71.0 UPGRADING notes. The CMS stays on
-migrations engine v1.
+Build with Rust 1.94 or later. Follow Rustango's own UPGRADING notes from
+0.70.0 on. What a CMS site usually hits:
+
+- **`Tera::new(glob)` comes too early.** Tera 2 checks filter and function
+  names when a template loads. Register the helpers first, then the admin
+  templates, then load yours:
+
+  ```rust
+  // before
+  let mut tera = tera::Tera::new("templates/**/*.html")?;
+  rustango_cms::admin::register_templates(&mut tera)?;
+  // after
+  let mut tera = tera::Tera::default();
+  // … your own functions and filters, and the CMS ones you register …
+  rustango_cms::admin::register_templates(&mut tera)?;
+  tera.load_from_glob("templates/**/*.html")?;
+  ```
+
+- **Your own template functions and filters** get Tera 2 arguments:
+
+  ```rust
+  // before
+  tera.register_function("css_version", move |_: &HashMap<String, tera::Value>| {
+      Ok(tera::Value::String(version.clone()))
+  });
+  // after
+  tera.register_function("css_version", move |_: tera::Kwargs, _: &tera::State| {
+      Ok::<_, tera::Error>(tera::Value::from(version.as_str()))
+  });
+  ```
+
+- **`TenantScope` replaces `Tenant`** in the CMS functions that take a tenant
+  (`resolver::*`, `tree_ops`, `Page::create_root`, the render helpers) and in
+  `AdminPageCtx::tenant`. Extract
+  `rustango::tenancy::extractors::TenantScope` in your handlers. `pool()`
+  works as before. `rendition_route::TenantLite` is gone; use `TenantScope`.
+- **Some Rustango modules moved**, for example
+  `rustango::tenancy::permissions` to `rustango::auth::permissions`.
+- **Settings structs are built from their defaults:**
+
+  ```rust
+  // before
+  let members = MemberAuthConfig { landing_url: "/".to_owned(), ..Default::default() };
+  // after
+  let mut members = MemberAuthConfig::default();
+  members.landing_url = "/".to_owned();
+  ```
+
+- **Load `.env` with `rustango::env::load_dotenv()`** in place of
+  `dotenvy::dotenv()`. If you set both `DATABASE_URL` and a complete set of
+  `DB_*` variables, `DB_*` now wins. `check --deploy` names the one in use.
+
+### The login does not stick on plain HTTP
+
+Cookies are `Secure` unless `RUSTANGO_ENV` is `dev` or `test`. Before, only
+`prod` had secure cookies. A browser drops a `Secure` cookie on plain HTTP,
+so the login page comes back, or answers 403.
+
+- **On your computer:** add `RUSTANGO_ENV=dev` to `.env`. New projects have
+  it; a project made with an older `rcms new` does not.
+- **On a server:** set `RUSTANGO_ENV=prod` and serve the site over HTTPS.
+- Some cookies get a new name, so people may have to sign in once more.
+- If your `main.rs` calls `allow_insecure_for_dev()` on the CSRF settings, call
+  it only on the `dev` and `test` tiers, as a new project's `main.rs` does.
+
+### The site does not start with `RUSTANGO_ENV=prod`
+
+Rustango 0.99 stops with `WeakStore { store: AccountLockout, … }` when failed
+sign-ins are counted in the memory of one process. Let the CMS count them in
+the registry database, and tell the site which proxy is in front of it:
+
+```rust
+// before `Cli::new()` in main.rs
+rustango_cms::shared_cache::install().await?;
+
+rustango::manage::Cli::new()
+    .tenancy()
+    .with_trusted_proxies(rustango_cms::shared_cache::trusted_proxies())?
+    // …
+```
+
+Set `RCMS_TRUSTED_PROXIES` to the address of the proxy, such as
+`127.0.0.1`. `install` makes a table `rustango_cache`, so the site's database
+user must be allowed to create one, or make it beforehand. To use Redis, call
+`rustango::cache::configure_shared` before it.
+
+`RUSTANGO_SECRET_KEY` must be set as well, to 32 random bytes or more
+(`openssl rand -base64 48`): it encrypts the secrets in the database, and with
+`RUSTANGO_ENV=prod` the site stops without it. On PostgreSQL with one schema
+per site, set `RUSTANGO_TENANT_ROLE_SECRET` too (`openssl rand -base64 32`).
+
+### Browsers get HTML error pages
+
+An error that had no page of its own answered with JSON or plain text. A
+browser now gets a styled page with the same status; API clients see no
+change. Your `templates/errors/404.html` is used if you have one. To turn the
+pages off, set `enabled = false` under `[errors]`, or call
+`.error_pages(None)` on `Cli`.
+
+### Scripts: exit code 65 for wrong arguments
+
+A `manage` command with an unknown flag or a missing argument exits with 65,
+no longer 1.
+
+### Single sign-on is refused for a role
+
+Rustango marks roles as *managed*, and single sign-on gives people only
+managed roles. Roles made before the upgrade are not marked, because any admin
+user could have made them. If the role map, default role or invitations of a
+sign-in provider name `Viewer`, `Editor`, `Developer`, `Administrator` or a
+role of your own, check that the role is the one you mean. Then, after
+`migrate`, mark it on each site:
+
+```sh
+./yoursite adopt-role <tenant> Editor
+```
+
+People who already have a role keep it.
+
+### `Snippet { … }` or a `match` on a CMS enum no longer compiles
+
+Deleting a form now hides it and keeps its submissions, so `Snippet` has a new
+field: add `deleted_at: None` to a `Snippet { … }` literal. Your own queries on
+`Snippet` skip deleted forms; add `.with_trashed()` to include them.
+
+Two enums have a new variant. Add an arm to a `match` that lists them all:
+
+- `TreeError::SlugTaken`: a sibling page already uses that slug.
+- `media_usage::Use::Category`: a category uses the image.
+
+### Port your templates to Tera 2
+
+This includes the templates in `templates_tenants/` and in theme packages you
+made. What the CMS templates needed:
+
+| Tera 1 | Tera 2 |
+|---|---|
+| `{% import "rcms_admin/_widget.html" as widget %}` and `{{ widget::render(w=w) }}` | `{{ <widget.render w={w} /> }}`, with no import. The others are `breadcrumbs.render`, `inline_panel.render`, and `ui.card`, `ui.date`, `ui.button` in the starter themes |
+| `x \| date(format="%Y")` | `x \| format_date(format="%Y")` |
+| `list \| slice(end=5)` | `list[:5]` |
+| `list \| concat(with=x)` | `[...list, x]` |
+| `x is starting_with("a")` | `x is starting_with(pat="a")` |
+| `pair.0` | `pair[0]` |
+| `(secs / 60) \| int` | `secs // 60`. `int` refuses a number with a fraction |
+| `{{ now() }}` | register your own `now`; see `examples/ceramics_shop/main.rs` |
+
+Some templates load and then fail, or look different:
+
+- **A field of something that does not exist is an error.** In
+  `{{ a.b.c | default(value="") }}`, `default` helps only when `c` is missing.
+  Write `{{ a?.b?.c | default(value="") }}` when `a` or `b` can be missing.
+- **A number no longer finds a text key.** `m[page.id]` finds nothing in a map
+  whose keys are strings, and with `| default(...)` nobody notices. Give the
+  map number keys.
+- Whole numbers stored as floats print with their fraction: `100.0`.
+- `/` is no longer escaped in HTML.
+
+`register_templates` keeps `urlencode`, `json_encode` and `filesizeformat`,
+which Tera 2 dropped.
+
+### Your own migrations beside the CMS ones
+
+This is for a site on engine v1 with files of its own in `migrations/`, for
+example from `rcms new --template blog`. This release adds the CMS files 0019
+to 0021. They follow the CMS file 0018, and so may yours, for example
+`0019_create_cms_article_page`. `migrate` runs both, but `makemigrations` and
+`dbmigrate adopt` stop with `the chain has branched`. Join the two ends once,
+on your computer:
+
+```sh
+cargo run -- makemigrations --merge   # writes one file that changes nothing
+cargo run -- migrate
+```
+
+Commit the new files and deploy them like any other migration.
+If `makemigrations --merge` finds only one end, you have nothing to join.
+
+### Migrations engine v2
+
+The CMS now ships its migrations for both of Rustango's engines.
+`migrations::materialize`, which your `main.rs` already calls, writes the
+files your project needs:
+
+| Your project | What `materialize` writes | You run |
+|---|---|---|
+| New | the CMS migrations, in `cms/migrations/` | `dbmigrate make`, `dbmigrate apply` |
+| On engine v1 | missing v1 files in `migrations/`, and a `library.marker` in `cms/migrations/` | `makemigrations`, `migrate`, as before |
+| Switched to engine v2 with the steps below | the CMS migrations, in `cms/migrations/` | `dbmigrate make`, `dbmigrate apply` |
+| Switched to engine v2 before this release | nothing, and it logs a warning: your own migrations hold the CMS tables | `dbmigrate make` after each CMS upgrade, then `dbmigrate apply` |
+| New, on MariaDB | call `materialize_v1` instead: v1 files in `migrations/` | `makemigrations`, `migrate` |
+
+`cms/migrations/` belongs to the CMS. Commit it, deploy it, and never edit
+it: a changed file stops the start. `manage cms sync` writes the same files by
+hand.
+
+**You do not have to switch now.** Engine v1 still works, but it gets no new
+features. The switch is one way. It needs PostgreSQL 11, MySQL 8.0.16 or
+SQLite; MariaDB stays on engine v1. To switch:
+
+1. Upgrade to this release, with your migrations joined as above, and deploy
+   it. Run `migrate` until **every** database is up to date: the registry and
+   all tenants, inactive ones too. One tenant that is behind stops the whole
+   run later. Start the site once.
+2. Commit your work, then run `dbmigrate adopt` once on your computer, against
+   the same kind of database as in production. It replaces your v1 files with
+   one checkpoint and lists the data steps it did not keep. The CMS has none.
+3. Run `cms sync`. It writes `cms/migrations/`. On PostgreSQL it also drops
+   the search index of every tenant, `cms_page_fts_idx`: engine v2 refuses to
+   take over a table with an index it cannot describe. The next start of the
+   site makes the index again.
+4. Run `dbmigrate check`, then `dbmigrate apply`. The CMS chain takes over the
+   tables you have. It also adds nine indexes on foreign keys, for example on
+   `cms_page.parent_id`, which sites on engine v1 do not have.
+5. Commit `migrations/` and `cms/`. Replace `migrate`, `migrate-registry` and
+   `migrate-tenants` with one `dbmigrate apply` in your scripts; the old
+   commands refuse a project on engine v2. Copy `cms/` to the server with
+   `migrations/`, without the old v1 files.
+6. On the server, run `cms sync` and then `dbmigrate apply` before you start
+   the new version. Later deploys need only `dbmigrate apply`.
+
+On PostgreSQL, `dbmigrate check --drift` always names `cms_page_fts_idx`. That
+is expected. Do not drop it: without it a search reads every page.
+
+Rustango's guide has the details:
+[Switching from engine v1 to v2](https://github.com/ujeenet/rustango/blob/main/docs/migrations-v2-switch.md).
 
 ## 0.5.0
 

@@ -73,7 +73,9 @@ pub struct PageLogEntry {
     /// JSON blob — structured metadata for future filtering (e.g.
     /// `{"workflow_id": 3, "task_id": 7}` on a workflow_submit row).
     /// Stored as TEXT to stay ORM-portable across dialects.
-    #[rustango(default = "'{}'")]
+    /// The brackets are for MySQL, and fine everywhere: one spelling, so
+    /// `dbmigrate check` agrees with the shipped files on any database.
+    #[rustango(default = "('{}')")]
     pub data_json: String,
 
     #[rustango(auto_now_add)]

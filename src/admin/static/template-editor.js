@@ -77,6 +77,7 @@
           },
         });
         cm.getWrapperElement().classList.toggle("rcms-cm-dark", isDark);
+        cm.getInputField().setAttribute("aria-label", ta.getAttribute("aria-label") || "");
 
         function submit() {
           cm.save();

@@ -40,7 +40,7 @@
                     <td>{{ r.username }}</td>
                     <td>
                         {% if r.acquired_at %}
-                            <time data-utc="{{ r.acquired_at | date(format='%+') }}">{{ r.acquired_at | naturaltime }}</time>
+                            <time data-utc="{{ r.acquired_at | format_date(format='%+') }}">{{ r.acquired_at | naturaltime }}</time>
                         {% endif %}
                     </td>
                     <td>{{ r.ttl_remaining_secs }}s</td>

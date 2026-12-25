@@ -1,5 +1,4 @@
 {% extends "_base.html" %}
-{% import "_macros.html" as m %}
 {% block content %}
 <article class="wrap">
   <header class="page-head measure">
@@ -9,7 +8,7 @@
   </header>
   <div class="meta">
     {%- if builder.author %}<span>By {{ builder.author }}</span>{% endif %}
-    {%- if builder.published %}<span>{{ m::date(value=builder.published) }}</span>{% endif %}
+    {%- if builder.published %}<span>{{ <ui.date value={builder.published} /> }}</span>{% endif %}
   </div>
   {%- if builder.cover %}
   <figure class="cover"><img src="{{ rcms_image_url(media_id=builder.cover, filter='width-1600') }}" alt=""></figure>

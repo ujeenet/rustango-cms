@@ -48,17 +48,17 @@
                     </td>
                     <td><code class="rcms-text-2xs">{{ r.url_path }}</code></td>
                     <td>
-                        <time data-utc="{{ r.when | date(format='%+') }}">{{ r.when | naturaltime }}</time>
+                        <time data-utc="{{ r.when | format_date(format='%+') }}">{{ r.when | naturaltime }}</time>
                     </td>
                     <td>
                         {% if r.countdown_secs < 60 %}
                             <span class="rcms-hint">&lt; 1m</span>
                         {% elif r.countdown_secs < 3600 %}
-                            {{ (r.countdown_secs / 60) | int }}m
+                            {{ r.countdown_secs // 60 }}m
                         {% elif r.countdown_secs < 86400 %}
-                            {{ (r.countdown_secs / 3600) | int }}h
+                            {{ r.countdown_secs // 3600 }}h
                         {% else %}
-                            {{ (r.countdown_secs / 86400) | int }}d
+                            {{ r.countdown_secs // 86400 }}d
                         {% endif %}
                     </td>
                 </tr>

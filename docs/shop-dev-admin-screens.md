@@ -97,11 +97,9 @@ Superusers can do everything. The check runs on the server for every request, so
 As for any model, generate the migration and run it:
 
 ```sh
-cargo run --example ceramics_shop -- makemigrations
-cargo run --example ceramics_shop -- migrate-tenants
+cargo run --example ceramics_shop -- dbmigrate make
+cargo run --example ceramics_shop -- dbmigrate apply
 ```
-
-If `makemigrations` says *the chain has branched*, the CMS has new migrations since your last one. Run `makemigrations --merge` once, then `makemigrations` again.
 
 ## Rules: `CmsAdminOverrides`
 
@@ -282,6 +280,7 @@ A template that extends `rcms_admin/_base.html` can only be added after the admi
 
 ```rust
 rustango_cms::admin::register_templates(&mut tera)?;
+// After the line above: the template extends one of the admin's.
 tera.add_raw_template("stockist_import.html", include_str!("templates_admin/stockist_import.html"))?;
 ```
 
@@ -366,7 +365,7 @@ Start the shop and sign in:
 | Problem | What to do |
 |---|---|
 | The screen is not in the sidebar. | Name the type once in `main`: `let _ = std::any::type_name::<rustango_cms::CmsAdminPage<stockists::Stockist>>();` (and the same for an `AdminPageHandler`), rebuild and restart. |
-| `no such table: shop_stockist` | Run `makemigrations` and `migrate-tenants`. |
+| `no such table: shop_stockist` | Run `dbmigrate make` and `dbmigrate apply`. |
 | The compiler says `CmsAdminOverrides` is not implemented. | Add `impl rustango_cms::CmsAdminOverrides for Stockist {}`. |
 | The compiler says `Default` is not implemented. | Derive or write `Default` for the model. |
 | `Template 'rcms_admin/_base.html' not found` at start. | The admin template is in the public `templates/` folder. Move it out and add it after `register_templates` (see "The template"). |

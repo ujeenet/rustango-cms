@@ -126,7 +126,7 @@ pub async fn acquire(
     force: bool,
 ) -> Result<AcquireOutcome, rustango::sql::ExecError> {
     use rustango::core::Column as _;
-    use rustango::sql::FetcherPool as _;
+    use rustango::sql::{FetcherPool as _, UpdaterPool as _};
 
     let now = Utc::now();
     let ttl = Duration::seconds(DEFAULT_TTL_SECS);
@@ -145,6 +145,17 @@ pub async fn acquire(
             row.user_id = user_id;
             row.expires_at = new_expires;
             row.save(pool).await?;
+            if !mine || stale {
+                // A new hold starts now, not when the last one did. `save`
+                // leaves an `auto_now_add` column alone.
+                row.acquired_at = Auto::Set(now);
+                PageLock::objects()
+                    .where_(PageLock::page_id.eq(page_id))
+                    .update()
+                    .set("acquired_at", now)
+                    .execute(pool)
+                    .await?;
+            }
             Ok(AcquireOutcome::Acquired(row))
         } else {
             Ok(AcquireOutcome::Held(row))

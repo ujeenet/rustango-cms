@@ -130,7 +130,7 @@ The free-shipping limit goes down from €80 to €60. You change it in **one** 
 
 ![The Edit snippet: Shipping form with "orders over €60" in the body](img/shop/reuse-08.png)
 
-Now open the About page — and any product page. Both say **€60**. In the example shop, every product page shows the same shipping box under the description.
+Now open the About us page — and any product page. Both say **€60**. In the example shop, every product page shows the same shipping box under the description.
 
 ![The Moon jar product page with the shipping box: "Free shipping in the EU on orders over €60"](img/shop/reuse-09.jpg)
 

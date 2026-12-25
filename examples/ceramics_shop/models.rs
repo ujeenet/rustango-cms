@@ -8,8 +8,8 @@
 //! site setting.
 //!
 //! Extension tables are generated, never hand-written:
-//!     cargo run --example ceramics_shop -- makemigrations
-//!     cargo run --example ceramics_shop -- migrate-tenants
+//!     cargo run --example ceramics_shop -- dbmigrate make
+//!     cargo run --example ceramics_shop -- dbmigrate apply
 
 use async_trait::async_trait;
 use rustango::sql::{Auto, ExecError, Pool};

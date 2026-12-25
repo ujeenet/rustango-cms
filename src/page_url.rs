@@ -35,7 +35,8 @@ use std::sync::Arc;
 
 use rustango::core::Column as _;
 use rustango::sql::FetcherPool as _;
-use tera::{Filter, Function, Tera, Value};
+use serde_json::Value;
+use tera::Tera;
 
 use crate::page::Page;
 
@@ -165,29 +166,29 @@ fn current_url_prefix() -> String {
 /// CMS-controlled, not user input, so the output can flow into
 /// `href=…` unescaped.
 pub fn register_tera_function(tera: &mut Tera) {
-    tera.register_function("pageurl", PageurlFn);
-    tera.register_filter("pageurl", PageurlFilter);
+    crate::tera_compat::register_function(tera, "pageurl", PageurlFn);
+    crate::tera_compat::register_filter(tera, "pageurl", PageurlFilter);
     // #NNN — `page_href`: the one-call, prefix-aware page→link helper.
     // Function form `page_href(page=child)` / `page_href(id=42)`, filter
     // form `{{ child | page_href }}`. Unlike `pageurl` (bare url_path, id
     // only) it accepts a page-shaped object *and* prepends the mount
     // `url_prefix`, so a `children`/`ancestors` loop links correctly for
     // deep trees without the template hand-building `url_prefix ~ slug`.
-    tera.register_function("page_href", PageHrefFn);
-    tera.register_filter("page_href", PageHrefFilter);
+    crate::tera_compat::register_function(tera, "page_href", PageHrefFn);
+    crate::tera_compat::register_filter(tera, "page_href", PageHrefFilter);
     // #members — `page_link`: emit a ready-made `<a href>title</a>` for a
     // page-shaped object (or id), prefix-aware, title HTML-escaped.
     // Function `page_link(page=child, class="nav")` / filter
     // `{{ child | page_link }}`. Pair with `can_view` to hide protected
     // links: `{% if child | can_view %}{{ child | page_link }}{% endif %}`.
-    tera.register_function("page_link", PageLinkFn);
-    tera.register_filter("page_link", PageLinkFilter);
+    crate::tera_compat::register_function(tera, "page_link", PageLinkFn);
+    crate::tera_compat::register_filter(tera, "page_link", PageLinkFilter);
 }
 
 struct PageLinkFn;
 
-impl Function for PageLinkFn {
-    fn call(&self, args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Function for PageLinkFn {
+    fn call(&self, args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let (href, title) = match args.get("page") {
             Some(page) => (href_from_value(page), title_from_value(page)),
             None => {
@@ -205,8 +206,8 @@ impl Function for PageLinkFn {
 
 struct PageLinkFilter;
 
-impl Filter for PageLinkFilter {
-    fn filter(&self, value: &Value, args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Filter for PageLinkFilter {
+    fn filter(&self, value: &Value, args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let class = args.get("class").and_then(Value::as_str);
         Ok(Value::String(anchor(
             &href_from_value(value),
@@ -262,8 +263,8 @@ fn escape_html(s: &str) -> String {
 
 struct PageHrefFn;
 
-impl Function for PageHrefFn {
-    fn call(&self, args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Function for PageHrefFn {
+    fn call(&self, args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         // `page=<object>` wins; else `id=<int>`.
         let href = match args.get("page") {
             Some(page) => href_from_value(page),
@@ -278,8 +279,8 @@ impl Function for PageHrefFn {
 
 struct PageHrefFilter;
 
-impl Filter for PageHrefFilter {
-    fn filter(&self, value: &Value, _args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Filter for PageHrefFilter {
+    fn filter(&self, value: &Value, _args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         Ok(Value::String(href_from_value(value)))
     }
     fn is_safe(&self) -> bool {
@@ -308,14 +309,17 @@ fn href_from_id(id: Option<i64>) -> String {
 
 /// Prepend the render-scoped mount prefix to a `url_path`. An empty
 /// `url_path` (root/unset) yields `{prefix}/` so the link is never bare.
-fn with_prefix(url_path: &str) -> String {
-    let prefix = current_url_prefix();
+pub(crate) fn with_prefix(url_path: &str) -> String {
+    public_href(&current_url_prefix(), &current_site_prefix(), url_path)
+}
+
+/// The link to `url_path` on a site rooted at `site` and mounted at `prefix`.
+pub(crate) fn public_href(prefix: &str, site: &str, url_path: &str) -> String {
     // Site first, mount second. `url_path` is tenant-absolute, so the
     // site's root is stripped before the mount prefix is prepended —
     // the other order would try to strip `/blog/site-b` from a path that
     // only ever contained `/site-b`.
-    let site = current_site_prefix();
-    let url_path = crate::site::to_public_path(&site, url_path);
+    let url_path = crate::site::to_public_path(site, url_path);
     if url_path.is_empty() {
         format!("{prefix}/")
     } else {
@@ -325,8 +329,8 @@ fn with_prefix(url_path: &str) -> String {
 
 struct PageurlFn;
 
-impl Function for PageurlFn {
-    fn call(&self, args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Function for PageurlFn {
+    fn call(&self, args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let id = args.get("id").and_then(read_id);
         // Same href as `page_href`: mount prefix + the site's public path (#640).
         Ok(Value::String(href_from_id(id)))
@@ -338,8 +342,8 @@ impl Function for PageurlFn {
 
 struct PageurlFilter;
 
-impl Filter for PageurlFilter {
-    fn filter(&self, value: &Value, _args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Filter for PageurlFilter {
+    fn filter(&self, value: &Value, _args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         Ok(Value::String(href_from_id(read_id(value))))
     }
     fn is_safe(&self) -> bool {

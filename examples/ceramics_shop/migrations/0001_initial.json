@@ -1,0 +1,263 @@
+{
+  "app": "project",
+  "depends_on": [
+    "cms:0002_fk_indexes"
+  ],
+  "engine": 2,
+  "format": 1,
+  "id": "0001_initial",
+  "operations": [
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "constraint": true,
+          "name": "shop_content_page_page_id_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "body",
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "shop_content_page_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "photo",
+            "nullable": true,
+            "ty": "i64"
+          }
+        ],
+        "name": "shop_content_page",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "constraint": true,
+          "name": "shop_home_page_page_id_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "body",
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "column": "hero_heading",
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "column": "hero_image",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "hero_text",
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "shop_home_page_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "shop_home_page",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "constraint": true,
+          "name": "shop_shop_page_page_id_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "intro",
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "shop_shop_page_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "shop_shop_page",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "city",
+            "max_length": 80,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "is_active",
+            "nullable": false,
+            "portable_default": "true",
+            "ty": "bool"
+          },
+          {
+            "column": "name",
+            "max_length": 120,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "photo",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "website",
+            "default": "''",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "shop_stockist",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "constraint": true,
+          "name": "shop_workshop_page_id_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "date",
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "column": "description",
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "shop_workshop_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "photo",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "seats",
+            "nullable": true,
+            "ty": "i64"
+          }
+        ],
+        "name": "shop_workshop",
+        "scope": "tenant"
+      },
+      "v": 1
+    }
+  ],
+  "parents": [],
+  "target": "tenant"
+}

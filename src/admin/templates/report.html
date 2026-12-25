@@ -41,7 +41,7 @@
                                 {%- elif cell.kind == "datetime" and cell.value -%}
                                     {{ cell.value | naturaltime }}
                                     <br>
-                                    <time class="rcms-hint rcms-text-2xs" data-utc="{{ cell.value | date(format='%+') }}">{{ cell.value }}</time>
+                                    <time class="rcms-hint rcms-text-2xs" data-utc="{{ cell.value | format_date(format='%+') }}">{{ cell.value }}</time>
                                 {%- elif cell.value -%}
                                     {{ cell.value }}
                                 {%- else -%}

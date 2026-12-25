@@ -199,7 +199,7 @@ mod paging_tests {
             crate::locale::Locale::SCHEMA,
         );
         for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                 .await
                 .expect("ddl");
         }

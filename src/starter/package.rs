@@ -269,6 +269,17 @@ pub fn read_seed(package: &Path) -> Result<String, StarterError> {
     Ok(read_bytes(&std::fs::read(package).map_err(io)?)?.seed)
 }
 
+/// Read and check a package's `theme.json` for the site it goes to, whose
+/// components its page types may use.
+///
+/// # Errors
+/// [`StarterError::Invalid`] listing every problem.
+pub(crate) async fn parse(pool: &Pool, seed_json: &str) -> Result<super::StarterSeed, StarterError> {
+    let seed: super::StarterSeed = serde_json::from_str(seed_json)?;
+    super::check(&seed, &pb::component_map(pool).await?)?;
+    Ok(seed)
+}
+
 /// Apply a package's `theme.json` to a site: everything on an empty site,
 /// only the look on a site with content (see the module docs).
 ///

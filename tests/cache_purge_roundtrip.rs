@@ -11,15 +11,15 @@ use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use axum::Router;
 use rustango::cache::{BoxedCache, InMemoryCache};
-use rustango::cache_page::CachePageLayer;
+use rustango::cache::page::CachePageLayer;
 use rustango_cms::cache_invalidate::{BoxedCacheInvalidator, PageCacheInvalidator};
 use tower::ServiceExt as _;
 
 const HOST: &str = "acme.example.com";
 const TENANT: &str = "acme";
 
-fn tenant() -> rustango::tenancy::TenantSlug {
-    rustango::tenancy::TenantSlug::new(1, TENANT)
+fn tenant() -> rustango::core::tenant::TenantSlug {
+    rustango::core::tenant::TenantSlug::new(1, TENANT)
 }
 
 fn app(cache: BoxedCache) -> Router {

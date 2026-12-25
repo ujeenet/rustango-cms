@@ -2,7 +2,7 @@
 //! colors into each tenant.
 //!
 //! Theme rows live in [`fixtures/cms_theme.json`] and are loaded via
-//! [`rustango::fixtures::Fixture`] — pure data, easy to diff / edit,
+//! [`rustango::orm::fixtures::Fixture`] — pure data, easy to diff / edit,
 //! reproducible across tenants. Brand colors stay in code because
 //! their `theme_id` FK has to be resolved against the just-inserted
 //! row, which fixtures don't natively handle.
@@ -19,7 +19,7 @@
 //! [`fixtures/cms_theme.json`]: ../../../fixtures/cms_theme.json
 
 use rustango::core::Column as _;
-use rustango::fixtures::Fixture;
+use rustango::orm::fixtures::Fixture;
 use rustango::sql::{ExecError, FetcherPool as _, Pool};
 
 use crate::theme::{BrandColor, Theme};
@@ -173,7 +173,7 @@ pub async fn ensure_themes_seeded(pool: &Pool) -> Result<(), ExecError> {
         .from_value(serde_json::Value::Array(rows))
         .map_err(fixture_to_exec_err)?;
     fixture
-        .load_into_pool("cms_theme", pool)
+        .load_into("cms_theme", pool)
         .await
         .map_err(fixture_to_exec_err)?;
 
@@ -218,9 +218,9 @@ pub async fn ensure_themes_seeded(pool: &Pool) -> Result<(), ExecError> {
     Ok(())
 }
 
-/// Coerce a [`rustango::fixtures::FixtureError`] into [`ExecError`]
+/// Coerce a [`rustango::orm::fixtures::FixtureError`] into [`ExecError`]
 /// so the seeder's `?` chain still works.
-fn fixture_to_exec_err(e: rustango::fixtures::FixtureError) -> ExecError {
+fn fixture_to_exec_err(e: rustango::orm::fixtures::FixtureError) -> ExecError {
     ExecError::Driver(rustango::sql::sqlx::Error::Decode(Box::new(e)))
 }
 

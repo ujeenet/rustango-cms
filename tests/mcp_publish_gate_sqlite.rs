@@ -4,12 +4,11 @@
 //! `apply_page_edit`.
 #![cfg(feature = "sqlite")]
 
-use chrono::Utc;
 use rustango::core::Column as _;
 use rustango::mcp::{call_tool, CancelToken, McpAgent, McpContext, ProgressReporter};
 use rustango::sql::{Auto, Pool};
 use rustango::tenancy::auth::User;
-use rustango::tenancy::permissions::{Role, UserRole};
+use rustango::auth::permissions::{Role, UserRole};
 use serde_json::{json, Value};
 
 use rustango_cms::page::{Page, PageStatus};
@@ -28,7 +27,7 @@ async fn setup() -> Pool {
             entry.schema,
         );
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                 .await
                 .unwrap_or_else(|e| panic!("ddl for {}: {e}", entry.schema.table));
         }
@@ -91,21 +90,13 @@ async fn draft_page(pool: &Pool) -> i64 {
 
 /// A non-superuser holding exactly `actions` on `page`.
 async fn user_with(pool: &Pool, name: &str, page: i64, actions: &[&str]) -> i64 {
-    let mut u = User {
-        id: Auto::Unset,
-        username: name.to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: false,
-        active: true,
-        created_at: Utc::now(),
-        data: json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut u = {
+        let u = User::new(name.to_owned(), String::new());
+        u
     };
     u.save(pool).await.expect("user");
     let uid = u.id.get().copied().expect("user id");
-    let mut role = Role { id: Auto::Unset, name: name.to_owned(), description: String::new(), data: json!({}) };
+    let mut role = Role { id: Auto::Unset, name: name.to_owned(), description: String::new(), data: json!({}), managed: false };
     role.save(pool).await.expect("role");
     let rid = role.id.get().copied().expect("role id");
     for action in actions {
@@ -127,12 +118,12 @@ async fn update_page(pool: &Pool, uid: i64, args: Value) -> Result<Value, String
     let ctx = McpContext {
         pool: pool.clone(),
         agent: McpAgent {
-            agent_id: 1,
+            agent_id: rustango::auth::AgentId::new(1),
             org_id: 1,
             tenant: "t".to_owned(),
             skills: Vec::new(),
             tools: vec!["update_page".to_owned()],
-            user_id: Some(uid),
+            user_id: Some(rustango::auth::UserId::new(uid)),
             jti: "j".to_owned(),
             secret_prefix: String::new(),
         },
@@ -202,29 +193,22 @@ async fn the_publish_right_can_archive() {
 async fn create_page_publishes_through_the_content_edit() {
     let pool = setup().await;
     rustango_cms::seed::seed_tenant(&pool, &test_org()).await.expect("seed page types");
-    let mut admin = User {
-        id: Auto::Unset,
-        username: "admin".to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: true,
-        active: true,
-        created_at: Utc::now(),
-        data: json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut admin = {
+        let mut u = User::new("admin".to_owned(), String::new());
+        u.is_superuser = true;
+        u
     };
     admin.save(&pool).await.expect("admin");
     let uid = admin.id.get().copied().expect("uid");
     let ctx = McpContext {
         pool: pool.clone(),
         agent: McpAgent {
-            agent_id: 1,
+            agent_id: rustango::auth::AgentId::new(1),
             org_id: 1,
             tenant: "t".to_owned(),
             skills: Vec::new(),
             tools: vec!["create_page".to_owned()],
-            user_id: Some(uid),
+            user_id: Some(rustango::auth::UserId::new(uid)),
             jti: "j".to_owned(),
             secret_prefix: String::new(),
         },
@@ -246,8 +230,8 @@ async fn create_page_publishes_through_the_content_edit() {
     assert!(!page.show_in_menus, "the content edit applied");
 }
 
-fn test_org() -> rustango::tenancy::Org {
-    let mut org = rustango::tenancy::Org::new("t");
-    org.backend_kind = rustango::tenancy::BackendKind::Sqlite;
+fn test_org() -> rustango::core::tenant::Org {
+    let mut org = rustango::core::tenant::Org::new("t");
+    org.backend_kind = rustango::core::tenant::BackendKind::Sqlite;
     org
 }

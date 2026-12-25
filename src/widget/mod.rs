@@ -309,9 +309,9 @@ pub struct Widget {
     pub placeholder: String,
     #[serde(default)]
     pub required: bool,
-    #[serde(default)]
+    #[serde(default, serialize_with = "whole_as_int")]
     pub min: Option<f64>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "whole_as_int")]
     pub max: Option<f64>,
     #[serde(default)]
     pub step: Option<String>,
@@ -339,6 +339,15 @@ pub struct Widget {
     /// checkbox as an iOS-style toggle). Empty = use the default.
     #[serde(default)]
     pub variant: String,
+}
+
+/// Tera 2 prints `100.0` where Tera 1 printed `100`; keep `min="100"`.
+fn whole_as_int<S: serde::Serializer>(v: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
+    match v {
+        #[allow(clippy::cast_possible_truncation)]
+        Some(f) if f.fract() == 0.0 && f.abs() < 9.0e15 => s.serialize_some(&(*f as i64)),
+        other => other.serialize(s),
+    }
 }
 
 impl Widget {

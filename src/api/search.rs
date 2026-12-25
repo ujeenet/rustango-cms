@@ -34,13 +34,13 @@ use crate::api::query::Query;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rustango::core::Column as _;
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use rustango::sql::FetcherPool as _;
 use serde::Deserialize;
 
 use super::query as q;
 use crate::media::Media;
-use crate::page::{Page, PageStatus};
+use crate::page::Page;
 use crate::snippet::Snippet;
 
 /// Content types the unified search covers.
@@ -66,7 +66,7 @@ pub struct SearchQuery {
 
 /// `GET /api/v2/search/`
 pub async fn search(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -83,7 +83,7 @@ pub async fn search(
 }
 
 pub async fn search_inner(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     viewer: Option<&rustango::tenancy::auth::User>,
     qs: &SearchQuery,
 ) -> Result<Response, rustango::sql::ExecError> {
@@ -127,6 +127,28 @@ pub async fn search_inner(
             .then_with(|| a["title"].as_str().cmp(&b["title"].as_str()))
             .then_with(|| a["id"].as_i64().cmp(&b["id"].as_i64()))
     });
+
+    // Pages an editor promoted for this query lead, in the editor's order,
+    // as in the pages list. Only pages that match: a promotion shows
+    // nothing the search wouldn't.
+    if wanted.contains(&"page") {
+        if let Some(query) = crate::search_promotion::find_by_query(pool, needle).await? {
+            let query_id = query.id.get().copied().unwrap_or_default();
+            let order: std::collections::HashMap<i64, usize> =
+                crate::search_promotion::promotions_for_query(pool, query_id)
+                    .await?
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| (p.page_id, i))
+                    .collect();
+            hits.sort_by_key(|h| {
+                (h["type"] == "page")
+                    .then(|| h["id"].as_i64().and_then(|id| order.get(&id).copied()))
+                    .flatten()
+                    .unwrap_or(usize::MAX)
+            });
+        }
+    }
 
     let total_count = hits.len();
     let limit = q::clamp_limit(qs.limit);
@@ -219,11 +241,8 @@ async fn page_hits(
     // no SQL `LIKE` does the same way on every backend, so the public rows
     // are read here and matched in memory. Only the exact filters run in
     // SQL (#655).
-    let pages: Vec<Page> = Page::objects()
-        .where_(Page::status.is_in([
-            PageStatus::Published.as_str().to_owned(),
-            PageStatus::Archived.as_str().to_owned(),
-        ]))
+    let mut pages: Vec<Page> = Page::objects()
+        .where_(crate::page::public_at(chrono::Utc::now()))
         .where_(Page::locale_variant_of.is_null())
         .order_by(&[("id", false)])
         .fetch(pool)
@@ -232,6 +251,7 @@ async fn page_hits(
     // #members — drop gated pages before ranking, so search cannot be
     // used to enumerate a member-only section by guessing words.
     let access = crate::view_restriction::access_context(pool, viewer).await;
+    crate::page::refresh_alias_titles(pool, &access, &mut pages).await?;
 
     // The installed backend (Elasticsearch) when there is one, else
     // Postgres full-text — the same ranking the pages list uses.

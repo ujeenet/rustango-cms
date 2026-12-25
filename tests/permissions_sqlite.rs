@@ -5,11 +5,10 @@
 //! superuser short-circuit or the ancestor walk fails a test.
 #![cfg(feature = "sqlite")]
 
-use chrono::Utc;
 use rustango::core::Model as _;
 use rustango::sql::{Auto, Pool};
 use rustango::tenancy::auth::User;
-use rustango::tenancy::permissions::{Role, RolePermission, UserRole};
+use rustango::auth::permissions::{Role, RolePermission, UserRole};
 
 use rustango_cms::mcp::{require_codename, ToolActor};
 use rustango_cms::page::{Page, PageStatus};
@@ -20,7 +19,7 @@ async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new())
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool)
             .await
             .expect("ddl");
     }
@@ -38,17 +37,10 @@ struct World {
 }
 
 async fn user(pool: &Pool, name: &str, superuser: bool) -> i64 {
-    let mut u = User {
-        id: Auto::Unset,
-        username: name.to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: superuser,
-        active: true,
-        created_at: Utc::now(),
-        data: serde_json::json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut u = {
+        let mut u = User::new(name.to_owned(), String::new());
+        u.is_superuser = superuser;
+        u
     };
     u.save(pool).await.expect("user");
     u.id.get().copied().expect("user id")
@@ -97,6 +89,7 @@ async fn world() -> World {
     for schema in [
         &User::SCHEMA,
         &Role::SCHEMA,
+        &rustango::orm::audit::AuditLog::SCHEMA,
         &RolePermission::SCHEMA,
         &UserRole::SCHEMA,
         &PageType::SCHEMA,
@@ -112,7 +105,7 @@ async fn world() -> World {
     let editor = user(&pool, "editor", false).await;
     let nobody = user(&pool, "nobody", false).await;
 
-    let mut role = Role { id: Auto::Unset, name: "Editor".to_owned(), description: String::new(), data: serde_json::json!({}) };
+    let mut role = Role { id: Auto::Unset, name: "Editor".to_owned(), description: String::new(), data: serde_json::json!({}), managed: false };
     role.save(&pool).await.expect("role");
     let editor_role = role.id.get().copied().expect("role id");
     for code in ["cms_admin.access", "cms_page.change"] {

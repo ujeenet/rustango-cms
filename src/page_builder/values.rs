@@ -302,6 +302,32 @@ pub async fn load_upgraded(
     Ok(upgrade(stored.as_ref(), compiled))
 }
 
+/// Take the value parked under `key` when the field was removed, now that
+/// the schema has it again. A value of another shape (text for what is now
+/// a group or a zone) stays parked.
+fn take_parked(data: &mut Map<String, Value>, key: &str, default: &Value) -> Option<Value> {
+    let parked = data.get_mut("_orphaned")?.as_object_mut()?;
+    let value = parked.get(key)?;
+    let fits = match default {
+        Value::Object(_) => value.is_object(),
+        Value::Array(_) => value.is_array(),
+        // A field's value, or a choice field's list of plain values.
+        _ => match value {
+            Value::Object(_) => false,
+            Value::Array(items) => items.iter().all(|i| !i.is_object() && !i.is_array()),
+            _ => true,
+        },
+    };
+    if !fits {
+        return None;
+    }
+    let value = parked.remove(key);
+    if parked.is_empty() {
+        data.remove("_orphaned");
+    }
+    value
+}
+
 /// The [`load_upgraded`] half that needs no query: fill `stored` (a
 /// page's saved row, if any) up to `compiled`'s shape.
 #[must_use]
@@ -326,7 +352,8 @@ pub fn upgrade(stored: Option<&model::PageBuilderData>, compiled: &CompiledSchem
             BodyItem::Zone { key, .. } => (key.clone(), Value::Array(Vec::new())),
         };
         if !data.contains_key(&key) {
-            data.insert(key, default);
+            let value = take_parked(&mut data, &key, &default).unwrap_or(default);
+            data.insert(key, value);
             if stored.is_some() {
                 report.upgraded = true;
             }
@@ -338,7 +365,9 @@ pub fn upgrade(stored: Option<&model::PageBuilderData>, compiled: &CompiledSchem
             for (w, _) in cells {
                 let key = strip(&w.name);
                 if !data.contains_key(&key) {
-                    data.insert(key, Value::String(w.value.clone()));
+                    let default = Value::String(w.value.clone());
+                    let value = take_parked(&mut data, &key, &default).unwrap_or(default);
+                    data.insert(key, value);
                     if stored.is_some() {
                         report.upgraded = true;
                     }
@@ -399,15 +428,17 @@ pub async fn children_builder(
     }
     let mut schemas: HashMap<i64, Option<(CompiledSchema, crate::page_builder::Document)>> = HashMap::new();
     let mut components = None;
+    let type_ids: Vec<i64> = children.iter().map(|c| c.page_type_id).collect();
+    let mut published = crate::request_memo::published_schemas(pool, &type_ids).await?;
     for child in children {
         if schemas.contains_key(&child.page_type_id) {
             continue;
         }
-        let entry = match model::published_for(pool, child.page_type_id).await? {
+        let entry = match published.remove(&child.page_type_id) {
             Some(row) => match crate::page_builder::parse_schema(&row.document) {
                 Ok(doc) => {
                     if components.is_none() {
-                        components = Some(model::component_map(pool).await.unwrap_or_default());
+                        components = Some(crate::request_memo::components(pool).await.unwrap_or_default());
                     }
                     let compiled = crate::page_builder::compile(
                         &doc,
@@ -492,9 +523,12 @@ async fn values_for_doc(
     page_type_id: i64,
     preview_form: Option<&HashMap<String, String>>,
 ) -> Option<(Value, CompiledSchema, crate::page_builder::Document)> {
-    let row = model::published_for(pool, page_type_id).await.ok()??;
+    let row = crate::request_memo::published_schemas(pool, &[page_type_id])
+        .await
+        .ok()?
+        .remove(&page_type_id)?;
     let doc = crate::page_builder::parse_schema(&row.document).ok()?;
-    let components = model::component_map(pool).await.unwrap_or_default();
+    let components = crate::request_memo::components(pool).await.unwrap_or_default();
     let compiled = crate::page_builder::compile(&doc, &components, row.version.max(1) as u32);
     let values = match preview_form {
         Some(form) => Value::Object(build_values(&compiled, form)),
@@ -831,7 +865,7 @@ async fn render_chooser_fields(
 /// never shown (password, hidden) or rendered elsewhere (choosers).
 pub(crate) fn public_value_html(w: &Widget, v: &Value) -> Option<String> {
     use crate::widget::WidgetKind as K;
-    let esc = |s: &str| tera::escape_html(s);
+    let esc = |s: &str| rustango::text::html_escape(s);
     let label_of = |raw: &str| {
         w.options
             .iter()
@@ -1105,9 +1139,9 @@ fn public_items(
                 out.push_str("</div>");
             }
             BodyItem::Group { key, label, items } => {
-                out.push_str(&format!(r#"<section class="pb-group pb-group--{}">"#, tera::escape_html(key)));
+                out.push_str(&format!(r#"<section class="pb-group pb-group--{}">"#, rustango::text::html_escape(key)));
                 if !label.is_empty() {
-                    out.push_str(&format!("<h3>{}</h3>", tera::escape_html(label)));
+                    out.push_str(&format!("<h3>{}</h3>", rustango::text::html_escape(label)));
                 }
                 public_items(items, key, values, zone_html, chooser_html, out);
                 out.push_str("</section>");
@@ -1115,7 +1149,7 @@ fn public_items(
             BodyItem::Zone { key, .. } => {
                 out.push_str(&format!(
                     r#"<div class="pb-zone pb-zone--{}">{}</div>"#,
-                    tera::escape_html(key),
+                    rustango::text::html_escape(key),
                     zone_html.get(key).map_or("", String::as_str),
                 ));
             }
@@ -1137,11 +1171,11 @@ fn public_field(
     let Some(inner) = inner else {
         return String::new();
     };
-    let key = tera::escape_html(path.rsplit('.').next().unwrap_or(&path));
+    let key = rustango::text::html_escape(path.rsplit('.').next().unwrap_or(&path));
     if labelled(w.kind) && !w.label.is_empty() {
         format!(
             r#"<div class="pb-field pb-field--{key}"><span class="pb-label">{}</span> <span class="pb-value">{inner}</span></div>"#,
-            tera::escape_html(&w.label)
+            rustango::text::html_escape(&w.label)
         )
     } else {
         format!(r#"<div class="pb-field pb-field--{key}">{inner}</div>"#)
@@ -1180,7 +1214,7 @@ pub fn render_body(
                 let legend = if label.is_empty() { key } else { label };
                 out.push_str(&format!(
                     r#"<fieldset class="rcms-panel-group"><legend>{}</legend>"#,
-                    tera::escape_html(legend)
+                    rustango::text::html_escape(legend)
                 ));
                 render_group_items(items, group_obj, tera, &mut out);
                 out.push_str("</fieldset>");
@@ -1206,7 +1240,7 @@ pub fn render_body(
                 let picker = zone_picker_options(&zw.allowed, &compiled.dyn_blocks);
                 out.push_str(&format!(
                     r#"<fieldset class="rcms-panel-group"><legend>{}</legend>"#,
-                    tera::escape_html(label)
+                    rustango::text::html_escape(label)
                 ));
                 out.push_str(&crate::block::admin::render_widget_via_macro_with(
                     &zw, tera, &picker,
@@ -1392,6 +1426,30 @@ mod tests {
         assert_eq!(coerce(WidgetKind::MediaPicker, ""), Value::Null);
         assert_eq!(coerce(WidgetKind::MediaPicker, "9"), serde_json::json!(9));
         assert_eq!(coerce(WidgetKind::Text, "x"), serde_json::json!("x"));
+    }
+
+    #[test]
+    fn a_field_added_again_gets_its_parked_value_back() {
+        let stored = |data| model::PageBuilderData {
+            id: rustango::sql::Auto::Unset,
+            page_id: 1,
+            schema_version: 1,
+            component_versions: serde_json::json!({}),
+            data,
+            updated_at: rustango::sql::Auto::Unset,
+        };
+        let c = compiled();
+        let row = stored(serde_json::json!({
+            "_orphaned": { "subtitle": "kept", "a": 7, "hero": "was text", "old": "x" }
+        }));
+        let (values, _) = upgrade(Some(&row), &c);
+        assert_eq!(values["subtitle"], "kept");
+        assert_eq!(values["a"], 7);
+        assert_eq!(values["hero"], serde_json::json!({}), "a text can't fill a group");
+        assert_eq!(values["_orphaned"], serde_json::json!({ "hero": "was text", "old": "x" }));
+        // A value of the page's own always wins over a parked one.
+        let row = stored(serde_json::json!({ "subtitle": "", "_orphaned": { "subtitle": "old" } }));
+        assert_eq!(upgrade(Some(&row), &c).0["subtitle"], "");
     }
 
     #[test]

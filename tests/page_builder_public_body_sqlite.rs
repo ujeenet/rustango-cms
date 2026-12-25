@@ -19,7 +19,7 @@ async fn setup() -> Pool {
         }
         let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), entry.schema);
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                 .await
                 .unwrap_or_else(|e| panic!("ddl for {}: {e}", entry.schema.table));
         }

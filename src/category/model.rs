@@ -317,7 +317,17 @@ pub async fn create(
     } else {
         &new.slug
     };
-    let slug = normalize_slug(base);
+    let mut slug = normalize_slug(base);
+    // A name with no Latin letters gives no slug of its own: number the
+    // stand-in, so the second such category is not refused.
+    if new.slug.trim().is_empty() && !base.contains(|c: char| c.is_ascii_alphanumeric()) {
+        let stand_in = slug.clone();
+        let mut n = 2;
+        while slug_taken(pool, taxonomy_id, new.parent_id, &slug, None).await? {
+            slug = format!("{stand_in}-{n}");
+            n += 1;
+        }
+    }
 
     let (parent_path, parent_depth) = match new.parent_id {
         None => (None, 0),
@@ -409,28 +419,55 @@ pub async fn update(
     Ok(cat)
 }
 
-/// Re-parent a category (and its whole subtree) under `new_parent`
-/// (None = root). Cycle-guarded: the new parent may not be the category
-/// itself or any of its descendants. Enforces `hierarchical` + `max_depth`
-/// for the deepest moved node.
+/// Save a category's fields and move it under `new.parent_id`. Everything
+/// that can refuse is checked first, so a refusal changes nothing.
 ///
 /// # Errors
-/// [`CategoryError::CycleAttempt`], `FlatNoParent`, `MaxDepthExceeded`,
-/// `NotFound`, or DB failure.
-pub async fn move_to(
+/// As [`update`] and [`move_to`].
+pub(crate) async fn update_and_move(
     pool: &Pool,
     taxonomy_id: i64,
     id: i64,
-    new_parent: Option<i64>,
+    new: NewCategory,
 ) -> Result<(), CategoryError> {
-    let tax = taxonomy(pool, taxonomy_id).await?;
-    let cat = fetch(pool, taxonomy_id, id)
+    let mut cat = fetch(pool, taxonomy_id, id)
         .await?
         .ok_or(CategoryError::NotFound(id))?;
+    let parent = new.parent_id;
+    plan_move(pool, &cat, parent).await?;
+    let base = if new.slug.trim().is_empty() { &new.name } else { &new.slug };
+    let slug = normalize_slug(base);
+    if (slug != cat.slug || parent != cat.parent_id)
+        && slug_taken(pool, taxonomy_id, parent, &slug, Some(id)).await?
+    {
+        return Err(CategoryError::DuplicateSlug(slug));
+    }
+    cat.name = new.name;
+    cat.slug = slug;
+    cat.description = new.description;
+    cat.featured_image_id = new.featured_image_id;
+    cat.thumbnail_id = new.thumbnail_id;
+    cat.save(pool).await?;
+    move_to(pool, taxonomy_id, id, parent).await
+}
+
+/// Where a move puts a category: its new path and depth, and the
+/// descendants that go along.
+struct Move {
+    path: String,
+    depth: i32,
+    subtree: Vec<Category>,
+}
+
+/// Check that `cat` may go under `new_parent` (None = root) and work out
+/// the [`Move`]. Writes nothing.
+async fn plan_move(pool: &Pool, cat: &Category, new_parent: Option<i64>) -> Result<Move, CategoryError> {
+    let id = cat.id.get().copied().unwrap_or_default();
+    let tax = taxonomy(pool, cat.taxonomy_id).await?;
 
     // Read the subtree BEFORE the tx (avoids single-conn SQLite deadlock).
-    let mut subtree: Vec<Category> = Category::objects()
-        .where_(Category::taxonomy_id.eq(taxonomy_id))
+    let subtree: Vec<Category> = Category::objects()
+        .where_(Category::taxonomy_id.eq(cat.taxonomy_id))
         .where_(Category::path.like(descendants_like(&cat.path)))
         .where_(Category::path.ne(cat.path.clone()))
         .order_by(&[("path", false)])
@@ -443,7 +480,7 @@ pub async fn move_to(
             if !tax.hierarchical {
                 return Err(CategoryError::FlatNoParent(tax.slug.clone()));
             }
-            let parent = fetch(pool, taxonomy_id, pid)
+            let parent = fetch(pool, cat.taxonomy_id, pid)
                 .await?
                 .ok_or(CategoryError::NotFound(pid))?;
             if pid == id || parent.path.starts_with(&cat.path) {
@@ -467,11 +504,33 @@ pub async fn move_to(
             tax.slug.clone(),
         ));
     }
+    Ok(Move { path: new_path.into_string(), depth: new_depth, subtree })
+}
 
+/// Re-parent a category (and its whole subtree) under `new_parent`
+/// (None = root). Cycle-guarded: the new parent may not be the category
+/// itself or any of its descendants. Enforces `hierarchical` + `max_depth`
+/// for the deepest moved node, and a slug no new sibling uses.
+///
+/// # Errors
+/// [`CategoryError::CycleAttempt`], `FlatNoParent`, `MaxDepthExceeded`,
+/// `DuplicateSlug`, `NotFound`, or DB failure.
+pub async fn move_to(
+    pool: &Pool,
+    taxonomy_id: i64,
+    id: i64,
+    new_parent: Option<i64>,
+) -> Result<(), CategoryError> {
+    let cat = fetch(pool, taxonomy_id, id)
+        .await?
+        .ok_or(CategoryError::NotFound(id))?;
+    let Move { path: new_path, depth: new_depth, mut subtree } = plan_move(pool, &cat, new_parent).await?;
     let old_prefix = cat.path.clone();
-    let new_path = new_path.into_string();
     if new_path == old_prefix {
         return Ok(());
+    }
+    if slug_taken(pool, taxonomy_id, new_parent, &cat.slug, Some(id)).await? {
+        return Err(CategoryError::DuplicateSlug(cat.slug));
     }
 
     rustango::atomic!(pool, |tx| {
@@ -609,7 +668,7 @@ mod tests {
         ] {
             let ddl = create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
             for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                     .await
                     .expect("ddl");
             }
@@ -705,6 +764,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_move_changes_nothing() {
+        let pool = mem_pool().await;
+        let tax = mk_taxonomy(&pool, "category", true, 10).await;
+        let id = |c: &Category| c.id.get().copied().unwrap();
+        let a = create(&pool, tax, nc("A", None)).await.unwrap();
+        let b = create(&pool, tax, nc("B", None)).await.unwrap();
+        create(&pool, tax, nc("News", Some(id(&a)))).await.unwrap();
+        let news = create(&pool, tax, nc("News", Some(id(&b)))).await.unwrap();
+
+        let r = move_to(&pool, tax, id(&news), Some(id(&a))).await;
+        assert!(matches!(r, Err(CategoryError::DuplicateSlug(_))), "got {r:?}");
+        let edit = |name: &str, slug: &str, parent| NewCategory { slug: slug.to_owned(), ..nc(name, parent) };
+        for (cat, parent) in [(&news, id(&a)), (&b, id(&b))] {
+            let r = update_and_move(&pool, tax, id(cat), edit("Changed", &cat.slug, Some(parent))).await;
+            assert!(r.is_err());
+            let now = fetch(&pool, tax, id(cat)).await.unwrap().unwrap();
+            assert_eq!((now.name, now.parent_id), (cat.name.clone(), cat.parent_id));
+        }
+        // Renamed in the same save, it may go.
+        update_and_move(&pool, tax, id(&news), edit("News", "news-b", Some(id(&a)))).await.expect("moved");
+        assert_eq!(fetch(&pool, tax, id(&news)).await.unwrap().unwrap().parent_id, a.id.get().copied());
+    }
+
+    #[tokio::test]
+    async fn names_without_latin_letters_get_numbered_slugs() {
+        let pool = mem_pool().await;
+        let tax = mk_taxonomy(&pool, "category", true, 10).await;
+        assert_eq!(create(&pool, tax, nc("Вази", None)).await.unwrap().slug, "category");
+        assert_eq!(create(&pool, tax, nc("Чаші", None)).await.unwrap().slug, "category-2");
+    }
+
+    #[tokio::test]
     async fn move_rewrites_subtree_paths() {
         let pool = mem_pool().await;
         let tax = mk_taxonomy(&pool, "category", true, 10).await;
@@ -796,9 +887,9 @@ mod tests {
         let aid = a.id.get().copied().unwrap();
         let bid = b.id.get().copied().unwrap();
         rustango::sql::raw_execute_pool(
-            &pool,
             &format!("UPDATE cms_category SET parent_id = {bid} WHERE id = {aid}"),
             Vec::new(),
+            &pool,
         )
         .await
         .unwrap();

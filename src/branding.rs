@@ -14,7 +14,7 @@
 
 use rustango::core::Column as _;
 use rustango::sql::Pool;
-use rustango::tenancy::Org;
+use rustango::core::tenant::Org;
 use serde_json::Value;
 
 use crate::media::Media;

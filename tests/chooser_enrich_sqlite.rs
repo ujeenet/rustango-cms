@@ -3,7 +3,7 @@
 #![cfg(feature = "sqlite")]
 
 use rustango::sql::{Auto, Pool};
-use rustango::test_assertions::QueryCounter;
+use rustango::testkit::assertions::QueryCounter;
 use rustango_cms::media::Media;
 use rustango_cms::page::Page;
 use rustango_cms::page_type_model::PageType;
@@ -19,7 +19,7 @@ async fn file_pool(tag: &str) -> Pool {
         }
         let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), entry.schema);
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
         }
     }
     let mut pt = PageType {
@@ -68,7 +68,9 @@ async fn media(pool: &Pool, title: &str) -> i64 {
 async fn forty_images_cost_one_media_query() {
     let pool = file_pool("batch").await;
     let tid = PageType::objects().first(&pool).await.expect("q").expect("type").id.get().copied().unwrap();
-    let about = Page::create_root_pool(&pool, NewPage::new(tid, "About", "about")).await.expect("page");
+    let mut about = Page::create_root_pool(&pool, NewPage::new(tid, "About", "about")).await.expect("page");
+    about.status = "published".to_owned();
+    about.save(&pool).await.expect("published");
     let ids = [media(&pool, "a").await, media(&pool, "b").await, media(&pool, "c").await];
 
     let mut blocks: Vec<serde_json::Value> = (0..40)
@@ -85,7 +87,8 @@ async fn forty_images_cost_one_media_query() {
         QueryCounter::current()
     })
     .await;
-    assert_eq!(queries, 2, "one media query and one page query, not one per block");
+    // Two more read who may see the page; a page view has those at hand.
+    assert_eq!(queries, 4, "one media query and one page query, not one per block");
 
     assert_eq!(stream[0]["value"]["_alt_text"], "alt a");
     assert_eq!(stream[40]["value"]["_url"], "/about");

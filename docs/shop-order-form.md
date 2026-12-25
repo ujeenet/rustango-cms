@@ -84,8 +84,8 @@ Click **Settings** at the top of the builder:
 | Box | What to type |
 |---|---|
 | **Submit button label** | `Send my order` |
-| **Success message** | `Thank you! We got your order. We will email you within one day to confirm the price with shipping and how to pay.` |
-| **Success redirect URL** | leave empty — the message shows on the same page |
+| **Success message (default)** | `Thank you! We got your order. We will email you within one day to confirm the price with shipping and how to pay.` |
+| **Success redirect URL (default)** | leave empty — the message shows on the same page |
 | **Notification emails** | the address that gets each order, for example `orders@clayandkiln.test` |
 | **Use built-in form styles** | untick it — the shop's design has its own form style |
 
@@ -172,7 +172,7 @@ Click **Export CSV** to open all orders in a spreadsheet.
 | Problem | What to do |
 |---|---|
 | The product page has no form. | Check that the Product type has the **Order** zone and is published (step 5), and that the product has a Form block with a chosen form (step 6). |
-| The page says "Form … not found". | The chosen form was deleted. Choose a form again in the product's Form block. |
+| The page says "Form … not found". | The chosen form was deleted. Click **Restore** next to it under **Deleted forms** on the **Forms** screen, or choose another form in the product's Form block. The submissions of a deleted form stay readable there. |
 | No email arrives. | Check **Notification emails** in the form settings. The site also needs a working email setup and a `RUSTANGO_SECRET_KEY`; when the key is missing, **Save draft** shows the warning "Email notifications are off". Ask your developer. |
 | The form looks unstyled. | Tick **Use built-in form styles** in the settings and publish again. |
 | You changed the form, but the site shows the old one. | You clicked **Save draft**, not **Publish**. |

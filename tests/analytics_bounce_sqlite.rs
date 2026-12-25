@@ -37,7 +37,7 @@ async fn bounce_rate_counts_short_single_page_sessions() {
         &AnalyticsEvent::SCHEMA,
     );
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
     }
     for mut e in [
         event("a", "pageview", 0),               // bounce: one view, no engagement

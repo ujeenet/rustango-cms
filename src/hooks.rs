@@ -97,7 +97,7 @@ pub const HOOK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// `std::sync::Mutex` poisons it; keep locks out of hooks or use tokio's.
 async fn guarded<T>(hook: &str, fut: HookFuture<'_, T>) -> Option<T> {
     let caught = std::panic::AssertUnwindSafe(fut).catch_unwind();
-    match rustango::__private_runtime::tokio::time::timeout(HOOK_TIMEOUT, caught).await {
+    match tokio::time::timeout(HOOK_TIMEOUT, caught).await {
         Ok(Ok(v)) => Some(v),
         Ok(Err(e)) => {
             tracing::warn!(target: "rustango_cms::hooks", hook, error = ?e, "hook panicked (continuing)");

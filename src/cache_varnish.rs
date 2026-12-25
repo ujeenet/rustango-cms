@@ -73,10 +73,10 @@ pub struct VarnishInvalidator {
     /// for tests that need to vary the verb when the mock server
     /// doesn't support a non-standard method directly.
     method: String,
-    /// Reuses [`rustango::http_client::HttpClient`] for the
+    /// Reuses [`rustango::http::http_client::HttpClient`] for the
     /// outbound BAN so we inherit framework-wide retry + timeout
     /// behaviour.
-    http: Arc<rustango::http_client::HttpClient>,
+    http: Arc<rustango::http::http_client::HttpClient>,
 }
 
 impl VarnishInvalidator {
@@ -91,7 +91,7 @@ impl VarnishInvalidator {
     /// loudly is better than silently dropping every BAN.
     #[must_use]
     pub fn new(backend_urls: Vec<String>) -> Self {
-        let http = rustango::http_client::HttpClient::builder()
+        let http = rustango::http::http_client::HttpClient::builder()
             .timeout(Duration::from_secs(5))
             .build()
             .expect("build http client for Varnish invalidator");
@@ -131,7 +131,7 @@ impl VarnishInvalidator {
         // Dispatch on the configured method string. Avoids
         // depending on the framework's re-exported `reqwest::Method`
         // type directly — keeps this module's surface to its own
-        // dependency tree (`rustango::http_client::HttpClient`).
+        // dependency tree (`rustango::http::http_client::HttpClient`).
         // BAN is the canonical Varnish purge verb; PURGE is a
         // common alternative; POST is what httpmock matches in our
         // tests. Anything else falls through to a WARN log.
@@ -193,7 +193,7 @@ impl VarnishInvalidator {
 
 #[async_trait]
 impl PageCacheInvalidator for VarnishInvalidator {
-    async fn invalidate_url(&self, _tenant: &rustango::tenancy::TenantSlug, url_path: &str) {
+    async fn invalidate_url(&self, _tenant: &rustango::core::tenant::TenantSlug, url_path: &str) {
         // Tenant slug doesn't gate Varnish — the URL itself is
         // already tenant-scoped via the public host the request
         // arrived on, and Varnish keys cache entries by
@@ -203,7 +203,7 @@ impl PageCacheInvalidator for VarnishInvalidator {
         self.ban(url_path).await;
     }
 
-    async fn invalidate_subtree(&self, _tenant: &rustango::tenancy::TenantSlug, url_path: &str) {
+    async fn invalidate_subtree(&self, _tenant: &rustango::core::tenant::TenantSlug, url_path: &str) {
         // Varnish bans match exact `req.url ==` by default. Subtree
         // semantics require a different VCL rule (`req.url ~`).
         // For v1 we fall back to a single-URL BAN — callers that
@@ -236,7 +236,7 @@ mod tests {
             // httpmock parses standard HTTP methods cleanly; use POST
             // so the mock matcher fires. Production deploys keep BAN.
             .with_method("POST");
-        inv.invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/about").await;
+        inv.invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/about").await;
         mock_a.assert();
         mock_b.assert();
     }
@@ -245,7 +245,7 @@ mod tests {
     async fn empty_backend_list_is_noop() {
         let inv = VarnishInvalidator::new(vec![]);
         // Should return immediately without panicking.
-        inv.invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/about").await;
+        inv.invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/about").await;
     }
 
     #[tokio::test]
@@ -257,7 +257,7 @@ mod tests {
         });
         let inv = VarnishInvalidator::new(vec![server.base_url()]).with_method("POST");
         // Should swallow the error per the trait contract.
-        inv.invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/about").await;
+        inv.invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/about").await;
     }
 
     #[tokio::test]
@@ -273,7 +273,7 @@ mod tests {
         let mut base = server.base_url();
         base.push('/');
         let inv = VarnishInvalidator::new(vec![base]).with_method("POST");
-        inv.invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/about").await;
+        inv.invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/about").await;
         mock.assert();
     }
 
@@ -301,7 +301,7 @@ mod tests {
             then.status(200);
         });
         let inv = VarnishInvalidator::new(vec![server.base_url()]).with_method("POST");
-        inv.invalidate_subtree(&rustango::tenancy::TenantSlug::new(1, "acme"), "/blog").await;
+        inv.invalidate_subtree(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/blog").await;
         mock.assert();
     }
 }

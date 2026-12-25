@@ -1,6 +1,4 @@
 {% extends "rcms_admin/_base.html" %}
-{% import "rcms_admin/_widget.html" as widget %}
-{% import "rcms_admin/_inline_panel.html" as inline %}
 {% block title %}{% if mode == "new" %}{{ "New Page" | translate(locale=LANG) }}{% else %}{{ "Edit Page" | translate(locale=LANG) }}{% endif %} — {{ site_name | default(value="CMS Admin") }}{% endblock %}
 
 {# The page editor folds breadcrumbs + heading + status + display-
@@ -29,6 +27,7 @@
    action bar. Hidden on narrow viewports via the .chip-cluster
    media query. #}
 {% if mode == "edit" and not translation_mode %}
+<span class="rcms-visually-hidden">{{ page.title }}</span>
 <div class="rcms-chip-cluster" aria-label="{{ "Page status" | translate(locale=LANG) }}">
     {% set s = page.status | default(value="draft") %}
     <span class="rcms-tag {{ s }}">
@@ -403,7 +402,7 @@
         <strong>{{ "Locked by" | translate(locale=LANG) }} {{ lock_banner.holder_username }}</strong>
         <span class="rcms-hint rcms-block rcms-text-xs">
             {{ "They started editing" | translate(locale=LANG) }}
-            {% if lock_banner.acquired_at %}<time data-utc="{{ lock_banner.acquired_at | date(format='%+') }}">{{ lock_banner.acquired_at | naturaltime }}</time>{% else %}{{ "recently" | translate(locale=LANG) }}{% endif %}.
+            {% if lock_banner.acquired_at %}<time data-utc="{{ lock_banner.acquired_at | format_date(format='%+') }}">{{ lock_banner.acquired_at | naturaltime }}</time>{% else %}{{ "recently" | translate(locale=LANG) }}{% endif %}.
             {{ "Saving will be rejected until the lock is released." | translate(locale=LANG) }}
         </span>
     </div>
@@ -448,8 +447,14 @@
     <div class="rcms-flex-1">
         <strong>{% if pending_change.by %}{{ "Changes by {name} are waiting for review." | translate(locale=LANG, name=pending_change.by) }}{% else %}{{ "Changes are waiting for review." | translate(locale=LANG) }}{% endif %}</strong>
         <span class="rcms-hint rcms-block rcms-text-xs">
-            {{ "The form shows the proposed version. Visitors see the live page until the changes are approved." | translate(locale=LANG) }}
+            {% if pending_change.shown %}{{ "The form shows the proposed version. Visitors see the live page until the changes are approved." | translate(locale=LANG) }}{% endif %}
         </span>
+        {% if pending_change.locales %}
+        <span class="rcms-hint rcms-block rcms-text-xs">
+            {{ "Translations waiting for review:" | translate(locale=LANG) }}
+            {% for code in pending_change.locales %}<a href="/cms-admin/pages/{{ page.id }}/edit?locale={{ code }}">{{ code }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+        </span>
+        {% endif %}
     </div>
 </div>
 {% endif %}
@@ -498,6 +503,10 @@
     <p class="rcms-hint rcms-m-0 rcms-mb-3 rcms-text-xs">
         {{ "Choose who can see this page. The pages under it follow the same rule, unless they have their own." | translate(locale=LANG) }}
     </p>
+    {% if privacy_locked %}
+    <p class="rcms-m-0 rcms-mb-3">{{ "This page is private. Only people who can publish it can change who sees it." | translate(locale=LANG) }}</p>
+    {% endif %}
+    <fieldset class="rcms-fieldset-plain"{% if privacy_locked %} disabled{% endif %}>
     <div class="rcms-field rcms-maxw-600">
         <label for="privacy-kind">{{ "Who can see this page" | translate(locale=LANG) }}</label>
         <select name="kind" id="privacy-kind" data-privacy-kind>
@@ -550,6 +559,7 @@
             <span class="material-symbols-rounded sm">save</span> {{ "Save privacy" | translate(locale=LANG) }}
         </button>
     </div>
+    </fieldset>
 </form>
 <script>
 (() => {
@@ -988,7 +998,7 @@
 {% endif %}
 
 <form id="page-edit-form" method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:pages:new') }}{% else %}{{ url(name='rcms-admin:pages:edit', id=page.id) }}{% endif %}" class="rcms-card rcms-page-form-section" data-primary-save
-      {% if mode == "edit" and lock_owned_by_me %}data-lock-heartbeat-url="{{ url(name='rcms-admin:pages:lock-heartbeat', id=page.id) }}" data-lock-heartbeat-secs="{{ lock_heartbeat_secs }}" data-lock-release-url="{{ url(name='rcms-admin:pages:lock-release', id=page.id) }}"{% endif %}
+      {% if mode == "edit" and lock_owned_by_me %}data-lock-heartbeat-url="{{ url(name='rcms-admin:pages:lock-heartbeat', id=page.id) }}" data-lock-heartbeat-secs="{{ lock_heartbeat_secs }}" data-lock-lost="{{ "Another editor took over this page, so it can no longer be saved here. Copy your unsaved changes before you reload it." | translate(locale=LANG) }}" data-lock-release-url="{{ url(name='rcms-admin:pages:lock-release', id=page.id) }}"{% endif %}
       {% if mode == "edit" %}data-autosave-url="{{ url(name='rcms-admin:pages:autosave', id=page.id) }}" data-autosave-secs="30"{% endif %}>
     {{ csrf_token | csrf_input | safe }}
     {% if mode == "edit" and page_baseline %}<input type="hidden" name="_baseline" value="{{ page_baseline }}">{% endif %}
@@ -1114,7 +1124,7 @@
                 {{ "Body" | translate(locale=LANG) }}
             </legend>
             {% for w in extension_fields %}
-                {{ widget::render(w=w) }}
+                {{ <widget.render w={w} /> }}
             {% endfor %}
         </fieldset>
         {% endif %}
@@ -1157,7 +1167,7 @@
                     {{ "Related" | translate(locale=LANG) }}
                 </legend>
                 {% for panel in inline_panels %}
-                    {% if not panel.tab_slug %}{{ inline::render(panel=panel) }}{% endif %}
+                    {% if not panel.tab_slug %}{{ <inline_panel.render panel={panel} /> }}{% endif %}
                 {% endfor %}
             </fieldset>
             {% endif %}
@@ -1242,15 +1252,15 @@
             <div class="rcms-field">
                 <label>{{ "Go live at" | translate(locale=LANG) }}</label>
                 <input type="datetime-local" name="go_live_at"
-                       value="{% if page.go_live_at %}{{ page.go_live_at | date(format='%Y-%m-%dT%H:%M') }}{% endif %}"
-                       data-utc="{% if page.go_live_at %}{{ page.go_live_at | date(format='%+') }}{% endif %}">
+                       value="{% if page.go_live_at %}{{ page.go_live_at | format_date(format='%Y-%m-%dT%H:%M') }}{% endif %}"
+                       data-utc="{% if page.go_live_at %}{{ page.go_live_at | format_date(format='%+') }}{% endif %}">
                 <div class="rcms-hint">{{ "The page goes live at this moment." | translate(locale=LANG) }}</div>
             </div>
             <div class="rcms-field">
                 <label>{{ "Expire at" | translate(locale=LANG) }}</label>
                 <input type="datetime-local" name="expire_at"
-                       value="{% if page.expire_at %}{{ page.expire_at | date(format='%Y-%m-%dT%H:%M') }}{% endif %}"
-                       data-utc="{% if page.expire_at %}{{ page.expire_at | date(format='%+') }}{% endif %}">
+                       value="{% if page.expire_at %}{{ page.expire_at | format_date(format='%Y-%m-%dT%H:%M') }}{% endif %}"
+                       data-utc="{% if page.expire_at %}{{ page.expire_at | format_date(format='%+') }}{% endif %}">
                 <div class="rcms-hint">{{ "The page is taken down (expired) at this moment." | translate(locale=LANG) }}</div>
             </div>
         </div>
@@ -1374,7 +1384,7 @@
         <section class="rcms-tab-panel" id="tab-{{ t.slug }}" role="tabpanel" data-tab-panel="{{ t.slug }}" hidden>
             <div class="rcms-content-fieldset rcms-inline-panel-card">
                 {% for panel in inline_panels %}
-                    {% if panel.tab_slug == t.slug %}{{ inline::render(panel=panel) }}{% endif %}
+                    {% if panel.tab_slug == t.slug %}{{ <inline_panel.render panel={panel} /> }}{% endif %}
                 {% endfor %}
             </div>
         </section>
@@ -1403,7 +1413,7 @@
     </div>
 
     {# Core fields: title, seo_title, seo_description. Always shown. #}
-    <h3 class="rcms-page-form-subheading">{{ "Core fields" | translate(locale=LANG) }}</h3>
+    <h2 class="rcms-page-form-subheading">{{ "Core fields" | translate(locale=LANG) }}</h2>
 
     <div class="rcms-tr-row">
         <div class="rcms-canonical">
@@ -1444,7 +1454,7 @@
        Inputs reuse the `tr__<path>` save convention; blank = fall back to
        canonical. #}
     {% if stream_translations and stream_translations | length > 0 %}
-    <h3 class="rcms-page-form-subheading">{{ "Body content" | translate(locale=LANG) }}</h3>
+    <h2 class="rcms-page-form-subheading">{{ "Body content" | translate(locale=LANG) }}</h2>
     {% for sf in stream_translations %}
     <div class="rcms-tr-stream">
         <div class="rcms-tr-stream-field"><span class="material-symbols-rounded sm">view_stream</span> {{ sf.label | default(value=sf.field) }}</div>
@@ -1476,25 +1486,25 @@
 
     {# Extra fields: anything else already in cms_translation for this page+locale. #}
     {% if extra_translations | length > 0 %}
-    <h3 class="rcms-page-form-subheading">{{ "Custom keys (template fields)" | translate(locale=LANG) }}</h3>
+    <h2 class="rcms-page-form-subheading">{{ "Custom keys (template fields)" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-page-form-subhint">{{ "These keys are referenced by the page-type template (e.g. <code>nav_about</code>, <code>intro</code>, <code>body</code>). Clear a value to remove the override." | translate(locale=LANG) | safe }}</p>
 
     {% for pair in extra_translations %}
     <div class="rcms-tr-row">
         <div class="rcms-canonical">
-            <div class="rcms-lbl"><span class="material-symbols-rounded sm">code</span> {{ "field_path:" | translate(locale=LANG) }} {{ pair.0 }}</div>
+            <div class="rcms-lbl"><span class="material-symbols-rounded sm">code</span> {{ "field_path:" | translate(locale=LANG) }} {{ pair[0] }}</div>
             <span class="rcms-placeholder">{{ "(template-defined string — no canonical source on cms_page)" | translate(locale=LANG) }}</span>
         </div>
         <div>
-            <label class="rcms-tr-lbl"><span class="material-symbols-rounded sm">translate</span> {{ pair.0 }} ({{ editing_locale.code }})</label>
-            <textarea name="tr__{{ pair.0 }}">{{ pair.1 }}</textarea>
+            <label class="rcms-tr-lbl"><span class="material-symbols-rounded sm">translate</span> {{ pair[0] }} ({{ editing_locale.code }})</label>
+            <textarea name="tr__{{ pair[0] }}">{{ pair[1] }}</textarea>
         </div>
     </div>
     {% endfor %}
     {% endif %}
 
     {# Add new translation key. #}
-    <h3 class="rcms-page-form-subheading">{{ "Add new key" | translate(locale=LANG) }}</h3>
+    <h2 class="rcms-page-form-subheading">{{ "Add new key" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-page-form-subhint">{{ "For arbitrary <code>field_path</code> strings referenced by your templates that don't have a translation yet." | translate(locale=LANG) | safe }}</p>
     <div class="rcms-tr-row">
         <div>
@@ -1587,7 +1597,7 @@
                     {% if loop.first %}
                         <span class="rcms-tag published rcms-tag--small">{{ "current" | translate(locale=LANG) }}</span>
                     {% else %}
-                        <form method="post" action="{{ url(name='rcms-admin:pages:revert', id=page.id, rev_id=r.id) }}" onsubmit="return confirm('{{ "Revert page to revision #" | translate(locale=LANG) }}{{ r.sequence }}? {{ "Tree placement (parent, slug, URL) is preserved; only content + status reset." | translate(locale=LANG) }}');">
+                        <form method="post" action="{{ url(name='rcms-admin:pages:revert', id=page.id, rev_id=r.id) }}" onsubmit="return confirm({{ (("Revert page to revision #" | translate(locale=LANG)) ~ (r.sequence) ~ "? " ~ ("Tree placement (parent, slug, URL) is preserved; only content + status reset." | translate(locale=LANG))) | json_encode() }});">
                             {{ csrf_token | csrf_input | safe }}
                             <button type="submit" class="rcms-btn rcms-btn-outlined rcms-btn-small">
                                 <span class="material-symbols-rounded sm">restart_alt</span> {{ "Revert" | translate(locale=LANG) }}
@@ -1783,8 +1793,8 @@
 // the current user holds the lock. We ping that URL on the declared
 // cadence to refresh the TTL. A 409 means another editor stole the
 // lock (shouldn't happen with the same user_id, but if force-unlock
-// ran during this session the next ping will land 409); reload to
-// surface the banner.
+// ran during this session the next ping will land 409). Reload to
+// surface the banner — unless there is unsaved work a reload would lose.
 (function () {
     const form = document.getElementById("page-edit-form");
     if (!form) return;
@@ -1801,6 +1811,10 @@
     form.addEventListener("input", () => {
         isEditing = true;
     });
+    form.addEventListener("change", () => {
+        isEditing = true;
+    });
+    let timer = 0;
     const heartbeat = async () => {
         try {
             const suffix = isEditing ? "?is_editing=1" : "";
@@ -1808,7 +1822,14 @@
                 method: "POST",
                 headers: { "X-CSRF-Token": csrfToken },
             });
-            if (res.status === 409) {
+            if (res.status === 409 && isEditing) {
+                clearInterval(timer);
+                window.rcmsToast?.({
+                    level: "warning",
+                    body: form.dataset.lockLost,
+                    ttl: 0,
+                });
+            } else if (res.status === 409) {
                 if (window.rcmsToast) {
                     window.rcmsToast({
                         level: "warning",
@@ -1822,7 +1843,7 @@
             // Network blips are fine — the lock has a TTL margin.
         }
     };
-    setInterval(heartbeat, secs * 1000);
+    timer = setInterval(heartbeat, secs * 1000);
     // Leaving the editor gives the lock back at once (keepalive survives
     // the unload); otherwise it would block colleagues for its whole TTL.
     const releaseUrl = form.dataset.lockReleaseUrl;

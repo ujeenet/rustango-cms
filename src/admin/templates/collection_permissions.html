@@ -106,6 +106,7 @@
             {% if restriction_roles and restriction_roles | length > 0 %}
                 <div class="rcms-mt-2 rcms-pl-6">
                     <select name="group_ids_picker" multiple size="4" class="rcms-w-320"
+                            aria-label="{{ "Restricted to selected groups" | translate(locale=LANG) }}"
                             onchange="this.parentNode.querySelector('[name=group_ids]').value = Array.from(this.selectedOptions).map(o => o.value).join(',');">
                         {% for r in restriction_roles %}
                             <option value="{{ r.id }}" {% if r.selected %}selected{% endif %}>{{ r.name }}</option>

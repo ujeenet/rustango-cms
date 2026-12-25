@@ -12,13 +12,13 @@
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rustango::core::Column as _;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::FetcherPool as _;
 
 use crate::locale::Locale;
 
 /// `GET /api/v2/locales/`
-pub async fn list(tenant: Tenant) -> Response {
+pub async fn list(tenant: TenantScope) -> Response {
     match list_inner(tenant.pool()).await {
         Ok(resp) => resp,
         Err(e) => {

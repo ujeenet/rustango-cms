@@ -2,7 +2,7 @@
 //! parse cleanly, named URLs resolve, no name collisions in the
 //! `inventory`-registered routing table.
 //!
-//! Uses `rustango::test_assertions::*` for the response-shape
+//! Uses `rustango::testkit::assertions::*` for the response-shape
 //! checks, matching the test style the rest of the framework
 //! consumers follow. Stays off the database / tenancy stack on
 //! purpose — these are surface-level checks that should run fast
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::response::{Html, IntoResponse};
-use rustango::test_assertions::{assert_contains, assert_not_contains, assert_status};
+use rustango::testkit::assertions::{assert_contains, assert_not_contains, assert_status};
 use rustango_cms::admin;
 use rustango_cms::urls;
 use tera::{Context, Tera};
@@ -49,7 +49,7 @@ fn register_templates_succeeds_on_a_fresh_tera() {
 fn named_urls_have_no_duplicate_names() {
     // The `register_url!` calls in src/urls.rs all submit through
     // the framework's `inventory` collector. If two of them
-    // register the same name, `rustango::urls::reverse()` would
+    // register the same name, `rustango::http::urls::reverse()` would
     // pick one arbitrarily and silently break links. This guard
     // surfaces the collision at test time.
     let dups = urls::duplicate_url_names();
@@ -63,14 +63,14 @@ fn named_urls_have_no_duplicate_names() {
 fn cms_admin_pages_edit_reverses_with_id_param() {
     let mut params: HashMap<String, String> = HashMap::new();
     params.insert("id".to_owned(), "42".to_owned());
-    let url = rustango::urls::reverse_owned("rcms-admin:pages:edit", &params)
+    let url = rustango::http::urls::reverse_owned("rcms-admin:pages:edit", &params)
         .expect("rcms-admin:pages:edit must resolve");
     assert_eq!(url, "/cms-admin/pages/42/edit");
 }
 
 #[test]
 fn public_sitemap_route_is_named() {
-    let url = rustango::urls::reverse("rcms:sitemap", &HashMap::new())
+    let url = rustango::http::urls::reverse("rcms:sitemap", &HashMap::new())
         .expect("rcms:sitemap must resolve");
     assert_eq!(url, "/sitemap.xml");
 }
@@ -700,12 +700,12 @@ async fn anonymous_cms_admin_redirects_to_login() {
 
 /// Companion to the redirect test — confirm the framework's
 /// `redirect_to_login` helper that `with_login_required` reuses is
-/// actually re-exported from `rustango::auth_decorators` without a
+/// actually re-exported from `rustango::auth::decorators` without a
 /// PG cfg gate, so the non-PG arm above keeps compiling on every
 /// backend.
 #[test]
 fn redirect_to_login_helper_is_available_off_pg() {
-    let res = rustango::auth_decorators::redirect_to_login("/login", "next", "/cms-admin/pages");
+    let res = rustango::auth::decorators::redirect_to_login("/login", "next", "/cms-admin/pages");
     assert_eq!(res.status(), StatusCode::FOUND);
 }
 

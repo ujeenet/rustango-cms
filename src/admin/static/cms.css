@@ -146,7 +146,8 @@
      * ---------------------------------------------------------- */
     --fg: var(--md-sys-color-on-surface);
     --muted: var(--md-sys-color-on-surface-variant);
-    --muted-2: var(--md-sys-color-outline);
+    /* Text, so it needs the readable neutral; `outline` is for rules. */
+    --muted-2: var(--md-sys-color-on-surface-variant);
     --accent: var(--md-sys-color-primary);
     --accent-hover: var(--md-sys-color-primary-container);
     --accent-soft: var(--md-sys-color-primary-fixed);
@@ -650,7 +651,7 @@ html[data-sidebar-collapsed] .rcms-sidebar-group-items .rcms-sidebar-link {
     height: 36px;
     object-fit: contain;
 }
-.rcms-sidebar-brand h1 {
+.rcms-sidebar-brand-name {
     font: var(--md-sys-typescale-ui-header);
     font-size: 15px;
     margin: 0 0 2px;
@@ -919,7 +920,7 @@ html[data-sidebar-collapsed] .rcms-sidebar-footer .rcms-sidebar-logout {
 /* Section headings + brand text + footer text-only items all hide
    in collapsed mode — the rail is icons-only. */
 html[data-sidebar-collapsed] .rcms-sidebar-section,
-html[data-sidebar-collapsed] .rcms-sidebar-brand h1,
+html[data-sidebar-collapsed] .rcms-sidebar-brand-name,
 html[data-sidebar-collapsed] .rcms-sidebar-footer > a[href^="/admin/"],
 html[data-sidebar-collapsed] .rcms-sidebar-footer [data-user-tz],
 /* The switcher is gone from the bundled sidebar, but host apps that
@@ -1295,8 +1296,7 @@ html[data-sidebar-collapsed] .rcms-sidebar-footer form {
     font-size: 13px;
     padding: 12px 24px 0;
 }
-.rcms-breadcrumbs a { color: var(--accent); text-decoration: none; }
-.rcms-breadcrumbs a:hover { text-decoration: underline; }
+.rcms-breadcrumbs a { color: var(--accent); text-decoration: underline; }
 .rcms-breadcrumbs .rcms-sep { margin: 0 6px; color: var(--muted-2); }
 
 /* ============================================================
@@ -1635,8 +1635,8 @@ table.rcms-data.rcms-perm-table td:first-child {
     text-align: left;
 }
 table.rcms-data.rcms-perm-table input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     cursor: pointer;
 }
 
@@ -2121,7 +2121,7 @@ table.rcms-data .rcms-actions .rcms-btn-small,
    hint by source order, with or without a `.rcms-field` ancestor. These
    replace per-arm inline `style=` hints in _widget.html — including the
    legacy `--danger` / `--warning` token usages — with md-sys tokens. */
-.rcms-hint.rcms-hint--sm { font-size: 11px; }
+.rcms-hint.rcms-hint--sm { font-size: 12px; }
 .rcms-hint.rcms-hint--error { color: var(--md-sys-color-error); }
 .rcms-hint.rcms-hint--warning { color: var(--md-sys-color-warning); }
 /* Horizontal-flex row of fields. Columns align at the TOP
@@ -3334,6 +3334,7 @@ table.rcms-data .rcms-actions .rcms-btn-small,
    background — the StreamField inside provides its own tree
    visual; an outer card here just adds noise. Keep the legend
    styled so the section heading still anchors the tab. */
+.rcms-fieldset-plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .rcms-content-fieldset {
     border: none;
     padding: 0;
@@ -3423,7 +3424,7 @@ table.rcms-data .rcms-actions .rcms-btn-small,
    read as sectioned panels rather than a single jumbled
    block. */
 .rcms-page-form-subheading {
-    /* h3 is block-level so the border spans the full container
+    /* A heading is block-level so the border spans the full container
        width — that's what reads as the section divider. */
     display: block;
     margin: 32px 0 14px;
@@ -3656,10 +3657,14 @@ details.rcms-inline-panel-row[open] > summary { margin-bottom: 8px; }
         width: 240px;
         z-index: 10;
         transform: translateX(-100%);
-        transition: transform 0.2s ease;
+        /* Closed means out of the tab order too. */
+        visibility: hidden;
+        transition: transform 0.2s ease, visibility 0.2s;
         box-shadow: var(--md-sys-elevation-3);
     }
-    input#__nav_toggle:checked ~ .rcms-sidebar { transform: translateX(0); }
+    input#__nav_toggle:checked ~ .rcms-sidebar { transform: translateX(0); visibility: visible; transition: transform 0.2s ease; }
+    /* Below 16px, iOS zooms the page when a field takes focus. */
+    .rcms-admin :is(input, select, textarea):not([type="checkbox"], [type="radio"]) { font-size: 16px !important; }
     .rcms-app-main { width: 100%; }
     .rcms-nav-toggle-label {
         display: inline-flex;
@@ -3670,6 +3675,9 @@ details.rcms-inline-panel-row[open] > summary { margin-bottom: 8px; }
         border-radius: var(--md-sys-radius-md);
         cursor: pointer;
         color: var(--muted);
+        border: 0;
+        padding: 0;
+        background: transparent;
     }
     .rcms-nav-toggle-label:hover { background: var(--md-sys-color-surface-container); }
     .rcms-nav-backdrop {
@@ -3685,6 +3693,24 @@ details.rcms-inline-panel-row[open] > summary { margin-bottom: 8px; }
     .rcms-nav-toggle-label, .rcms-nav-backdrop, #__nav_toggle { display: none; }
 }
 #__nav_toggle { position: absolute; left: -9999px; }
+
+/* For screen readers only. */
+.rcms-visually-hidden {
+    position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* First tab stop: past the menu, straight to the page. */
+.rcms-skip-link {
+    position: fixed; top: 8px; left: 8px; z-index: 1000;
+    padding: 8px 16px;
+    border-radius: var(--md-sys-radius-md);
+    background: var(--md-sys-color-inverse-surface);
+    color: var(--md-sys-color-inverse-on-surface);
+    transform: translateY(-200%);
+}
+.rcms-skip-link:focus { transform: none; }
+#rcms-main:focus { outline: none; }
 
 /* ============================================================
  * #25 — Modal confirm + toast notifications.
@@ -4495,7 +4521,7 @@ select:not(.rcms-field select) {
 /* Page-form translate card layout — keeps the translate / promote
  * form from stretching across very wide viewports. */
 .rcms-page-form-translate { max-width: 920px; }
-.rcms-text-muted-soft { color: var(--md-sys-color-outline); }
+.rcms-text-muted-soft { color: var(--muted-2); }
 
 /* ============================================================
  * #325 / #314 — rcms- atomic utility layer.
@@ -4515,8 +4541,8 @@ select:not(.rcms-field select) {
  * ============================================================ */
 
 /* Type scale (raw px, matching the values already inlined). */
-.rcms-text-3xs  { font-size: 10px; }
-.rcms-text-2xs  { font-size: 11px; }
+.rcms-text-3xs  { font-size: 11px; }
+.rcms-text-2xs  { font-size: 12px; }
 .rcms-text-xs   { font-size: 12px; }
 .rcms-text-sm   { font-size: 13px; }
 .rcms-text-base { font-size: 14px; }
@@ -4530,9 +4556,9 @@ select:not(.rcms-field select) {
 .rcms-font-mono      { font-family: ui-monospace, Menlo, monospace; }
 
 /* Colour helpers (token-backed so theming still applies). `--muted` is
- * `--md-sys-color-on-surface-variant`; `--muted-2` is `--md-sys-color-outline`. */
+ * `--md-sys-color-on-surface-variant`; `--muted-2` too, as an alias. */
 .rcms-text-muted   { color: var(--md-sys-color-on-surface-variant); }
-.rcms-text-muted-2 { color: var(--md-sys-color-outline); }
+.rcms-text-muted-2 { color: var(--muted-2); }
 .rcms-text-primary { color: var(--md-sys-color-primary); }
 .rcms-text-on-surface { color: var(--md-sys-color-on-surface); }
 .rcms-text-error   { color: var(--md-sys-color-error); }
@@ -5295,7 +5321,16 @@ textarea[data-template-editor] {
     color: var(--md-sys-color-on-surface);
     border-color: var(--md-sys-color-outline-variant);
 }
+.CodeMirror .CodeMirror-linenumber,
 .CodeMirror.rcms-cm-dark .CodeMirror-linenumber { color: var(--md-sys-color-on-surface-variant); }
+/* The bundled code colours are made for a white page. */
+.CodeMirror.rcms-cm-dark .cm-comment { color: #d9a066; }
+.CodeMirror.rcms-cm-dark :is(.cm-keyword, .cm-builtin) { color: #d2a8ff; }
+.CodeMirror.rcms-cm-dark :is(.cm-atom, .cm-number) { color: #b8b5ff; }
+.CodeMirror.rcms-cm-dark :is(.cm-def, .cm-variable-2, .cm-attribute, .cm-link, .cm-header) { color: #8ec5ff; }
+.CodeMirror.rcms-cm-dark :is(.cm-variable-3, .cm-type, .cm-tag, .cm-quote) { color: #7fd8a0; }
+.CodeMirror.rcms-cm-dark :is(.cm-string, .cm-string-2, .cm-error) { color: #ffab9e; }
+.CodeMirror.rcms-cm-dark :is(.cm-meta, .cm-qualifier, .cm-bracket, .cm-hr) { color: #b7bdc9; }
 .CodeMirror.rcms-cm-dark .CodeMirror-cursor { border-left-color: var(--md-sys-color-on-surface); }
 .CodeMirror.rcms-cm-dark .CodeMirror-activeline-background { background: rgba(255, 255, 255, .04); }
 .CodeMirror.rcms-cm-dark .CodeMirror-selected { background: rgba(255, 255, 255, .13); }

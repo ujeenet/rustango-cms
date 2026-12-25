@@ -60,7 +60,7 @@ async fn setup() -> (Pool, Page) {
     let pool = Pool::connect("sqlite::memory:").await.expect("mem pool");
     let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), TestHookEvent::SCHEMA);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
     }
     let mut row = TestHookEvent { id: Auto::Unset, page_id: 7, headline: "Stored headline".into() };
     row.save(&pool).await.expect("ext row");

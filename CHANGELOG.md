@@ -8,14 +8,324 @@ Issue numbers such as `#258` in entries written before the public release
 refer to the project's earlier, private tracker, not to issues in this
 repository.
 
-## Unreleased
+## 0.6.0 — unreleased
+
+Rustango 0.99, Tera 2 and migrations engine v2. Pages that are not cached are
+served faster, the admin works by keyboard, the guides are in French, and many
+bugs are fixed, several of them security problems. This release has breaking
+changes: follow [UPGRADING.md](UPGRADING.md).
+
+### Added
+
+- The CMS migrations for Rustango's migrations engine v2, as a chain of their
+  own (app `cms`). `migrations::materialize` writes them to `cms/migrations/`
+  in a new project or one on engine v2; a project on engine v1 keeps getting
+  its v1 files. `migrations::MIGRATIONS_V2`, `migrations::sync` and
+  `migrations::materialize_v1` (for new projects on MariaDB) are new.
+- `manage cms sync` writes the CMS migrations into the project by hand. On
+  PostgreSQL it also gets each tenant ready for the switch to engine v2
+  (`migrations::prepare_switch`).
+- On engine v2, indexes on nine foreign keys that had none: on `cms_page`
+  (parent, theme, alias, language variant and share image), `cms_category`,
+  `cms_menu_item` and `cms_page_log_entry`.
+- The published guides in French, in `docs/fr/`.
+- `shared_cache::install` counts failed sign-ins in the registry database, for
+  every server together. `RCMS_TRUSTED_PROXIES` names the reverse proxies whose
+  `X-Forwarded-For` tells who the visitor is. New projects have both wired in.
+- `RCMS_DB_CONNECTIONS_PER_SITE` sets how many database connections each site
+  may use, through `tenant_pools::from_env`. New projects have it wired in.
 
 ### Changed
 
-- **Breaking:** requires `rustango` 0.71.0, which is on GitHub only, not
-  on crates.io. See UPGRADING.
-- A snapshot-only migration records the framework's new `ContentType`
-  index. It runs nothing.
+- **Breaking:** requires Rustango 0.99 (was 0.69), Tera 2.4 (was 1.20) and
+  Rust 1.94 (was 1.88).
+- **Breaking:** cookies are `Secure` unless `RUSTANGO_ENV` is `dev` or `test`,
+  as in Rustango 0.99. Set `RUSTANGO_ENV=dev` to work over plain HTTP.
+- **Breaking:** `resolver`, `tree_ops`, `Page::create_root`, the render
+  helpers and `AdminPageCtx` take
+  `rustango::tenancy::extractors::TenantScope` instead of `Tenant`.
+  `rendition_route::TenantLite` is gone.
+- **Breaking:** the bundled admin and starter-theme templates use Tera 2
+  syntax. Their macros are components: `widget.render`,
+  `inline_panel.render`, `breadcrumbs.render`, and `ui.card`, `ui.date` and
+  `ui.button` in the starter themes. The port also covers the scheduled-pages
+  report, custom widget tabs in the page editor, templates in
+  `templates_tenants/` that extend one another, and theme listings of child
+  pages without page-builder fields.
+- Pages that are not cached are served faster: a page view reads page types,
+  locales, access rules and schemas once instead of up to five times, and runs
+  independent queries at the same time. The home page of a new blog site takes
+  23 queries instead of 32. On PostgreSQL one visitor got about a third more
+  pages per second, and a busy server served about 8% more.
+- Single sign-on gives people only roles marked as managed. Mark the roles
+  made before the upgrade with `manage adopt-role <tenant> <name>`.
+- Browsers get HTML error pages by default, from Rustango 0.99.
+- `register_templates` adds `urlencode`, `json_encode` and `filesizeformat`,
+  which Tera 2 dropped; dates use the existing `format_date` filter.
+- In page templates, each entry of `children` always has `builder` and
+  `builder_labels`; they are empty for a page without page-builder fields.
+- New sites from `rcms new` use migrations engine v2. They get
+  `RUSTANGO_ENV=dev` in `.env`, and their CSRF cookie is plain only on the
+  `dev` and `test` tiers. They load `.env` with
+  `rustango::env::load_dotenv()` and no longer depend on `dotenvy`.
+
+### Fixed
+
+- A site starts with `RUSTANGO_ENV=prod` on Rustango 0.99, which refuses to
+  count failed sign-ins in one process. An existing site adds a line to its
+  `main.rs`, see UPGRADING.
+- A site under a path, such as `example.com/acme`, keeps its visitors there:
+  the sign-in redirect and the links of its pages lost the path, and signing
+  in as a member, a page password or a change of the admin's language led to
+  an address with the path twice.
+- **Security:** deleting pages from the list keeps their aliases as private as
+  the page was. An alias with a looser rule of its own, or one whose page was
+  private by its type, gets the stricter rule. The alias also keeps the
+  translations, the search-engine settings and the share card.
+- **Security:** a "Page link" block no longer shows the title or the address of
+  a page that isn't public. A link to a private page shows only the editor's
+  own label. Its address is right on a site under a path or a hostname.
+- **Security:** the breadcrumbs and menus leave out pages the visitor can't
+  open, and page lists use the title of the page an alias shows.
+- **Security:** private pages are sent with `Cache-Control: private, no-store`,
+  so that a CDN doesn't keep one visitor's copy for all. The cookie a page
+  password earns is `Secure` in production.
+- **Security:** file collections stay hidden when their access rules can't be
+  read. The CMS's own cache headers are ignored when a client sends them.
+- An edited page is purged from the cache at every address it answers: its
+  aliases, the short address on a hostname of its own, and with a slash at the
+  end. A page made while the menu or the access rules could not be read isn't
+  cached. The JSON view of a page is cached like the page.
+- A redirect rule that beats a page works on a hostname that serves one page
+  as its home, and under a language prefix.
+- The page-password form is in the language of the page, and works when the
+  public site is mounted under a prefix.
+- An alias shows its page's tags, categories, widgets, snippets, template and
+  share card, and an alias of a draft goes live with it.
+- The admin is easier to read and works by keyboard: buttons, the current menu
+  item and muted text have enough contrast in light and dark; every field is
+  tied to its label; a "Skip to content" link comes first; the phone menu
+  opens and closes from the keyboard. Each screen has one main heading.
+- **Security:** once a page is private, changing who sees it needs the publish
+  right. So does moving it out from under a private page. The edit right was
+  enough, so an Editor who may not publish could make a private page public.
+  The MCP tools `set_page_privacy` and `move_page` follow the same rule.
+- **Security:** deactivating a user deletes their MCP keys for good; they
+  worked again once the account was activated. Activating an account deletes
+  the keys it still has from an earlier version.
+- **Security:** changing categories needs the same rights as changing pages:
+  add, edit or delete. Anyone who could open the admin could do it, a Viewer
+  too. The MCP tool `upsert_category` follows the same rule.
+- **Security:** the dashboard and the admin search name only the pages, library
+  items and files a person may open. The traffic figures and the reports under
+  `/cms-admin/report/` need the right to see the history, as their menu does.
+  Admin access alone was enough for all of them.
+- **Security:** someone who may only look at a page no longer locks it by
+  opening it, which kept Editors from saving for up to half an hour.
+- **Security:** every CSV export marks a cell that starts like a formula, so a
+  page title can't run one in a spreadsheet; only form submissions did.
+- When another editor takes over a page, the editor says so and keeps the
+  unsaved text on the screen; it reloaded and lost it. Autosave no longer
+  empties a draft's title while a new one is typed, and a reminder sent before
+  a scheduled page goes live no longer undoes an edit saved meanwhile.
+- Workflow and page-subscription mail reaches people who signed up themselves
+  or came through single sign-on, and stops when an account is deactivated.
+- Pinned search results: an unknown page ID or a description that is too long
+  is refused with a message and the saved list stays; it was lost. Descriptions
+  stay with their page when the first one is empty.
+- Admin search finds files again, and lists pages with the words in their title
+  before pages that only mention them.
+- Reports: aging pages can show every status, and the scheduled export has
+  plain dates.
+- Analytics: editor previews are not counted as visits, days without visits
+  stay on the chart, and "Active now" counts every hostname of a site.
+  `analytics::presence_count` takes the site's slug instead of a hostname.
+- On a hostname that serves one page, links in rich text and in library
+  templates, the feeds and the admin's "View live" links lead to addresses that
+  hostname serves. Feeds follow the publish and expiry dates to the minute.
+- A page without an SEO title shows its own title in the browser tab, on new
+  sites and on pages made with the page-type builder. In an existing site's
+  templates, replace `page.seo_title | default(value=page.title)` with
+  `{% if page.seo_title %}…{% else %}…{% endif %}`.
+- **Security:** a slug, file name or collection name with a quote in it could
+  run a script when someone clicked **Delete** in the Library, the forms, the
+  media list or the collections. The question before deleting a page type,
+  which never appeared, does now.
+- Page-type builder: a new label no longer changes the key of a saved field,
+  which hid the field's content on every page. A field that is removed and
+  added again gets its content back. Groups in two flexible zones no longer
+  replace each other; publishing refuses such a clash, and a double underscore
+  in the key of a field inside a group or a component.
+- A page type with a draft can be deleted, and so can a library item with
+  translations or revisions, or one that pages link to.
+- Library: a slug that is already taken gets a message instead of a server
+  error, reverting keeps the current slug when the old one is taken, and a CSV
+  file saved by Excel imports.
+- Categories: a move that is refused changes nothing, and a move can't give two
+  neighbours the same slug. Names without Latin letters get numbered slugs.
+- Site theme: **Restore previous look** also brings back the template of each
+  page type; pages answered with an error without it. A package that is refused
+  no longer replaces the look to go back to, and a package may use the
+  components of the site it is installed on.
+- Templates: a change made in the admin shows at once. A template that others
+  extend or include can't be removed, and a bad name for a new one says so.
+- Administrators and Editors can delete a site setting. A value that is too
+  long for its field is refused with the reason, not a server error.
+- The page-password and member sign-in forms keep the query string of the page
+  they return to.
+- Reverting a page restores its body, tags, categories, theme and share image,
+  not only its title, SEO and status; the comparison of two revisions shows
+  them too. What the page holds is saved as a revision first if none has it.
+  Revisions saved before this version have no body: reverting to one leaves
+  the body as it is and says so (`content_restored` in the MCP tool
+  `revert_page`).
+- Deleting a form keeps its submissions readable, as the dialog promised: the
+  Forms screen lists deleted forms with their submissions and a **Restore**
+  button. The form itself leaves the site, and a new form may take its slug.
+  Forms deleted before this version stay gone. `Snippet` has a new field,
+  `deleted_at` (a new migration).
+- An old address in another language (`/fr/old-page`) redirects like the plain
+  one, and stays in that language. On a hostname that serves one branch of the
+  tree, language links and redirects lead to addresses that hostname serves.
+- **Security:** where a page type asks for re-approval, an Editor's translation
+  of a live page waits for the review like any other change; it went live at
+  once. The reviewer sees it in the editor, under its language, and the MCP
+  tool `upsert_translations` answers `held_for_review`.
+- **Security:** an alias is hidden while its source is: a 404 when the source is
+  not public, and the source's own login or password when it has one. Menus,
+  search, the sitemap and the API leave it out as they do the source. It showed
+  the source's content to everyone. If the source is deleted, the pages its
+  aliases become keep its restriction.
+- An alias page shows its source's translations, and copying a page copies its
+  translations.
+- Moving a page, alone or in bulk, keeps its old address working with a
+  permanent redirect, as renaming it does; so do the public pages below it.
+- The "no access" page shows its own subtitle; its block had the wrong name.
+- On PostgreSQL with one schema per tenant, the server starts again. It
+  creates its helper tables with the registry's login: since Rustango 0.66 a
+  tenant's own login may not create tables.
+- Sites made with `rcms new` link articles and parent pages to their full
+  address. A link from a home page that is not at `/` gave a 404.
+- The admin's snippet list no longer names a `word_count` column that never
+  existed.
+- **Security:** a menu link can't be a `javascript:` or `data:` address any
+  more, in the original or a translation; one already stored shows as text.
+- **Security:** the JSON API, menus and the sitemap drop a page the moment it
+  expires, as the page's own address does. They kept it, with its full content,
+  until the next schedule sweep. A page past its go-live time appears at once.
+- **Security:** a member's API token ends with a sign-out everywhere or a
+  deactivated account, like the session cookie.
+- **Security:** a page under review, or being edited by someone else, can't be
+  changed through its translations, in the admin or with the MCP tool
+  `upsert_translations`.
+- Aliases show the source page's current title in API lists, search and menus,
+  and its translations in the API. In the sitemap an alias no longer joins the
+  source's language links, which also hid the source's translated addresses.
+- An unknown `?lang=` code is ignored. It overrode `/fr/` in the address and
+  was remembered for a year. In `LocaleMode::Path` the language switcher's
+  link to the default language works.
+- Locales: a code can't be used twice, and the default locale can't be unticked
+  or switched off, which left the site without one.
+- Menus: a taken or too long slug, and an item for a deleted page, give a
+  message instead of a server error. Cloning a menu keeps its translations, and
+  so does saving twice in the builder after adding an item. "Generate from menu
+  pages" leaves the labels empty, so items follow the page titles.
+- Saving a translation moves the page's `updated_at`, so API clients that poll
+  see it. A translation of only spaces counts as empty.
+- `/api/v2/search/` puts promoted pages first, as documented.
+- An origin in `RCMS_API_CORS_ORIGINS` may end in a slash.
+- **Security:** deactivating a user ends their sessions for good: activating the account
+  again brought back every session it had.
+- **Security:** changing who can see a page removes it and the pages under it from the page
+  cache and the CDN, in the admin and with the MCP tool `set_page_privacy`. A
+  page made private was still served from there until it expired.
+- **Security:** the permissions overview needs the right to see roles, as its menu link did.
+- Deleting a role no longer fails halfway, leaving the role without its people
+  and permissions. Its page and folder permissions go with it; a role that a
+  workflow step uses is kept, and a message names the workflow.
+- A username, email, role name or sign-in provider slug that is taken is
+  refused with a message, not an error page.
+- You can no longer deactivate your own account or take away its superuser
+  access by mistake.
+- Email addresses are stored in lower case and found whatever their capitals.
+  Members whose address was saved with capitals could not sign in with it, and
+  could sign up a second time.
+- A password set in the user form is kept exactly as typed, spaces included,
+  and has at least 8 characters. It is in the security log, and lifts the lock
+  after too many failed sign-ins.
+- Changing your own password keeps you signed in; only your other sessions end.
+- The link in the email that confirms a new address works: it had no site
+  address in it.
+- Sign-up accepts addresses longer than 64 characters, refuses ones that are
+  not addresses, and keeps the whole address of the page to go back to.
+- The security log opens when it has more than one page.
+- A password-reset request finds the account when spaces were typed around the
+  username.
+- No MCP key is made for a user that does not exist.
+
+## 0.5.1 — unreleased
+
+The MCP server now covers most of what the admin does. Agents can take a
+page through review; move, copy, schedule and revert pages; create page
+types and move a page onto another type; manage redirects, media,
+Library items, forms and categories; and delete pages and media.
+Renaming a page through MCP reports the redirects it made.
+
+### Added
+
+- MCP tools `submit_for_review`, `approve_review`, `reject_review` and
+  `cancel_review`: the admin's review rules, page log and reviewer email,
+  acting as the key's user. `publish_page` on a page type with a review
+  workflow now points at `submit_for_review`. A new built-in skill,
+  `cms-review`, grants the approve and reject tools; `cms-write` gains
+  submit and cancel.
+- MCP tools `create_page_type` and `update_page_type` (admin-made types,
+  with the page-type form's checks), `change_page_type` (keeps the page's
+  id, URL, template override and history; checks placement; names the
+  fields the old type stored in `dropped`) and `delete_page` (the admin's
+  rules: not while archived, with children, or serving a hostname). New
+  built-in skills `cms-structure` and `cms-delete` grant them.
+  `list_page_types` marks which types are `editable`.
+- `PageTypeHandler::drop_extension`: removes a page's extension row when
+  the page changes type. `#[derive(PageType)]` implements it; a
+  hand-written handler keeps the default, which refuses the change while
+  the page has stored fields.
+- `get_page` returns the page's review state under `workflow`: the
+  current step, the reviewer role, and whether the key's user may decide
+  it.
+- MCP page lifecycle tools in `cms-write`: `move_page`, `clone_page`,
+  `schedule_page`, `list_page_revisions`, `revert_page`, `preview_link`
+  (a one-hour draft link) and `set_page_privacy`.
+- MCP redirect tools `list_redirects`, `upsert_redirect` and
+  `delete_redirect`, in a new `cms-redirects` skill.
+- MCP media tools `update_media`, `replace_media` (keeps the item's id),
+  `list_unused_media` and `upsert_collection`, in a new `cms-media`
+  skill; `delete_media` joins `cms-delete` and refuses an item in use
+  unless forced.
+- MCP Library and form tools: `get_library_item` (with revisions and
+  translations) and `list_forms` in a new `cms-library` skill;
+  `revert_library_item`, `publish_form`, `upsert_category` and
+  `set_page_categories` in a new `cms-content` skill; and
+  `list_form_submissions` in a new `cms-forms-data` skill. `cms-read`
+  gains `list_taxonomies`, and `list_snippets` takes `folder_path` and
+  `offset`.
+
+### Fixed
+
+- MCP `update_page` reports the redirects a slug change created
+  (`redirects_created`), as the admin does after a rename.
+- Reverting a page in the admin now applies the same rules as saving
+  it: refused while the page is in review or locked by another editor,
+  and a revert that would put the page live needs the publish
+  permission (or, on a type with a review workflow, goes through
+  review).
+- Moving a page to the top level refuses a page type that names allowed
+  parents, and moving under a page that doesn't exist answers 404.
+- Force-deleting a media item that is a page's share image or a
+  category's image no longer fails with a database error: those
+  references are cleared first.
+- `serde_json` 1.0.157 and `aws-smithy-json` 0.62.7 in the lockfile, for
+  RUSTSEC-2026-0649, -0650, -0659 and -0661.
 
 ## 0.5.0 — 2026-11-24
 
@@ -71,6 +381,8 @@ to end, and the Rustango-CMS logo in the admin.
 
 ### Security
 
+- The page-password form no longer shows the title of any page to anyone who
+  types its number, and wrong guesses are limited per page and address.
 - Requires `ammonia` 4.2.5, which fixes a mutation XSS through embedded
   SVG and MathML (RUSTSEC-2026-0533) in the HTML sanitizer that rich text
   and raw HTML go through.

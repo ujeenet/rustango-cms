@@ -15,79 +15,16 @@ use crate::log_err::LogErr as _;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query};
-use axum::http::request::Parts;
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use rustango::core::Column as _;
-use rustango::extractors::TenantContext;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::{Auto, FetcherPool as _};
-use rustango::tenancy::{DefaultTenantDb, OrgResolver as _};
 
 use crate::media::Media;
 use crate::rendition::{apply, MediaRendition};
-
-/// Lightweight `(org, pool)` pair for the rendition routes. The
-/// framework's [`Tenant`](rustango::extractors::Tenant) extractor EAGERLY acquires a pool
-/// connection at extractor time and holds it for the entire
-/// handler lifetime (`extractors/tenant.rs:236–240` — the
-/// `database_acquire(&org)` call). With `max_connections = 4` on
-/// the tenant pool that capped concurrent rendition requests at 4
-/// — every 5th request blocked at the extractor until one of the
-/// in-flight handlers (which can take 100–500 ms for a cold
-/// image resize) returned its connection. The stress test
-/// reproduced this: 4 concurrent → all ok; 5+ → every request
-/// timed out at the pool acquire window.
-///
-/// This extractor resolves the same `(org, pool)` pair through
-/// the same `TenantContext` path as `Tenant`, but stops short of
-/// the `database_acquire` step. Rendition handlers only ever call
-/// `tenant.pool()` (every `fetch` / `insert` internally
-/// acquires + releases) — they NEVER need a long-lived connection
-/// — so dropping the held conn is purely a win.
-pub struct TenantLite {
-    pub org: rustango::tenancy::Org,
-    pool: rustango::sql::Pool,
-}
-
-impl<S> axum::extract::FromRequestParts<S> for TenantLite
-where
-    S: Send + Sync,
-{
-    type Rejection = (StatusCode, &'static str);
-
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        // `DefaultTenantDb` is the framework's active-feature alias
-        // — `sqlx::Postgres` on PG builds, `sqlx::Sqlite` on sqlite
-        // builds, etc. Whichever variant the host's
-        // `Builder::serve` inserted into request extensions is the
-        // one we look up here.
-        let ctx = parts
-            .extensions
-            .get::<Arc<TenantContext<DefaultTenantDb>>>()
-            .cloned()
-            .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "tenant context missing"))?;
-        let org = ctx
-            .resolver
-            .resolve(parts, &ctx.pools.registry_pool())
-            .await
-            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "tenant resolve failed"))?
-            .ok_or((StatusCode::NOT_FOUND, "tenant not found"))?;
-        let pool = ctx
-            .pools
-            .scoped_pool_dyn(&org)
-            .await
-            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "tenant pool unavailable"))?;
-        Ok(TenantLite { org, pool })
-    }
-}
-
-impl TenantLite {
-    pub fn pool(&self) -> &rustango::sql::Pool {
-        &self.pool
-    }
-}
 
 /// Mount on a tenant-aware router:
 /// ```ignore
@@ -124,8 +61,8 @@ pub fn router() -> Router {
 /// permissions can change without changing the bytes — we want
 /// browsers to recheck within a reasonable window.
 async fn serve_raw(
-    tenant: TenantLite,
-    rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
+    tenant: TenantScope,
+    rustango::tenancy::extractors::SessionUser(session_user): rustango::tenancy::extractors::SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     Path(media_id): Path<i64>,
 ) -> Response {
@@ -259,7 +196,7 @@ fn harden_media_headers(headers: &mut axum::http::HeaderMap, mime: &str, filenam
 /// sits behind a view restriction: `Ok(true)` means the viewer passed a
 /// restriction, so the response must not reach a shared cache.
 async fn check_collection_restriction(
-    tenant: &TenantLite,
+    tenant: &TenantScope,
     media: &Media,
     viewer: Option<&rustango::tenancy::auth::User>,
 ) -> Result<bool, Response> {
@@ -340,8 +277,8 @@ struct RenditionQuery {
 }
 
 async fn serve(
-    tenant: TenantLite,
-    rustango::extractors::SessionUser(session_user): rustango::extractors::SessionUser,
+    tenant: TenantScope,
+    rustango::tenancy::extractors::SessionUser(session_user): rustango::tenancy::extractors::SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     Path((filter_spec, media_id)): Path<(String, i64)>,
     Query(query): Query<RenditionQuery>,
@@ -558,7 +495,7 @@ fn too_many_sizes() -> Response {
 /// [`crate::rendition::max_unsigned_variants`] renditions, so an unsigned
 /// anonymous request may not add another (#643). A failed count
 /// lets the request through rather than breaking images.
-async fn variant_cap_reached(tenant: &TenantLite, media: &Media) -> bool {
+async fn variant_cap_reached(tenant: &TenantScope, media: &Media) -> bool {
     use rustango::sql::CounterPool as _;
     match MediaRendition::objects()
         .where_(MediaRendition::content_hash.eq(media.content_hash.clone()))
@@ -577,11 +514,11 @@ async fn variant_cap_reached(tenant: &TenantLite, media: &Media) -> bool {
 /// concurrent misses for one rendition wait for the first instead of each
 /// decoding the original.
 static GENERATING: std::sync::Mutex<
-    Option<std::collections::HashMap<String, std::sync::Weak<rustango::__private_runtime::tokio::sync::Mutex<()>>>>,
+    Option<std::collections::HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 > = std::sync::Mutex::new(None);
 
 /// The lock for one rendition key, shared by everyone generating it.
-fn generation_lock(key: String) -> Arc<rustango::__private_runtime::tokio::sync::Mutex<()>> {
+fn generation_lock(key: String) -> Arc<tokio::sync::Mutex<()>> {
     let mut g = GENERATING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let map = g.get_or_insert_with(Default::default);
     if let Some(lock) = map.get(&key).and_then(std::sync::Weak::upgrade) {
@@ -589,7 +526,7 @@ fn generation_lock(key: String) -> Arc<rustango::__private_runtime::tokio::sync:
     }
     // Drop entries whose generation has finished, so the map stays small.
     map.retain(|_, w| w.strong_count() > 0);
-    let lock = Arc::new(rustango::__private_runtime::tokio::sync::Mutex::new(()));
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
     map.insert(key, Arc::downgrade(&lock));
     lock
 }
@@ -597,19 +534,19 @@ fn generation_lock(key: String) -> Arc<rustango::__private_runtime::tokio::sync:
 /// How many renditions may be decoded at once, process-wide. Each decode
 /// holds the source file and a full bitmap — tens of MB for a large photo
 /// — so an unbounded burst of cold thumbnails could exhaust memory.
-fn decode_permits() -> &'static rustango::__private_runtime::tokio::sync::Semaphore {
-    static PERMITS: std::sync::OnceLock<rustango::__private_runtime::tokio::sync::Semaphore> =
+fn decode_permits() -> &'static tokio::sync::Semaphore {
+    static PERMITS: std::sync::OnceLock<tokio::sync::Semaphore> =
         std::sync::OnceLock::new();
     PERMITS.get_or_init(|| {
         let n = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
-        rustango::__private_runtime::tokio::sync::Semaphore::new(n.max(2))
+        tokio::sync::Semaphore::new(n.max(2))
     })
 }
 
 /// [`generate`], once per rendition: a request that finds another already
 /// generating the same rendition waits for it and serves its result.
 async fn generate_once(
-    tenant: &TenantLite,
+    tenant: &TenantScope,
     media: &Media,
     pipeline: &crate::rendition::FilterPipeline,
     canonical_spec: &str,
@@ -656,7 +593,7 @@ async fn generate_once(
 /// have to re-read from disk to serve the request that triggered
 /// the generate).
 async fn generate(
-    tenant: &TenantLite,
+    tenant: &TenantScope,
     media: &Media,
     pipeline: &crate::rendition::FilterPipeline,
     canonical_spec: &str,
@@ -699,7 +636,7 @@ async fn generate(
         height: i32,
     }
     let blocking: Result<Blocking, String> =
-        rustango::__private_runtime::tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             let img =
                 image::load_from_memory(&src_bytes).map_err(|e| format!("decode source: {e}"))?;
             let resized = apply(&img, pipeline.geometric, focal);
@@ -806,9 +743,9 @@ async fn user_in_any_role(
         return false;
     };
     use rustango::sql::FetcherPool as _;
-    let memberships: Vec<rustango::tenancy::permissions::UserRole> =
-        match rustango::tenancy::permissions::UserRole::objects()
-            .where_(rustango::tenancy::permissions::UserRole::user_id.eq(user_id))
+    let memberships: Vec<rustango::auth::permissions::UserRole> =
+        match rustango::auth::permissions::UserRole::objects()
+            .where_(rustango::auth::permissions::UserRole::user_id.eq(user_id))
             .fetch(pool)
             .await
         {

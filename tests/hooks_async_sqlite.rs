@@ -21,7 +21,7 @@ rustango_cms::register_after_publish_page!(panics);
 fn records<'a>(ctx: HookCtx<'a>, page: &'a Page) -> HookFuture<'a, ()> {
     Box::pin(async move {
         // The pool is usable from the hook.
-        let ok = rustango::sql::raw_execute_pool(ctx.pool, "SELECT 1", Vec::new()).await.is_ok();
+        let ok = rustango::sql::raw_execute_pool("SELECT 1", Vec::new(), ctx.pool).await.is_ok();
         SEEN.lock().unwrap().push(format!("{}:{}:{:?}:{ok}", ctx.tenant, page.title, ctx.user_id));
     })
 }

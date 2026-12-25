@@ -15,17 +15,10 @@ use rustango_cms::api::tree::{tree_inner, TreeQuery, DEFAULT_DEPTH, MAX_DEPTH};
 /// A plain authenticated, non-superuser viewer — enough to clear a
 /// `login` restriction and nothing more.
 fn signed_in_user() -> rustango::tenancy::auth::User {
-    rustango::tenancy::auth::User {
-        id: rustango::sql::Auto::Set(1),
-        username: "member".to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: false,
-        active: true,
-        created_at: chrono::Utc::now(),
-        data: serde_json::json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    {
+        let mut u = rustango::tenancy::auth::User::new("member".to_owned(), String::new());
+        u.id = rustango::sql::Auto::Set(1);
+        u
     }
 }
 

@@ -75,10 +75,11 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body class="rcms-admin">
+    <a class="rcms-skip-link" href="#rcms-main">{{ "Skip to content" | translate(locale=LANG) }}</a>
     <input type="checkbox" id="__nav_toggle" hidden>
     <label for="__nav_toggle" class="rcms-nav-backdrop"></label>
 
-    <aside class="rcms-sidebar">
+    <aside class="rcms-sidebar" id="rcms-sidebar" aria-label="{{ "Main menu" | translate(locale=LANG) }}">
         <div class="rcms-sidebar-brand has-logo">
             {#- The site's mark and name: the logo uploaded under Settings →
                 Branding, else the Rustango CMS icon (light or dark with the
@@ -91,7 +92,7 @@
                 <img src="/cms-admin/static/brand/icon-dark.png?v={{ cms_asset_version() }}" alt="" class="rcms-brand-for-dark" width="36" height="36">
                 {%- endif %}
             </a>
-            <h1>{{ site_name | default(value="Rustango CMS") }}</h1>
+            <div class="rcms-sidebar-brand-name">{{ site_name | default(value="Rustango CMS") }}</div>
             {# #271 — collapse / expand toggle. Sits at the top of
                the sidebar (right of the brand); clicking shrinks the
                sidebar to an icons-only rail
@@ -127,7 +128,7 @@
                clipped. It spans the rail width and scrolls itself. #}
             <div data-search-dropdown class="rcms-sidebar-search-dropdown" style="display: none;"></div>
         </div>
-        <nav class="rcms-sidebar-nav">
+        <nav class="rcms-sidebar-nav" aria-label="{{ "Main menu" | translate(locale=LANG) }}">
             {# Sidebar gating (#33): a link renders when one of the
                following is true —
                  1. `sidebar_gating` is false (anon flows / handlers
@@ -138,21 +139,21 @@
                When false, the item is omitted from the DOM entirely. #}
             <div class="rcms-sidebar-section">{{ "Content" | translate(locale=LANG) }}</div>
             {% if not sidebar_gating or user_is_superuser or "cms_page.view" in allowed_resources %}
-            <a href="{{ url(name='rcms-admin:pages:list') }}" class="rcms-sidebar-link{% if active_tab == "pages" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:pages:list') }}" class="rcms-sidebar-link{% if active_tab == "pages" %} active{% endif %}"{% if active_tab == "pages" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">article</span> {{ "Pages" | translate(locale=LANG) }}
             </a>
             {% endif %}
             {# #557 — Taxonomies (categories + custom vocabularies). #}
-            <a href="{{ url(name='rcms-admin:taxonomies:list') }}" class="rcms-sidebar-link{% if active_tab == "taxonomies" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:taxonomies:list') }}" class="rcms-sidebar-link{% if active_tab == "taxonomies" %} active{% endif %}"{% if active_tab == "taxonomies" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">category</span> {{ "Taxonomies" | translate(locale=LANG) }}
             </a>
             {% if not sidebar_gating or user_is_superuser or "cms_library.view" in allowed_resources %}
-            <a href="{{ url(name='rcms-admin:library:list') }}" class="rcms-sidebar-link{% if active_tab == "library" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:library:list') }}" class="rcms-sidebar-link{% if active_tab == "library" %} active{% endif %}"{% if active_tab == "library" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">library_books</span> {{ "Library" | translate(locale=LANG) }}
             </a>
             {# FB-03 (#536) — dedicated Forms area: its own list with per-form
                submission counts (forms stay snippet-backed underneath). #}
-            <a href="/cms-admin/forms" class="rcms-sidebar-link{% if active_tab == "forms" %} active{% endif %}">
+            <a href="/cms-admin/forms" class="rcms-sidebar-link{% if active_tab == "forms" %} active{% endif %}"{% if active_tab == "forms" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">dynamic_form</span> {{ "Forms" | translate(locale=LANG) }}
             </a>
             {% endif %}
@@ -172,43 +173,43 @@
                     <span class="material-symbols-rounded rcms-sidebar-group-chevron">expand_more</span>
                 </summary>
                 <div class="rcms-sidebar-group-items">
-                    <a href="{{ url(name='rcms-admin:media:list') }}" class="rcms-sidebar-link{% if active_tab == "media" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:media:list') }}" class="rcms-sidebar-link{% if active_tab == "media" %} active{% endif %}"{% if active_tab == "media" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">photo_library</span> {{ "All media" | translate(locale=LANG) }}
                     </a>
-                    <a href="{{ url(name='rcms-admin:media:unused') }}" class="rcms-sidebar-link{% if active_tab == "media-unused" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:media:unused') }}" class="rcms-sidebar-link{% if active_tab == "media-unused" %} active{% endif %}"{% if active_tab == "media-unused" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">cleaning_services</span> {{ "Unused" | translate(locale=LANG) }}
                     </a>
                 </div>
             </details>
             {% endif %}
             {% if not sidebar_gating or user_is_superuser or "cms_document.view" in allowed_resources %}
-            <a href="{{ url(name='rcms-admin:documents:list') }}" class="rcms-sidebar-link{% if active_tab == "documents" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:documents:list') }}" class="rcms-sidebar-link{% if active_tab == "documents" %} active{% endif %}"{% if active_tab == "documents" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">description</span> {{ "Documents" | translate(locale=LANG) }}
             </a>
             {% endif %}
 
             <div class="rcms-sidebar-section">{{ "Site" | translate(locale=LANG) }}</div>
             {% if not sidebar_gating or user_is_superuser or "cms_redirect.view" in allowed_resources %}
-            <a href="{{ url(name='rcms-admin:redirects:list') }}" class="rcms-sidebar-link{% if active_tab == "redirects" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:redirects:list') }}" class="rcms-sidebar-link{% if active_tab == "redirects" %} active{% endif %}"{% if active_tab == "redirects" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">swap_horiz</span> {{ "Redirects" | translate(locale=LANG) }}
             </a>
             {% endif %}
             {# Gated on the same codename the handler enforces, so the link
                never leads somewhere the click is refused. #}
             {% if not sidebar_gating or user_is_superuser or "cms_notification.manage" in allowed_resources %}
-            <a href="/cms-admin/notifications" class="rcms-sidebar-link{% if active_tab == "notifications" %} active{% endif %}">
+            <a href="/cms-admin/notifications" class="rcms-sidebar-link{% if active_tab == "notifications" %} active{% endif %}"{% if active_tab == "notifications" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">notifications</span> {{ "Notifications" | translate(locale=LANG) }}
             </a>
             {% endif %}
             {# Gated on the same codename the handler enforces, so the link
                never leads somewhere the click is refused. #}
             {% if not sidebar_gating or user_is_superuser or "cms_site.manage" in allowed_resources %}
-            <a href="/cms-admin/sites" class="rcms-sidebar-link{% if active_tab == "sites" %} active{% endif %}">
+            <a href="/cms-admin/sites" class="rcms-sidebar-link{% if active_tab == "sites" %} active{% endif %}"{% if active_tab == "sites" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">language</span> {{ "Sites" | translate(locale=LANG) }}
             </a>
             {% endif %}
             {% if not sidebar_gating or user_is_superuser or "cms_navigation_menu.view" in allowed_resources %}
-            <a href="{{ url(name='rcms-admin:navigation:list') }}" class="rcms-sidebar-link{% if active_tab == "navigation" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:navigation:list') }}" class="rcms-sidebar-link{% if active_tab == "navigation" %} active{% endif %}"{% if active_tab == "navigation" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">menu</span> {{ "Navigation" | translate(locale=LANG) }}
             </a>
             {% endif %}
@@ -221,7 +222,7 @@
                land on the report without having to expand the
                group. #}
             {% if not sidebar_gating or user_is_superuser or "cms_history.view" in allowed_resources %}
-            {% set reports_active = active_tab is starting_with("reports") or active_tab is starting_with("report:") %}
+            {% set reports_active = active_tab is starting_with(pat="reports") or active_tab is starting_with(pat="report:") %}
             <details class="rcms-sidebar-group{% if reports_active %} active{% endif %}"
                      data-sidebar-group="reports"
                      {% if reports_active %}open{% endif %}>
@@ -231,30 +232,30 @@
                     <span class="material-symbols-rounded rcms-sidebar-group-chevron">expand_more</span>
                 </summary>
                 <div class="rcms-sidebar-group-items">
-                    <a href="/cms-admin/analytics" class="rcms-sidebar-link{% if active_tab == "analytics" %} active{% endif %}">
+                    <a href="/cms-admin/analytics" class="rcms-sidebar-link{% if active_tab == "analytics" %} active{% endif %}"{% if active_tab == "analytics" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">monitoring</span> {{ "Analytics" | translate(locale=LANG) }}
                     </a>
-                    <a href="{{ url(name='rcms-admin:reports:aging') }}" class="rcms-sidebar-link{% if active_tab == "reports" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:reports:aging') }}" class="rcms-sidebar-link{% if active_tab == "reports" %} active{% endif %}"{% if active_tab == "reports" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">hourglass_top</span> {{ "Aging pages" | translate(locale=LANG) }}
                     </a>
-                    <a href="{{ url(name='rcms-admin:reports:locked-pages') }}" class="rcms-sidebar-link{% if active_tab == "reports-locked" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:reports:locked-pages') }}" class="rcms-sidebar-link{% if active_tab == "reports-locked" %} active{% endif %}"{% if active_tab == "reports-locked" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">lock_clock</span> {{ "Locked pages" | translate(locale=LANG) }}
                     </a>
-                    <a href="{{ url(name='rcms-admin:reports:workflows') }}" class="rcms-sidebar-link{% if active_tab == "reports-workflows" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:reports:workflows') }}" class="rcms-sidebar-link{% if active_tab == "reports-workflows" %} active{% endif %}"{% if active_tab == "reports-workflows" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">timeline</span> {{ "Workflow report" | translate(locale=LANG) }}
                     </a>
-                    <a href="{{ url(name='rcms-admin:reports:revisions') }}" class="rcms-sidebar-link{% if active_tab == "reports-revisions" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:reports:revisions') }}" class="rcms-sidebar-link{% if active_tab == "reports-revisions" %} active{% endif %}"{% if active_tab == "reports-revisions" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">history</span> {{ "Revision storage" | translate(locale=LANG) }}
                     </a>
-                    <a href="{{ url(name='rcms-admin:reports:scheduled') }}" class="rcms-sidebar-link{% if active_tab == "reports-scheduled" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:reports:scheduled') }}" class="rcms-sidebar-link{% if active_tab == "reports-scheduled" %} active{% endif %}"{% if active_tab == "reports-scheduled" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">schedule</span> {{ "Scheduled pages" | translate(locale=LANG) }}
                     </a>
-                    <a href="{{ url(name='rcms-admin:reports:search') }}" class="rcms-sidebar-link{% if active_tab == "reports-search" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:reports:search') }}" class="rcms-sidebar-link{% if active_tab == "reports-search" %} active{% endif %}"{% if active_tab == "reports-search" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">push_pin</span> {{ "Search promotions" | translate(locale=LANG) }}
                     </a>
                     {# #439 — registry-driven reports (register_report!). #}
                     {% for r in registered_reports | default(value=[]) %}
-                        <a href="/cms-admin/report/{{ r.slug }}" class="rcms-sidebar-link{% if active_tab == "report:" ~ r.slug %} active{% endif %}">
+                        <a href="/cms-admin/report/{{ r.slug }}" class="rcms-sidebar-link{% if active_tab == "report:" ~ r.slug %} active{% endif %}"{% if active_tab == "report:" ~ r.slug %} aria-current="page"{% endif %}>
                             <span class="material-symbols-rounded">{{ r.icon | default(value="summarize") }}</span> {{ r.title | translate(locale=LANG) }}
                         </a>
                     {% endfor %}
@@ -280,28 +281,28 @@
                 </summary>
                 <div class="rcms-sidebar-group-items">
                     {% if not sidebar_gating or user_is_superuser or "cms_history.view" in allowed_resources %}
-                    <a href="{{ url(name='rcms-admin:history') }}" class="rcms-sidebar-link{% if active_tab == "history" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:history') }}" class="rcms-sidebar-link{% if active_tab == "history" %} active{% endif %}"{% if active_tab == "history" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">history</span> {{ "History" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
                     {% if not sidebar_gating or user_is_superuser or "cms_workflow.view" in allowed_resources %}
-                    <a href="{{ url(name='rcms-admin:workflows:list') }}" class="rcms-sidebar-link{% if active_tab == "workflows" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:workflows:list') }}" class="rcms-sidebar-link{% if active_tab == "workflows" %} active{% endif %}"{% if active_tab == "workflows" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">approval</span> {{ "Workflows" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
                     {% if not sidebar_gating or user_is_superuser or "cms_locale.view" in allowed_resources %}
-                    <a href="{{ url(name='rcms-admin:locales:list') }}" class="rcms-sidebar-link{% if active_tab == "locales" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:locales:list') }}" class="rcms-sidebar-link{% if active_tab == "locales" %} active{% endif %}"{% if active_tab == "locales" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">language</span> {{ "Locales" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
                     {% if not sidebar_gating or user_is_superuser or "cms_page_type.view" in allowed_resources %}
-                    <a href="{{ url(name='rcms-admin:page-types') }}" class="rcms-sidebar-link{% if active_tab == "page-types" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:page-types') }}" class="rcms-sidebar-link{% if active_tab == "page-types" %} active{% endif %}"{% if active_tab == "page-types" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">category</span> {{ "Page types" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
                     {# #563 — components library, Developer-gated (same codename as the field builder). #}
                     {% if not sidebar_gating or user_is_superuser or "cms_page_type.build" in allowed_resources %}
-                    <a href="{{ url(name='rcms-admin:components:index') }}" class="rcms-sidebar-link{% if active_tab == "components" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:components:index') }}" class="rcms-sidebar-link{% if active_tab == "components" %} active{% endif %}"{% if active_tab == "components" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">extension</span> {{ "Components" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
@@ -326,29 +327,29 @@
                 </summary>
                 <div class="rcms-sidebar-group-items">
                     {% if not sidebar_gating or user_is_superuser or "rustango_users.view" in allowed_resources %}
-                    <a href="{{ url(name='rcms-admin:users') }}" class="rcms-sidebar-link{% if active_tab == "users" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:users') }}" class="rcms-sidebar-link{% if active_tab == "users" %} active{% endif %}"{% if active_tab == "users" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">person</span> {{ "Users" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
                     {% if not sidebar_gating or user_is_superuser or "rustango_roles.view" in allowed_resources %}
-                    <a href="{{ url(name='rcms-admin:roles') }}" class="rcms-sidebar-link{% if active_tab == "roles" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:roles') }}" class="rcms-sidebar-link{% if active_tab == "roles" %} active{% endif %}"{% if active_tab == "roles" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">key</span> {{ "Roles" | translate(locale=LANG) }}
                     </a>
                     {# #436 — read-only permission overview matrix. #}
-                    <a href="/cms-admin/permissions" class="rcms-sidebar-link{% if active_tab == "permissions" %} active{% endif %}">
+                    <a href="/cms-admin/permissions" class="rcms-sidebar-link{% if active_tab == "permissions" %} active{% endif %}"{% if active_tab == "permissions" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">grid_on</span> {{ "Permissions" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
                     {% if not sidebar_gating or user_is_superuser %}
-                    <a href="{{ url(name='rcms-admin:security-log') }}" class="rcms-sidebar-link{% if active_tab == "security-log" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:security-log') }}" class="rcms-sidebar-link{% if active_tab == "security-log" %} active{% endif %}"{% if active_tab == "security-log" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">shield_person</span> {{ "Security log" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
                     {% if not sidebar_gating or user_is_superuser or "cms_settings.view" in allowed_resources %}
-                    <a href="{{ url(name='rcms-admin:settings') }}" class="rcms-sidebar-link{% if active_tab == "settings" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:settings') }}" class="rcms-sidebar-link{% if active_tab == "settings" %} active{% endif %}"{% if active_tab == "settings" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">tune</span> {{ "Settings" | translate(locale=LANG) }}
                     </a>
-                    <a href="{{ url(name='rcms-admin:sso-providers:list') }}" class="rcms-sidebar-link{% if active_tab == "sso-providers" %} active{% endif %}">
+                    <a href="{{ url(name='rcms-admin:sso-providers:list') }}" class="rcms-sidebar-link{% if active_tab == "sso-providers" %} active{% endif %}"{% if active_tab == "sso-providers" %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">login</span> {{ "SSO Providers" | translate(locale=LANG) }}
                     </a>
                     {% endif %}
@@ -359,16 +360,16 @@
                see `admin::template_editor`. Same shape as the page-type
                builder's entry above. #}
             {% if not sidebar_gating or user_is_superuser or "cms_template.edit" in allowed_resources %}
-            <a href="{{ url(name='rcms-admin:templates:list') }}" class="rcms-sidebar-link{% if active_tab == "templates" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:templates:list') }}" class="rcms-sidebar-link{% if active_tab == "templates" %} active{% endif %}"{% if active_tab == "templates" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">code_blocks</span> {{ "Templates" | translate(locale=LANG) }}
             </a>
             {% endif %}
             {% if not sidebar_gating or user_is_superuser %}
-            <a href="{{ url(name='rcms-admin:site-theme') }}" class="rcms-sidebar-link{% if active_tab == "site-theme" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:site-theme') }}" class="rcms-sidebar-link{% if active_tab == "site-theme" %} active{% endif %}"{% if active_tab == "site-theme" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">palette</span> {{ "Site theme" | translate(locale=LANG) }}
             </a>
             {% endif %}
-            <a href="{{ url(name='rcms-admin:site-settings:list') }}" class="rcms-sidebar-link{% if active_tab == "site-settings" %} active{% endif %}">
+            <a href="{{ url(name='rcms-admin:site-settings:list') }}" class="rcms-sidebar-link{% if active_tab == "site-settings" %} active{% endif %}"{% if active_tab == "site-settings" %} aria-current="page"{% endif %}>
                 <span class="material-symbols-rounded">settings_applications</span> {{ "Site settings" | translate(locale=LANG) }}
             </a>
             {% endif %}
@@ -382,7 +383,7 @@
                     {% if items | length > 0 %}
                         <div class="rcms-sidebar-section">{{ section | translate(locale=LANG) }}</div>
                         {% for ap in items %}
-                            <a href="{{ url(name='rcms-admin:custom-page', slug=ap.slug) }}" class="rcms-sidebar-link{% if active_tab == "custom:" ~ ap.slug %} active{% endif %}">
+                            <a href="{{ url(name='rcms-admin:custom-page', slug=ap.slug) }}" class="rcms-sidebar-link{% if active_tab == "custom:" ~ ap.slug %} active{% endif %}"{% if active_tab == "custom:" ~ ap.slug %} aria-current="page"{% endif %}>
                                 <span class="material-symbols-rounded">{{ ap.icon | default(value="extension") }}</span> {{ ap.label | translate(locale=LANG) }}
                             </a>
                         {% endfor %}
@@ -414,7 +415,7 @@
                                 </a>
                             {% else %}
                                 <a href="{{ mi.href }}" class="rcms-sidebar-link"
-                                   {% if mi.href is starting_with("http") %}target="_blank" rel="noopener"{% endif %}>
+                                   {% if mi.href is starting_with(pat="http") %}target="_blank" rel="noopener"{% endif %}>
                                     <span class="material-symbols-rounded">{{ mi.icon | default(value="help") }}</span> {{ mi.label | translate(locale=LANG) }}
                                 </a>
                             {% endif %}
@@ -429,7 +430,7 @@
             {% if plugin_admin_menu_items and plugin_admin_menu_items | length > 0 %}
                 <div class="rcms-sidebar-section">{{ "Plugins" | translate(locale=LANG) }}</div>
                 {% for mi in plugin_admin_menu_items %}
-                    <a href="{{ mi.href }}" class="rcms-sidebar-link{% if active_tab == "plugin:" ~ mi.key %} active{% endif %}">
+                    <a href="{{ mi.href }}" class="rcms-sidebar-link{% if active_tab == "plugin:" ~ mi.key %} active{% endif %}"{% if active_tab == "plugin:" ~ mi.key %} aria-current="page"{% endif %}>
                         <span class="material-symbols-rounded">{{ mi.icon | default(value="extension") }}</span> {{ mi.label | translate(locale=LANG) }}
                     </a>
                 {% endfor %}
@@ -480,10 +481,10 @@
         </div>
     </aside>
 
-    <main class="rcms-app-main">
+    <main class="rcms-app-main" id="rcms-main" tabindex="-1">
         <header class="rcms-app-topbar">
             <div class="rcms-app-topbar-left">
-                <label for="__nav_toggle" class="rcms-nav-toggle-label" aria-label="{{ "Toggle navigation" | translate(locale=LANG) }}"><span class="material-symbols-rounded">menu</span></label>
+                <button type="button" class="rcms-nav-toggle-label" data-nav-toggle aria-controls="rcms-sidebar" aria-expanded="false" aria-label="{{ "Toggle navigation" | translate(locale=LANG) }}"><span class="material-symbols-rounded" aria-hidden="true">menu</span></button>
                 {# Heading slot — list/index pages use the default page
                    title; the page-editor overrides it with inline
                    breadcrumbs + status chips so the bar stays dense. #}

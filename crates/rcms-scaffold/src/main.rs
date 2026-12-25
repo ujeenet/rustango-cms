@@ -211,12 +211,15 @@ fn run(args: &[String]) -> Result<(), String> {
         &target.join(".env.example"),
         &ENV_EXAMPLE.replace("__NAME__", &name),
     )?;
-    // A ready `.env` (SQLite), so no shell has to export DATABASE_URL.
-    // Ignored by git; `.env.example` stays the documented template.
+    // A ready `.env` (SQLite, plain-HTTP cookies), so no shell has to
+    // export anything. Ignored by git; `.env.example` stays the documented
+    // template.
     write(
         &target.join(".env"),
-        "DATABASE_URL=sqlite:./var/registry.db?mode=rwc\n",
+        "DATABASE_URL=sqlite:./var/registry.db?mode=rwc\nRUSTANGO_ENV=dev\n",
     )?;
+    // Your own migrations. The runner wants the folder even when it is empty.
+    write(&target.join("migrations/.gitkeep"), "")?;
     write(&target.join(".gitignore"), GITIGNORE)?;
     write(&target.join(".cargo/config.toml"), CARGO_CONFIG)?;
 
@@ -238,7 +241,7 @@ fn run(args: &[String]) -> Result<(), String> {
     // shipped migration creates — it's the app's own model, so the app has
     // to generate its migration before the site is created.
     if template == "blog" {
-        println!("  cargo run -- makemigrations   # emits cms_article_page");
+        println!("  cargo run -- dbmigrate make   # emits cms_article_page");
     }
     println!("  cargo run -- quickstart");
     println!("\nThe first run creates the database, a `demo` site and an `admin` user");
@@ -534,7 +537,7 @@ fn print_usage() {
          Creates <parent>/<project-name>/ (default parent: current directory)\n\
          with a runnable CMS app: Cargo.toml, src/, templates/, README.md,\n\
          .env, .env.example, .gitignore, .cargo/config.toml. The CMS\n\
-         migrations are written to migrations/ when the app first starts.\n\n\
+         migrations are written to cms/migrations/ when the app first starts.\n\n\
          Templates:\n  \
            minimal (default) — HomePage + ArticlePage, no typed extension\n  \
            blog              — ArticlePage with a typed cms_article_page\n                      \

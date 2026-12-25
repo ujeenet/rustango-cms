@@ -57,24 +57,47 @@ pub(crate) fn canonical(page: &Page) -> HashMap<String, String> {
 /// (`inline__<panel>__<idx>__<field>`) and the page-builder values.
 pub(crate) async fn prefill(pool: &rustango::sql::Pool, page: &Page) -> HashMap<String, String> {
     let mut form = canonical(page);
-    let page_id = page.id.get().copied().unwrap_or_default();
+    add_type_content(pool, page, &mut form).await;
+    form
+}
 
-    if let Ok(tags) = crate::page_tag::tags_for_page(pool, page_id).await {
+/// The page's tags, categories and type content as form fields, without
+/// the core ones: what a revision keeps besides the page row. `None` when
+/// some of it can't be read — saving a partial form would blank the rest.
+pub(crate) async fn content(pool: &rustango::sql::Pool, page: &Page) -> Option<HashMap<String, String>> {
+    let page_id = page.id.get().copied()?;
+    let mut form = HashMap::new();
+    if !add_type_content(pool, page, &mut form).await {
+        return None;
+    }
+    // Always there: absent would mean "leave as is", not "none".
+    form.entry("tags".to_owned()).or_default();
+    let ids = crate::category::assign::ids_for_page(pool, page_id).await.ok()?;
+    form.insert(crate::category::assign::FORM_KEY.to_owned(), serde_json::json!(ids).to_string());
+    Some(form)
+}
+
+/// Whether everything stored could be read.
+async fn add_type_content(pool: &rustango::sql::Pool, page: &Page, form: &mut HashMap<String, String>) -> bool {
+    let page_id = page.id.get().copied().unwrap_or_default();
+    let mut complete = true;
+
+    let tags = crate::page_tag::tags_for_page(pool, page_id).await;
+    complete &= tags.is_ok();
+    if let Ok(tags) = tags {
         if !tags.is_empty() {
             let names: Vec<String> = tags.into_iter().map(|t| t.name).collect();
             form.insert("tags".into(), names.join(","));
         }
     }
 
-    let handler = PageType::objects()
-        .where_(PageType::id.eq(page.page_type_id))
-        .first(pool)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|pt| crate::page_type::find_handler(&pt.type_name));
+    let page_type = PageType::objects().where_(PageType::id.eq(page.page_type_id)).first(pool).await;
+    complete &= page_type.is_ok();
+    let handler = page_type.ok().flatten().and_then(|pt| crate::page_type::find_handler(&pt.type_name));
     if let Some(handler) = handler {
-        if let Ok(ext) = handler.load_extension(pool, page_id).await {
+        let ext = handler.load_extension(pool, page_id).await;
+        complete &= ext.is_ok();
+        if let Ok(ext) = ext {
             if let Some(obj) = ext.as_object() {
                 for (k, v) in obj {
                     if let Some(s) = value_to_form_string(v) {
@@ -83,8 +106,11 @@ pub(crate) async fn prefill(pool: &rustango::sql::Pool, page: &Page) -> HashMap<
                 }
             }
         }
-        for spec in handler.inline_panels(pool, page_id).await.unwrap_or_default() {
+        let panels = handler.inline_panels(pool, page_id).await;
+        complete &= panels.is_ok();
+        for spec in panels.unwrap_or_default() {
             let Ok(rows) = handler.load_inline_panel(pool, page_id, &spec.name).await else {
+                complete = false;
                 continue;
             };
             for (idx, row) in rows.iter().enumerate() {
@@ -100,9 +126,13 @@ pub(crate) async fn prefill(pool: &rustango::sql::Pool, page: &Page) -> HashMap<
     if let Some((values, compiled)) =
         crate::page_builder::values::values_for(pool, page_id, page.page_type_id, None).await
     {
-        crate::page_builder::values::prefill_form(&compiled, &values, &mut form);
+        crate::page_builder::values::prefill_form(&compiled, &values, form);
+    } else {
+        // No builder body, or one that didn't load?
+        let schema = crate::page_builder::model::published_for(pool, page.page_type_id).await;
+        complete &= matches!(schema, Ok(None));
     }
-    form
+    complete
 }
 
 /// Whether `form` posts the type content stored for `page` unchanged,

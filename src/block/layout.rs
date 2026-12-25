@@ -31,10 +31,10 @@ pub fn safe_href(link: &str) -> Option<&str> {
 /// `{{ value.url | safe_href }}`: the link when [`safe_href`] accepts it,
 /// else an empty string (so `{% if href %}` drops the link).
 pub(crate) fn register_tera_filter(tera: &mut tera::Tera) {
-    tera.register_filter(
+    crate::tera_compat::register_filter(tera, 
         "safe_href",
-        |value: &tera::Value, _: &std::collections::HashMap<String, tera::Value>| {
-            Ok(tera::Value::String(
+        |value: &serde_json::Value, _: &std::collections::HashMap<String, serde_json::Value>| {
+            Ok(serde_json::Value::String(
                 value.as_str().and_then(safe_href).unwrap_or_default().to_owned(),
             ))
         },

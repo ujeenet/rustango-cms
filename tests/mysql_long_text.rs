@@ -1,6 +1,7 @@
-//! MySQL column fixes, each shown failing before and passing after: long
-//! bodies save once `widen_long_text` has run (#683), and identity lookups
-//! are exact once `exact_identity_columns` has (#726). Needs a live server:
+//! MySQL column fixes: long bodies save once `widen_long_text` has run
+//! (#683), and identity lookups are exact once `exact_identity_columns` has
+//! (#726). Rustango 0.99 makes long columns itself, so the columns start
+//! here as an older release left them. Needs a live server:
 //!
 //! ```text
 //! RCMS_TEST_MYSQL_URL=mysql://root@127.0.0.1:3399 \
@@ -17,7 +18,7 @@ async fn fresh_db(tag: &str) -> Pool {
     let name = format!("rcms_{tag}_{}", std::process::id());
     let admin = Pool::connect(&server).await.expect("connect server");
     for sql in [format!("DROP DATABASE IF EXISTS {name}"), format!("CREATE DATABASE {name}")] {
-        rustango::sql::raw_execute_pool(&admin, &sql, Vec::new()).await.expect("create db");
+        rustango::sql::raw_execute_pool(&sql, Vec::new(), &admin).await.expect("create db");
     }
     let pool = Pool::connect(&format!("{}/{name}", server.trim_end_matches('/')))
         .await
@@ -27,7 +28,7 @@ async fn fresh_db(tag: &str) -> Pool {
         &Snippet::SCHEMA,
     );
     for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
     }
     pool
 }
@@ -43,6 +44,7 @@ fn snippet(body: String) -> Snippet {
         data: serde_json::json!({}),
         created_at: Auto::Unset,
         updated_at: Auto::Unset,
+        deleted_at: None,
     }
 }
 
@@ -50,6 +52,13 @@ fn snippet(body: String) -> Snippet {
 #[ignore = "needs a live MySQL server (RCMS_TEST_MYSQL_URL)"]
 async fn a_long_body_saves_once_widened() {
     let pool = fresh_db("longtext").await;
+    rustango::sql::raw_execute_pool(
+        "ALTER TABLE cms_snippet MODIFY COLUMN body_markdown TEXT NOT NULL",
+        Vec::new(),
+        &pool,
+    )
+    .await
+    .expect("the column of an older database");
     let body = "x".repeat(100_000);
 
     assert!(
@@ -118,17 +127,16 @@ async fn identity_lookups_are_exact_once_converted() {
     assert_eq!(slug_collation(&pool).await, "utf8mb4_0900_as_cs");
 }
 
-/// A column an earlier version made `utf8mb4_bin` comes back flagged
-/// BINARY and fails to decode; the next run moves it to the
-/// case-sensitive collation and it decodes again, still exact.
+/// A column an earlier version made `utf8mb4_bin` moves to the
+/// case-sensitive collation on the next run, and still matches exactly.
 #[tokio::test]
 #[ignore = "needs a live MySQL server (RCMS_TEST_MYSQL_URL)"]
 async fn a_binary_column_from_an_earlier_boot_is_repaired() {
     let pool = fresh_db("rebin").await;
     rustango::sql::raw_execute_pool(
-        &pool,
         "ALTER TABLE cms_snippet MODIFY COLUMN slug varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
         Vec::new(),
+        &pool,
     )
     .await
     .expect("the old conversion");
@@ -137,12 +145,9 @@ async fn a_binary_column_from_an_earlier_boot_is_repaired() {
         row.slug = slug.to_owned();
         row.save(&pool).await.expect(slug);
     }
-    let err = by_slug(&pool, "hero").await.expect_err("binary columns do not decode");
-    assert!(err.to_string().contains("VARBINARY"), "{err}");
-
     assert_eq!(rustango_cms::mysql_text::exact_identity_columns(&pool).await.expect("repair"), 1);
     assert_eq!(slug_collation(&pool).await, "utf8mb4_0900_as_cs");
-    let found = by_slug(&pool, "hero").await.expect("decodes again").expect("row");
+    let found = by_slug(&pool, "hero").await.expect("query").expect("row");
     assert_eq!(found.slug, "hero");
     assert!(by_slug(&pool, "HERO").await.expect("query").is_none());
 }

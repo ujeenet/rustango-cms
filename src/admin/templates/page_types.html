@@ -75,7 +75,7 @@
                             {% if row.latest %}
                                 {{ row.latest | naturaltime }}
                                 <br>
-                                <time class="rcms-hint rcms-text-2xs" data-utc="{{ row.latest | date(format='%+') }}">{{ row.latest }}</time>
+                                <time class="rcms-hint rcms-text-2xs" data-utc="{{ row.latest | format_date(format='%+') }}">{{ row.latest }}</time>
                             {% else %}
                                 <span class="rcms-hint">—</span>
                             {% endif %}

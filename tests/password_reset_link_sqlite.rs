@@ -11,20 +11,14 @@ async fn pool_with_users() -> Pool {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), User::SCHEMA);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
     }
     for (name, active) in [("admin", true), ("gone", false)] {
-        User {
-            id: Auto::Unset,
-            username: name.to_owned(),
-            password_hash: "hash".to_owned(),
-            email: None,
-            is_superuser: true,
-            active,
-            created_at: chrono::Utc::now(),
-            data: serde_json::json!({}),
-            password_changed_at: None,
-            sessions_revoked_at: None,
+        {
+            let mut u = User::new(name.to_owned(), "hash".to_owned());
+            u.is_superuser = true;
+            u.active = active;
+            u
         }
         .insert(&pool)
         .await
@@ -33,11 +27,11 @@ async fn pool_with_users() -> Pool {
     pool
 }
 
-fn blog() -> rustango::tenancy::Org {
-    let mut org = rustango::tenancy::Org::new("blog");
+fn blog() -> rustango::core::tenant::Org {
+    let mut org = rustango::core::tenant::Org::new("blog");
     org.id = Auto::Set(1);
     org.display_name = "Blog".to_owned();
-    org.backend_kind = rustango::tenancy::BackendKind::Sqlite;
+    org.backend_kind = rustango::core::tenant::BackendKind::Sqlite;
     org
 }
 

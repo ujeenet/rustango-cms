@@ -52,8 +52,8 @@
                     </td>
                     <td>{% if r.current_task_name %}{{ r.current_task_name }}{% else %}<span class="rcms-text-muted-2">—</span>{% endif %}</td>
                     <td>{% if r.requested_by_username %}{{ r.requested_by_username }}{% else %}<em class="rcms-hint">—</em>{% endif %}</td>
-                    <td>{% if r.requested_at %}<time data-utc="{{ r.requested_at | date(format='%+') }}">{{ r.requested_at | naturaltime }}</time>{% endif %}</td>
-                    <td>{% if r.finished_at %}<time data-utc="{{ r.finished_at | date(format='%+') }}">{{ r.finished_at | naturaltime }}</time>{% else %}<span class="rcms-text-muted-2">—</span>{% endif %}</td>
+                    <td>{% if r.requested_at %}<time data-utc="{{ r.requested_at | format_date(format='%+') }}">{{ r.requested_at | naturaltime }}</time>{% endif %}</td>
+                    <td>{% if r.finished_at %}<time data-utc="{{ r.finished_at | format_date(format='%+') }}">{{ r.finished_at | naturaltime }}</time>{% else %}<span class="rcms-text-muted-2">—</span>{% endif %}</td>
                     <td class="rcms-actions">
                         <a href="{{ url(name='rcms-admin:pages:edit', id=r.page_id) }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">{{ "Open" | translate(locale=LANG) }}</a>
                     </td>

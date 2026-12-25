@@ -1,7 +1,7 @@
 //! Persisted notification config + the delivery outbox.
 
 use chrono::{DateTime, Utc};
-use rustango::casts::{Cast, EncryptedString};
+use rustango::orm::casts::{Cast, EncryptedString};
 use rustango::sql::Auto;
 use rustango::Model;
 use serde::{Deserialize, Serialize};
@@ -256,7 +256,7 @@ mod debug_tests {
             label: "Slack".to_owned(),
             kind: "slack".to_owned(),
             config: "{}".to_owned(),
-            secret: rustango::casts::Cast::new("https://hooks.example/T0/B0/very-secret".to_owned().into()),
+            secret: rustango::orm::casts::Cast::new("https://hooks.example/T0/B0/very-secret".to_owned().into()),
             events: String::new(),
             source_id: 0,
             enabled: true,

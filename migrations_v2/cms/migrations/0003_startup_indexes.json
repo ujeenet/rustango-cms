@@ -1,0 +1,107 @@
+{
+  "app": "cms",
+  "engine": 2,
+  "format": 1,
+  "id": "0003_startup_indexes",
+  "operations": [
+    {
+      "column": {
+        "column": "created_at",
+        "nullable": false,
+        "ty": "datetime"
+      },
+      "indexes": [
+        {
+          "columns": [
+            "created_at"
+          ],
+          "name": "idx_cms_analytics_created"
+        }
+      ],
+      "op": "adopt_column",
+      "table": "cms_analytics_event",
+      "v": 1
+    },
+    {
+      "column": {
+        "column": "path",
+        "max_length": 512,
+        "nullable": false,
+        "ty": "string"
+      },
+      "indexes": [
+        {
+          "columns": [
+            "path"
+          ],
+          "name": "idx_cms_analytics_path"
+        }
+      ],
+      "op": "adopt_column",
+      "table": "cms_analytics_event",
+      "v": 1
+    },
+    {
+      "column": {
+        "column": "session_id",
+        "max_length": 36,
+        "nullable": false,
+        "ty": "string"
+      },
+      "indexes": [
+        {
+          "columns": [
+            "session_id"
+          ],
+          "name": "idx_cms_analytics_session"
+        }
+      ],
+      "op": "adopt_column",
+      "table": "cms_analytics_event",
+      "v": 1
+    },
+    {
+      "column": {
+        "column": "visitor_id",
+        "max_length": 36,
+        "nullable": false,
+        "ty": "string"
+      },
+      "indexes": [
+        {
+          "columns": [
+            "visitor_id"
+          ],
+          "name": "idx_cms_analytics_visitor"
+        }
+      ],
+      "op": "adopt_column",
+      "table": "cms_analytics_event",
+      "v": 1
+    },
+    {
+      "column": {
+        "column": "sequence",
+        "nullable": false,
+        "ty": "i32"
+      },
+      "indexes": [
+        {
+          "columns": [
+            "page_id",
+            "sequence"
+          ],
+          "name": "cms_revision_page_sequence_uniq",
+          "unique": true
+        }
+      ],
+      "op": "adopt_column",
+      "table": "cms_revision",
+      "v": 1
+    }
+  ],
+  "parents": [
+    "0002_fk_indexes"
+  ],
+  "target": "tenant"
+}

@@ -12,12 +12,12 @@
 //! [`register_tera_helpers`], which registers:
 //!
 //! - `{{ url(name=…, kwarg=…) }}` — named URL reversal
-//!   ([`rustango::urls`]).
+//!   ([`rustango::http::urls`]).
 //! - `{{ "…" | querystring(…) }}` — URL query-string builder
 //!   for pagination + filter links.
 //! - `{{ ts | naturaltime }}`, `intcomma`, `naturalsize`,
 //!   `ordinal`, etc. — humanize filters
-//!   ([`rustango::humanize`]).
+//!   ([`rustango::templates::humanize`]).
 //! - `{{ csrf_token | csrf_input | safe }}` — hidden-input shape
 //!   of the CSRF token ([`rustango::forms::csrf`]).
 //!
@@ -114,6 +114,7 @@ register_url!("rcms-admin:forms:build", "/cms-admin/forms/{id}/build");
 register_url!("rcms-admin:forms:preview", "/cms-admin/forms/{id}/preview");
 // #548 FB-15 — publish the draft.
 register_url!("rcms-admin:forms:publish", "/cms-admin/forms/{id}/publish");
+register_url!("rcms-admin:forms:restore", "/cms-admin/forms/{id}/restore");
 // #525 — persist the admin UI language.
 register_url!("rcms-admin:set-language", "/cms-admin/set-language");
 // #545 FB-12 — per-form submission history.
@@ -540,9 +541,9 @@ register_url!("rcms:feed:atom", "/feed/{kind}/atom.xml");
 /// call it themselves unless they're building Tera without the
 /// admin templates.
 pub fn register_tera_helpers(tera: &mut tera::Tera) {
-    rustango::urls::register_url_tag(tera);
-    rustango::urls::register_querystring_filter(tera);
-    rustango::humanize::register_filters(tera);
+    rustango::http::urls::register_url_tag(tera);
+    rustango::http::urls::register_querystring_filter(tera);
+    rustango::templates::humanize::register_filters(tera);
     rustango::forms::csrf::register_csrf_filter(tera);
     // #247 — `pageurl(id=…)` + `| pageurl`. The function reads from a
     // thread-local map installed by [`crate::render::render_inner`]
@@ -620,13 +621,14 @@ pub fn register_tera_helpers(tera: &mut tera::Tera) {
     // #442 — `routable_url()` reverses a routable page's sub-URL
     // patterns.
     crate::routable::register_tera_function(tera);
+    crate::tera_compat::register_tera1_filters(tera);
 }
 
 /// Surface duplicate URL-pattern names at boot. Returns a list of
 /// names registered more than once; empty list means clean.
-/// Re-exports [`rustango::urls::duplicates`] for callers that don't
+/// Re-exports [`rustango::http::urls::duplicates`] for callers that don't
 /// want to depend on the framework module directly.
 #[must_use]
 pub fn duplicate_url_names() -> Vec<&'static str> {
-    rustango::urls::duplicates()
+    rustango::http::urls::duplicates()
 }

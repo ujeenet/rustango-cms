@@ -8,8 +8,8 @@
 //!
 //! This mirrors the project the getting-started guide builds, so a reader
 //! can diff against it. Its migration is generated, never hand-authored:
-//!     cargo run --example cms_demo -- makemigrations
-//!     cargo run --example cms_demo -- migrate-tenants
+//!     cargo run --example cms_demo -- dbmigrate make
+//!     cargo run --example cms_demo -- dbmigrate apply
 
 use std::collections::HashMap;
 
@@ -46,7 +46,7 @@ impl PageTypeHandler for HomePage {
 register_page_type!(HomePage);
 
 /// Typed extension row for `ArticlePage` — one per page (`page_id` is
-/// unique). `cargo run -- makemigrations` emits its `CREATE TABLE`.
+/// unique). `cargo run -- dbmigrate make` emits its `CREATE TABLE`.
 #[derive(Model, Debug, Clone, Serialize, Deserialize)]
 #[rustango(table = "cms_article_page", app = "demo")]
 pub struct ArticleBody {
@@ -228,7 +228,7 @@ register_page_type!(MembersPage);
 /// uses to exercise the block-tree sidebar (nested blocks via the builtin
 /// `typed_table`'s repeated rows). `#[derive(PageType)]` registers the type
 /// and renders the stream editor; the extension table ships as a checked-in
-/// migration (regenerate with `makemigrations` after changing fields).
+/// migration (regenerate with `dbmigrate make` after changing fields).
 #[derive(
     rustango::Model, rustango_cms::PageType, Default, Debug, Clone, Serialize, Deserialize,
 )]

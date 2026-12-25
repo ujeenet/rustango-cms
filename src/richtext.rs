@@ -46,24 +46,25 @@
 
 use std::collections::HashMap;
 
-use tera::{Filter, Tera, Value};
+use serde_json::Value;
+use tera::Tera;
 
 /// Register the `richtext` Tera filter. Called once at Tera setup —
 /// wired from [`crate::urls::register_tera_helpers`].
 pub fn register_tera_filter(tera: &mut Tera) {
-    tera.register_filter("richtext", RichtextFilter);
+    crate::tera_compat::register_filter(tera, "richtext", RichtextFilter);
 }
 
 struct RichtextFilter;
 
-impl Filter for RichtextFilter {
-    fn filter(&self, value: &Value, _args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Filter for RichtextFilter {
+    fn filter(&self, value: &Value, _args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let html = value.as_str().unwrap_or("");
         // Resolve what the render already knows (pages an extension
         // `*_id` field points at); leave every other anchor intact for
         // `resolve_internal_links`, which sees the whole page.
         Ok(Value::String(expand_db_html(html, &|kind, id| match kind {
-            LinkKind::Page => crate::page_url::lookup(id),
+            LinkKind::Page => crate::page_url::lookup(id).map(|path| crate::page_url::with_prefix(&path)),
             LinkKind::Media => None,
         }, false)))
     }
@@ -156,6 +157,11 @@ fn anchor_attrs(html: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// Ids of the library files `html` links to.
+pub(crate) fn media_link_ids(html: &str) -> impl Iterator<Item = i64> + '_ {
+    anchor_attrs(html).filter_map(link_target).filter(|(kind, _)| *kind == LinkKind::Media).map(|(_, id)| id)
+}
+
 /// Rewrite every internal-link anchor in a rendered page.
 ///
 /// Rich text stores links as `<a linktype="page|media" id="N">` so they
@@ -165,6 +171,17 @@ fn anchor_attrs(html: &str) -> impl Iterator<Item = &str> {
 /// visible at once. One query per kind resolves them; an id that no
 /// longer exists becomes an inert `href="#"`.
 pub async fn resolve_internal_links(pool: &rustango::sql::Pool, html: String) -> String {
+    resolve_internal_links_for(pool, html, "", "").await
+}
+
+/// [`resolve_internal_links`] on a site rooted at `site_prefix` and mounted
+/// at `url_prefix`: page links are the ones that site answers.
+pub(crate) async fn resolve_internal_links_for(
+    pool: &rustango::sql::Pool,
+    html: String,
+    url_prefix: &str,
+    site_prefix: &str,
+) -> String {
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
     if !html.contains("linktype=") {
@@ -206,7 +223,9 @@ pub async fn resolve_internal_links(pool: &rustango::sql::Pool, html: String) ->
     expand_db_html(
         &html,
         &|kind, id| match kind {
-            LinkKind::Page => pages.get(&id).cloned(),
+            LinkKind::Page => {
+                pages.get(&id).map(|path| crate::page_url::public_href(url_prefix, site_prefix, path))
+            }
             LinkKind::Media => media.get(&id).cloned(),
         },
         true,

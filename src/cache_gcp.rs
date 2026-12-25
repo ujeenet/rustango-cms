@@ -73,9 +73,9 @@ pub struct GoogleCloudCdnInvalidator {
     /// nor a default host is set, the invalidation is issued with no
     /// `host` (drops the path across the whole URL map).
     default_host: Option<String>,
-    /// Reuses [`rustango::http_client::HttpClient`] for the outbound
+    /// Reuses [`rustango::http::http_client::HttpClient`] for the outbound
     /// POST so we inherit framework-wide retry + timeout behaviour.
-    http: Arc<rustango::http_client::HttpClient>,
+    http: Arc<rustango::http::http_client::HttpClient>,
     /// Override of the API base URL — production points at
     /// `https://compute.googleapis.com`; tests point at httpmock.
     api_base: String,
@@ -95,7 +95,7 @@ impl GoogleCloudCdnInvalidator {
         url_map: impl Into<String>,
         token: Arc<dyn AccessTokenSource>,
     ) -> Self {
-        let http = rustango::http_client::HttpClient::builder()
+        let http = rustango::http::http_client::HttpClient::builder()
             .timeout(Duration::from_secs(10))
             .build()
             .expect("build http client for Google Cloud CDN invalidator");
@@ -221,13 +221,13 @@ impl GoogleCloudCdnInvalidator {
 
 #[async_trait]
 impl PageCacheInvalidator for GoogleCloudCdnInvalidator {
-    async fn invalidate_url(&self, tenant: &rustango::tenancy::TenantSlug, url_path: &str) {
+    async fn invalidate_url(&self, tenant: &rustango::core::tenant::TenantSlug, url_path: &str) {
         for host in self.hosts_for(&tenant.slug) {
             self.invalidate(url_path, host).await;
         }
     }
 
-    async fn invalidate_subtree(&self, tenant: &rustango::tenancy::TenantSlug, url_path: &str) {
+    async fn invalidate_subtree(&self, tenant: &rustango::core::tenant::TenantSlug, url_path: &str) {
         // Cloud CDN accepts a trailing `/*` glob on the path to drop
         // the page + every descendant in one call.
         let glob = format!("{}/*", url_path.trim_end_matches('/'));
@@ -261,7 +261,7 @@ mod tests {
         });
         inv(server.base_url())
             .with_origin_host("example.com")
-            .invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/about")
+            .invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/about")
             .await;
         mock.assert();
     }
@@ -277,7 +277,7 @@ mod tests {
         });
         // No origin host registered → host field omitted entirely.
         inv(server.base_url())
-            .invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/about")
+            .invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/about")
             .await;
         mock.assert();
     }
@@ -292,7 +292,7 @@ mod tests {
         inv(server.base_url())
             .with_tenant_host("acme", "acme.example.com")
             .with_tenant_host("acme", "acme.com")
-            .invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/pricing")
+            .invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/pricing")
             .await;
         assert_eq!(mock.calls(), 2, "one invalidateCache per registered host");
     }
@@ -307,7 +307,7 @@ mod tests {
         });
         inv(server.base_url())
             .with_origin_host("example.com")
-            .invalidate_subtree(&rustango::tenancy::TenantSlug::new(1, "acme"), "/blog")
+            .invalidate_subtree(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/blog")
             .await;
         mock.assert();
     }
@@ -321,7 +321,7 @@ mod tests {
         });
         inv(server.base_url())
             .with_origin_host("example.com")
-            .invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/about")
+            .invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/about")
             .await;
     }
 
@@ -344,7 +344,7 @@ mod tests {
         GoogleCloudCdnInvalidator::new("proj", "umap", Arc::new(NoToken))
             .with_origin_host("example.com")
             .with_api_base(server.base_url())
-            .invalidate_url(&rustango::tenancy::TenantSlug::new(1, "acme"), "/about")
+            .invalidate_url(&rustango::core::tenant::TenantSlug::new(1, "acme"), "/about")
             .await;
         assert_eq!(mock.calls(), 0, "no token should mean no HTTP");
     }

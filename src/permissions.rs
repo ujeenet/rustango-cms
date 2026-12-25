@@ -143,9 +143,9 @@ pub async fn user_can(
     }
 
     // 2) Resolve the user's role ids.
-    let memberships: Vec<rustango::tenancy::permissions::UserRole> =
-        rustango::tenancy::permissions::UserRole::objects()
-            .where_(rustango::tenancy::permissions::UserRole::user_id.eq(user_id))
+    let memberships: Vec<rustango::auth::permissions::UserRole> =
+        rustango::auth::permissions::UserRole::objects()
+            .where_(rustango::auth::permissions::UserRole::user_id.eq(user_id))
             .fetch(pool)
             .await?;
     if memberships.is_empty() {
@@ -251,9 +251,9 @@ pub async fn user_can_in_collection(
         return Ok(true);
     }
 
-    let memberships: Vec<rustango::tenancy::permissions::UserRole> =
-        rustango::tenancy::permissions::UserRole::objects()
-            .where_(rustango::tenancy::permissions::UserRole::user_id.eq(user_id))
+    let memberships: Vec<rustango::auth::permissions::UserRole> =
+        rustango::auth::permissions::UserRole::objects()
+            .where_(rustango::auth::permissions::UserRole::user_id.eq(user_id))
             .fetch(pool)
             .await?;
     if memberships.is_empty() {
@@ -271,7 +271,7 @@ pub async fn user_can_in_collection(
     };
     let mut chain_ids: Vec<i64> = Vec::new();
     chain_ids.push(current.id.get().copied().unwrap_or_default());
-    while let Some(pid) = current.parent_id {
+    while let Some(pid) = current.parent_id.filter(|pid| !chain_ids.contains(pid)) {
         let parent = crate::media::MediaCollection::objects()
             .where_(crate::media::MediaCollection::id.eq(pid))
             .first(pool)
@@ -322,8 +322,8 @@ pub async fn viewable_page_ids(
         Some(u) if u.active => {}
         _ => return Ok(HashSet::new()),
     }
-    let role_ids: Vec<i64> = rustango::tenancy::permissions::UserRole::objects()
-        .where_(rustango::tenancy::permissions::UserRole::user_id.eq(user_id))
+    let role_ids: Vec<i64> = rustango::auth::permissions::UserRole::objects()
+        .where_(rustango::auth::permissions::UserRole::user_id.eq(user_id))
         .fetch(pool)
         .await?
         .into_iter()
@@ -426,19 +426,19 @@ pub async fn user_codenames(
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
 
-    let memberships: Vec<rustango::tenancy::permissions::UserRole> =
-        rustango::tenancy::permissions::UserRole::objects()
-            .where_(rustango::tenancy::permissions::UserRole::user_id.eq(user_id))
+    let memberships: Vec<rustango::auth::permissions::UserRole> =
+        rustango::auth::permissions::UserRole::objects()
+            .where_(rustango::auth::permissions::UserRole::user_id.eq(user_id))
             .fetch(pool)
             .await?;
     if memberships.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
     let role_ids: Vec<i64> = memberships.iter().map(|m| m.role_id).collect();
-    let grants: Vec<rustango::tenancy::permissions::RolePermission> =
-        rustango::tenancy::permissions::RolePermission::objects()
+    let grants: Vec<rustango::auth::permissions::RolePermission> =
+        rustango::auth::permissions::RolePermission::objects()
             .where_(
-                rustango::tenancy::permissions::RolePermission::role_id
+                rustango::auth::permissions::RolePermission::role_id
                     .is_in(role_ids.iter().copied()),
             )
             .fetch(pool)

@@ -27,7 +27,7 @@
 //!
 //! [`Job::run`] receives only its deserialized payload. Tenant-scoped
 //! jobs resolve their resources from a process registry (the pattern
-//! `rustango::email_jobs` uses for its mailer): [`register_invalidator`]
+//! `rustango::email::jobs` uses for its mailer): [`register_invalidator`]
 //! stashes a tenant's [`PageCacheInvalidator`] so a deserialized
 //! [`CachePurgeJob`] can find it in `run()`.
 
@@ -193,6 +193,11 @@ pub fn set_registry(registry: rustango::sql::Pool) {
     let _ = REGISTRY.set(registry);
 }
 
+/// The registry [`set_registry`] was given, if it was.
+pub(crate) fn registry() -> Option<&'static rustango::sql::Pool> {
+    REGISTRY.get()
+}
+
 /// A tenant's pool: the one this process registered, or — for a durable
 /// job drained by another process or after a restart — resolved from the
 /// registry by slug, and then registered. `None` when neither knows it.
@@ -209,9 +214,9 @@ pub(crate) async fn resolve_pool(tenant_slug: &str) -> Option<rustango::sql::Poo
 async fn registry_org(
     registry: &rustango::sql::Pool,
     tenant_slug: &str,
-) -> Option<rustango::tenancy::Org> {
+) -> Option<rustango::core::tenant::Org> {
     use rustango::core::Column as _;
-    use rustango::tenancy::Org;
+    use rustango::core::tenant::Org;
     Org::objects()
         .where_(Org::slug.eq(tenant_slug.to_owned()))
         .first(registry)
@@ -223,22 +228,8 @@ async fn scoped_pool_for(
     registry: &rustango::sql::Pool,
     tenant_slug: &str,
 ) -> Option<rustango::sql::Pool> {
-    use rustango::tenancy::TenantPools;
     let org = registry_org(registry, tenant_slug).await?;
-    match registry {
-        #[cfg(feature = "postgres")]
-        rustango::sql::Pool::Postgres(pg) => {
-            TenantPools::<rustango::sql::sqlx::Postgres>::new(pg.clone()).scoped_pool_dyn(&org).await.ok()
-        }
-        #[cfg(feature = "sqlite")]
-        rustango::sql::Pool::Sqlite(sq) => {
-            TenantPools::<rustango::sql::sqlx::Sqlite>::new(sq.clone()).scoped_pool_dyn(&org).await.ok()
-        }
-        #[cfg(feature = "mysql")]
-        rustango::sql::Pool::Mysql(my) => {
-            TenantPools::<rustango::sql::sqlx::MySql>::new(my.clone()).scoped_pool_dyn(&org).await.ok()
-        }
-    }
+    crate::tenant_keys::scoped_pool(registry, &org).await.ok()
 }
 
 // ---- cache-purge job ---------------------------------------------
@@ -257,7 +248,6 @@ pub struct CachePurgeJob {
     pub urls: Vec<String>,
 }
 
-#[async_trait]
 impl Job for CachePurgeJob {
     const NAME: &'static str = "rcms.cache_purge";
 
@@ -271,7 +261,7 @@ impl Job for CachePurgeJob {
         // #428 — one batch call so a bulk-purge backend (Cloudflare
         // `files`, Azure `contentPaths`) collapses the save into a
         // single round-trip; the default impl still loops per-URL.
-        let tenant = rustango::tenancy::TenantSlug::new(self.org_id, self.tenant_slug.clone());
+        let tenant = rustango::core::tenant::TenantSlug::new(self.org_id, self.tenant_slug.clone());
         invalidator.invalidate_urls(&tenant, &self.urls).await;
         Ok(())
     }
@@ -284,7 +274,7 @@ impl Job for CachePurgeJob {
 /// [`crate::cache_invalidate::invalidate_urls_on_commit`].
 pub async fn purge_urls(
     invalidator: Arc<dyn PageCacheInvalidator>,
-    tenant: rustango::tenancy::TenantSlug,
+    tenant: rustango::core::tenant::TenantSlug,
     urls: Vec<String>,
 ) {
     if urls.is_empty() {
@@ -313,7 +303,7 @@ pub async fn purge_urls(
 
 async fn purge_inline(
     invalidator: &dyn PageCacheInvalidator,
-    tenant: &rustango::tenancy::TenantSlug,
+    tenant: &rustango::core::tenant::TenantSlug,
     urls: &[String],
 ) {
     // #428 — batch fan-out (see `CachePurgeJob::run`).
@@ -372,7 +362,6 @@ pub struct ReferenceIndexJob {
     pub refs: Vec<OwnedRef>,
 }
 
-#[async_trait]
 impl Job for ReferenceIndexJob {
     const NAME: &'static str = "rcms.reference_index";
 
@@ -474,7 +463,6 @@ pub struct SearchIndexJob {
     pub action: SearchIndexAction,
 }
 
-#[async_trait]
 impl Job for SearchIndexJob {
     const NAME: &'static str = "rcms.search_index";
 
@@ -573,7 +561,7 @@ mod tests {
 
     #[async_trait]
     impl PageCacheInvalidator for Counting {
-        async fn invalidate_url(&self, _tenant: &rustango::tenancy::TenantSlug, _url_path: &str) {
+        async fn invalidate_url(&self, _tenant: &rustango::core::tenant::TenantSlug, _url_path: &str) {
             self.0.fetch_add(1, Ordering::SeqCst);
         }
     }
@@ -627,14 +615,14 @@ mod tests {
         let inv: Arc<dyn PageCacheInvalidator> = Arc::new(Counting(n.clone()));
         purge_urls(
             inv,
-            rustango::tenancy::TenantSlug::new(1, "acme-inline"),
+            rustango::core::tenant::TenantSlug::new(1, "acme-inline"),
             vec!["/a".to_owned(), "/b".to_owned()],
         )
         .await;
         assert_eq!(n.load(Ordering::SeqCst), 2);
         // Empty url list is a no-op.
         let inv2: Arc<dyn PageCacheInvalidator> = Arc::new(Counting(n.clone()));
-        purge_urls(inv2, rustango::tenancy::TenantSlug::new(1, "acme-inline"), vec![]).await;
+        purge_urls(inv2, rustango::core::tenant::TenantSlug::new(1, "acme-inline"), vec![]).await;
         assert_eq!(n.load(Ordering::SeqCst), 2);
     }
 

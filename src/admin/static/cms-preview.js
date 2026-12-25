@@ -135,8 +135,9 @@
                 btn.querySelector(".material-symbols-rounded");
             const labelEl = btn.querySelector(".rcms-preview-toggle-label");
             if (iconEl) iconEl.textContent = hidden ? "visibility" : "close";
-            if (labelEl) labelEl.textContent = hidden ? "Preview" : "Hide preview";
-            btn.title = hidden ? "Show preview" : "Hide preview";
+            const hideLabel = btn.dataset.labelHide || "Hide preview";
+            if (labelEl) labelEl.textContent = hidden ? btn.dataset.labelShow || "Preview" : hideLabel;
+            btn.title = hidden ? btn.dataset.titleShow || "Show preview" : hideLabel;
             btn.setAttribute("aria-pressed", hidden ? "false" : "true");
         }
     }
@@ -479,8 +480,7 @@
     //
     // Recomputed on:
     //   - viewport-btn click (the picker)
-    //   - split-handle drag mouseup (pane width changed)
-    //   - window resize (pane width may have changed)
+    //   - any size change of the preview stage (ResizeObserver)
     //
     // Active state is mirrored to `aria-pressed`; pick persists
     // per tenant in localStorage.
@@ -598,21 +598,28 @@
                 applyViewport(b.dataset.viewport);
             });
         }
-        // Pane width changes (split-handle drag, window resize) need
-        // to re-derive the scale so the iframe keeps fitting.
-        window.addEventListener("resize", function () {
-            applyViewport(currentViewport);
-        });
-        // Hook the drag-mouseup so the scale snaps to the new pane
-        // width as soon as the split settles.
-        if (handle) {
-            handle.addEventListener("mouseup", function () {
-                // Tiny delay so the flex layout has settled before
-                // we measure `stage.clientWidth`.
-                setTimeout(function () {
-                    applyViewport(currentViewport);
-                }, 0);
+        // Any change to the pane's size — the split handle (mouse, touch
+        // or keyboard), the window, the menu collapsing, the preview
+        // opening — re-derives the scale so the frame keeps fitting.
+        // One observer per stage; a frame re-fits at most once per paint,
+        // and only when the stage itself changed size.
+        const seen = new WeakMap();
+        let queued = false;
+        const refit = new ResizeObserver(function (entries) {
+            let changed = false;
+            for (const e of entries) {
+                const size = Math.round(e.contentRect.width) + "x" + Math.round(e.contentRect.height);
+                if (seen.get(e.target) !== size) { seen.set(e.target, size); changed = true; }
+            }
+            if (!changed || queued) return;
+            queued = true;
+            requestAnimationFrame(function () {
+                queued = false;
+                applyViewport(currentViewport);
             });
+        });
+        for (const el of [stage, siteArea]) {
+            if (el) refit.observe(el);
         }
     }
 })();

@@ -9,7 +9,7 @@
 {% endblock %}
 
 {% block content %}
-<form method="post" id="role-form" class="rcms-card rcms-page-form-section" data-primary-save
+<form method="post" id="role-form" class="rcms-card" data-primary-save
       action="{% if mode == 'new' %}{{ url(name='rcms-admin:roles:new') }}{% else %}{{ url(name='rcms-admin:roles:edit', id=role.id) }}{% endif %}">
     {{ csrf_token | csrf_input | safe }}
 

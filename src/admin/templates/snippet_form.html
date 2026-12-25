@@ -33,7 +33,7 @@
 
 {% block content %}
 {% if not translation_mode %}
-<form method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:library:new') }}{% else %}{{ url(name='rcms-admin:library:edit', id=snippet.id) }}{% endif %}" class="rcms-card rcms-maxw-760" data-primary-save>
+<form method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:library:new') }}{% else %}{{ url(name='rcms-admin:library:edit', id=snippet.id) }}{% endif %}" class="rcms-card" data-primary-save>
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-field-row">
         <div class="rcms-field">
@@ -109,7 +109,7 @@
     editor (original left, this language right). Saves overrides into
     cms_snippet_translation; an empty box shows the original. -#}
 <form method="post" action="/cms-admin/library/{{ snippet.id }}/translate?locale={{ editing_locale.code }}"
-      class="rcms-card rcms-maxw-760">
+      class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-page-form-notice rcms-page-form-notice--translation">
         <strong><span class="material-symbols-rounded sm">info</span> {{ "Translation mode." | translate(locale=LANG) }}</strong>

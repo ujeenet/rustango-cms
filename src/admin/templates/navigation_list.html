@@ -3,9 +3,7 @@
 {% block heading %}{{ "Navigation menus" | translate(locale=LANG) }}{% endblock %}
 
 {% block description %}
-    Editor-curated menus. Templates pull them via the
-    <code>{% raw %}{% set nav = menu(slug="…") %}{% endraw %}</code> Tera helper and render the
-    returned nested struct however the theme prefers — the helper carries no opinions about markup.
+    {{ "Menus your site shows, such as the main menu and the footer links. Templates read a menu by its slug." | translate(locale=LANG) }}
 {% endblock %}
 
 {% block body %}

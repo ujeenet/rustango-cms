@@ -12,7 +12,7 @@
    The framework's CSRF middleware only reads the `_csrf` form
    field on `application/x-www-form-urlencoded` bodies — multipart
    uploads must use the header instead (double-submit pattern). #}
-<form id="media-upload-form" method="post" action="{{ url(name='rcms-admin:media:upload') }}" enctype="multipart/form-data" data-multipart-no-hijack class="rcms-card rcms-maxw-600">
+<form id="media-upload-form" method="post" action="{{ url(name='rcms-admin:media:upload') }}" enctype="multipart/form-data" data-multipart-no-hijack class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-field">
         <label>{{ "Files" | translate(locale=LANG) }} <span class="rcms-req">*</span></label>

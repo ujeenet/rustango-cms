@@ -99,7 +99,7 @@ lecture.
 
 ## Modifier depuis l'administration
 
-**Paramètres → Modèles** (superutilisateurs seulement) liste tous les
+**Conception → Modèles** (superutilisateurs seulement) liste tous les
 modèles avec lesquels le site s'affiche — ceux du locataire et les noms
 globaux dont il hérite — et permet de les modifier dans CodeMirror, avec
 une coloration syntaxique adaptée à Tera.
@@ -132,7 +132,7 @@ proche du code. Tera ne peut pas atteindre Rust, lancer un processus ou
 lire des fichiers, mais toutes les fonctions et tous les filtres que l'hôte
 a enregistrés peuvent y être appelés.
 
-Donnez-la à un autre rôle dans **Gestion → Rôles**, comme n'importe quelle
+Donnez-la à un autre rôle dans **Utilisateurs et rôles → Rôles**, comme n'importe quelle
 autre permission.
 
 **L'éditeur écrit sur le disque local.** Avec plus d'un réplica derrière un

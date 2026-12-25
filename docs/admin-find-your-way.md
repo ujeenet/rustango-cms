@@ -48,11 +48,12 @@ On a new site, all the numbers are 0. That is normal.
 
 ### 3. Use the menu on the left
 
-The menu on the left is always there. It has three groups:
+The menu on the left is always there. It has four groups:
 
-- **Content** — the things you write: **Pages**, **Library**, **Forms**, **Media** (images) and **Documents** (files like PDFs).
-- **Site** — settings for the whole website, for example **Navigation** (the menus on your site) and **Redirects** (old addresses that send visitors to new ones).
-- **Settings** — settings for the admin and for users.
+- **Content** — the things you write: **Pages**, **Media** (images and documents like PDFs), **Library**, **Forms** and **Taxonomies**. **Reports** shows how your pages are doing.
+- **Site** — the whole website: **Navigation** (the menus on your site), **Site settings**, **Redirects** (old addresses that send visitors to new ones), **Languages** and **Sites**.
+- **Design** — how the site is built and how it looks: **Page types**, **Components**, **Templates** and **Site theme**.
+- **Admin** — the people who use the admin, under **Users & roles**, and the admin itself: **Workflows**, **Notifications** and **Admin settings**.
 
 Some items have a small arrow **⌄**. Click the item to open more choices.
 

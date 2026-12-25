@@ -42,7 +42,7 @@ The theme is applied once per site, and only to a site with no pages. It never o
 | The fields of a page type, and which blocks the **Content** field offers | **Page types** in the CMS admin |
 | The header and footer menus | **Navigation** in the CMS admin |
 | What visitors see on a missing page or an error | **Pages** in the CMS admin: the **Error page** pages under the home page |
-| The site name, logo and browser icon | **Settings → Branding** in the CMS admin (the same ones the admin shows) |
+| The site name, logo and browser icon | **Site settings → Branding** in the CMS admin (the same ones the admin shows) |
 | The tagline, footer text and footer badge | **Site settings → Site** in the CMS admin |
 | Colours, fonts, corner radius | The Rustango admin at `/admin` → **Themes**, the theme named "Starter: …" |
 | One template, for this site only | **Templates** in the CMS admin |
@@ -52,7 +52,7 @@ The theme is applied once per site, and only to a site with no pages. It never o
 
 A starter theme fills its sample pages with pictures: project and post covers, the About page's hero, media-and-text blocks and cards, a slider or a gallery. They are original illustrations made for Rustango-CMS, free to keep or replace. On the first start they go into the site's media library (**Media** in the CMS admin) like any upload; replace one by picking another picture in the page, or delete it from **Media** once nothing uses it.
 
-The site's logo, browser icon and footer badge start as the Rustango-CMS logo, also in the media library. Pick your own logo and icon under **Settings → Branding**, and the footer badge under **Site settings → Site**.
+The site's logo, browser icon and footer badge start as the Rustango-CMS logo, also in the media library. Pick your own logo and icon under **Site settings → Branding**, and the footer badge under **Site settings → Site**.
 
 The project keeps them in `theme-media/` and builds them into its binary, so a deployed site needs no extra folder.
 
@@ -129,9 +129,9 @@ A theme package is one `.zip` file. It holds a site's templates and a `theme.jso
 | Images and documents | **No**. The text travels; image fields arrive empty. |
 | Users, roles, form submissions, analytics | **No**. A package is a look, not a backup. |
 
-### From the admin: Settings → Site theme
+### From the admin: Design → Site theme
 
-**Site theme** is in the CMS admin's sidebar under **Settings**, for superusers.
+**Site theme** is in the CMS admin's sidebar under **Design**, for superusers.
 
 - **Current look** shows the installed theme, the site's colours, and how many templates are this site's own.
 - **Download as a theme** downloads the package. Tick **Include pages and menus** to add the content.
@@ -207,7 +207,7 @@ A template that names something stored on the source site only shows it on a tar
 - a site-settings scope: `site_setting(scope="site")`;
 - a fixed image id: `rcms_image_url(media_id=12, …)`.
 
-Starter themes use the `header` and `footer` menus and the `site` settings scope, which their installs create.
+Starter themes use the `header` and `footer` menus and the `site` settings group, which their installs create.
 
 ### See which template renders what
 
@@ -274,7 +274,7 @@ Any site can become a theme: download it from **Site theme** and you have a pack
 |---|---|
 | `name` | The theme's name, shown in **Site theme** |
 | `site` | The `site` settings: `tagline`, `footer`, `footer_logo` |
-| `branding` | Settings → Branding, where the site has none yet: `site_name`, `logo`, `favicon` (pictures as `"@media:<key>"`) |
+| `branding` | Site settings → Branding, where the site has none yet: `site_name`, `logo`, `favicon` (pictures as `"@media:<key>"`) |
 | `theme.base` | A built-in colour preset to start from: `paper`, `ink`, `slate`, `forest`, `sunset`, `lumina`, `aurora-violet` or `editor-classic` |
 | `theme.tokens` | Any colour, font, radius or shadow setting of the preset to override, by name (`color_link`, `font_heading`, `font_url`, `radius_md`, …) |
 | `page_types[].schema` | A page-builder schema, the same document the **Page types** builder edits |

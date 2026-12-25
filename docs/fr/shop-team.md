@@ -11,7 +11,7 @@ Voici le chapitre 14 de [Construire une boutique de céramique, étape par étap
 ## Avant de commencer
 
 - Vous avez fait les chapitres [1](shop-brand.md) à [8](shop-menu.md). Le type de page **Product** vient du [chapitre 4](shop-product-type.md).
-- Vous voyez **Gestion → Utilisateurs** et **Utilitaires → Flux de travail** dans le menu de gauche. Si ce n'est pas le cas, adressez-vous à la personne qui gère votre site.
+- Vous voyez **Utilisateurs et rôles → Utilisateurs** et **Administration → Flux de travail** dans le menu de gauche. Si ce n'est pas le cas, adressez-vous à la personne qui gère votre site.
 
 ## Les mots que vous allez rencontrer
 
@@ -35,7 +35,7 @@ Voici le chapitre 14 de [Construire une boutique de céramique, étape par étap
 
 ### 1. Créer le flux de travail
 
-1. Dans le menu de gauche, ouvrez **Utilitaires → Flux de travail** et cliquez sur **+ Nouveau flux de travail**.
+1. Dans le menu de gauche, ouvrez **Administration → Flux de travail** et cliquez sur **+ Nouveau flux de travail**.
 2. **Nom :** `Owner review`.
 3. **Description :** `The owner checks every new product before it goes live.`
 4. Laissez **Actif** coché. Laissez **Nouvelle approbation après modification** décoché pour l'instant : vous l'activerez à l'étape 7.
@@ -58,7 +58,7 @@ Le flux de travail s'ouvre de nouveau, avec **Étapes de relecture** en dessous.
 
 ### 3. Le relier au type de page Product
 
-1. Ouvrez **Utilitaires → Types de page**. Sur la ligne de **Product**, cliquez sur **Paramètres**.
+1. Ouvrez **Conception → Types de page**. Sur la ligne de **Product**, cliquez sur **Paramètres**.
 2. **Flux de travail :** choisissez **Owner review**.
 3. Cliquez sur **Enregistrer**.
 
@@ -68,7 +68,7 @@ Un produit ne peut plus être publié directement : il doit passer par la relec
 
 ### 4. Ajouter Mia
 
-1. Ouvrez **Gestion → Utilisateurs** et cliquez sur **+ Nouvel utilisateur**.
+1. Ouvrez **Utilisateurs et rôles → Utilisateurs** et cliquez sur **+ Nouvel utilisateur**.
 2. **Nom d'utilisateur :** `mia`. **E-mail :** son adresse e-mail. **Mot de passe initial :** inventez-en un et donnez-le-lui.
 3. Sous **Rôles**, cochez **Editor**. Les personnes qui ont ce rôle peuvent écrire des pages, mais pas gérer les utilisateurs. Ne cochez pas **Superutilisateur du locataire**.
 4. Cliquez sur **Créer un utilisateur**.
@@ -119,7 +119,7 @@ Mia voit **Corrections demandées** et votre note sous **Historique de relecture
 
 Un produit est en ligne. Mia veut changer le prix. Le nouveau prix doit-il être mis en ligne tout de suite ? Si vous voulez vérifier aussi les modifications :
 
-1. Ouvrez **Utilitaires → Flux de travail → Owner review**.
+1. Ouvrez **Administration → Flux de travail → Owner review**.
 2. Cochez **Nouvelle approbation après modification** et cliquez sur **Enregistrer le flux de travail**.
 
 Désormais, quand Mia enregistre un produit en ligne, la modification **attend**. Les visiteurs voient encore l'ancienne version. La relecture démarre toute seule :
@@ -144,9 +144,9 @@ Quand vous ouvrez le produit, un bandeau indique de qui viennent les modificatio
 
 | Problème | Que faire |
 |---|---|
-| Mia peut encore publier directement. | Ouvrez **Utilitaires → Types de page → Product → Paramètres** : **Flux de travail** doit être **Owner review**. Vérifiez que le flux de travail est **Actif** et qu'il a une étape. Vérifiez aussi que Mia n'est pas **Superutilisateur du locataire**. |
+| Mia peut encore publier directement. | Ouvrez **Conception → Types de page → Product → Paramètres** : **Flux de travail** doit être **Owner review**. Vérifiez que le flux de travail est **Actif** et qu'il a une étape. Vérifiez aussi que Mia n'est pas **Superutilisateur du locataire**. |
 | « Couldn't save — page is under review ». | La page attend un relecteur. Attendez la décision, ou demandez au relecteur de cliquer sur **Rejeter** ou **Annuler la relecture**. |
-| Personne ne voit **Approuver**. | Seules les personnes qui ont le rôle de l'étape (ici **Administrator**) et les superutilisateurs peuvent approuver. Donnez ce rôle au relecteur sous **Gestion → Utilisateurs**. |
+| Personne ne voit **Approuver**. | Seules les personnes qui ont le rôle de l'étape (ici **Administrator**) et les superutilisateurs peuvent approuver. Donnez ce rôle au relecteur sous **Utilisateurs et rôles → Utilisateurs**. |
 | **Rejeter** ne fait rien. | Écrivez d'abord une note : le relecteur doit dire ce qu'il faut changer. |
 | Vous ne pouvez pas supprimer un flux de travail. | Un type de page l'utilise encore. Choisissez d'abord un autre flux de travail (ou aucun) dans les **Paramètres** du type de page. |
 | Vous ne pouvez pas supprimer un rôle. | Une étape d'un flux de travail l'utilise encore. Retirez d'abord cette étape du flux de travail ; le message donne son nom. |

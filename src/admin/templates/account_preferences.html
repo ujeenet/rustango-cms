@@ -5,7 +5,7 @@
 {% block content %}
 {# #201 — Profile card: avatar + display name. Both are persisted on
    rustango_users.data; the rest of this page is localStorage-only. #}
-<div class="rcms-card rcms-maxw-720 rcms-mb-4">
+<div class="rcms-card rcms-mb-4">
     <h2 class="rcms-m-0 rcms-mb-1 rcms-text-lg">{{ "Profile" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-m-0 rcms-mb-3">
         {{ "Your display name shows wherever the admin renders authorship (history rows, page edits, comments). The avatar shows in the sidebar + topbar." | translate(locale=LANG) }}
@@ -114,7 +114,7 @@
 {# #526 — admin UI language. Durable (stored on the user, follows them across
    devices), distinct from the browser-local appearance prefs below. #}
 {% if ui_locales and ui_locales | length > 1 %}
-<div class="rcms-card rcms-maxw-720 rcms-mb-4">
+<div class="rcms-card rcms-mb-4">
     <h2 class="rcms-m-0 rcms-mb-1 rcms-text-lg">{{ "Language" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-m-0 rcms-mb-3">{{ "The language of the admin interface. Saved to your account, so it follows you to other devices." | translate(locale=LANG) }}</p>
     <form method="post" action="{{ url(name='rcms-admin:account:language') }}">
@@ -135,7 +135,7 @@
 {% endif %}
 
 {% if user_is_superuser %}
-<div class="rcms-card rcms-maxw-720 rcms-mb-4">
+<div class="rcms-card rcms-mb-4">
     <h2 class="rcms-m-0 rcms-mb-1 rcms-text-lg">{{ "Templates on the site" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-m-0 rcms-mb-3">{{ "While you browse the public site, show which template renders the page and each block, and where it comes from. Only you see it." | translate(locale=LANG) }}</p>
     <form method="post" action="{{ url(name='rcms-admin:account:show-templates') }}">
@@ -151,7 +151,7 @@
 </div>
 {% endif %}
 
-<div class="rcms-card rcms-maxw-720">
+<section class="rcms-card">
     <p class="rcms-hint rcms-mt-0">
         {{ "These preferences live in your browser. They follow you across pages on this site but stay on this device — sign in on another machine and you'll set them again there." | translate(locale=LANG) }}
     </p>
@@ -198,7 +198,7 @@
     <p class="rcms-hint rcms-m-0 rcms-mb-3">{{ "Stronger borders, opaque focus rings, denser surface separation." | translate(locale=LANG) }}</p>
     <button type="button" class="rcms-btn rcms-btn-outlined" data-high-contrast-toggle>
         <span class="material-symbols-rounded">contrast</span>
-        <span data-high-contrast-label style="margin-left: 6px;">{{ "High contrast" | translate(locale=LANG) }}</span>
+        <span data-high-contrast-label data-label-on="{{ "High contrast on" | translate(locale=LANG) }}" data-label-off="{{ "High contrast" | translate(locale=LANG) }}" style="margin-left: 6px;">{{ "High contrast" | translate(locale=LANG) }}</span>
     </button>
 
     {# #170 / #174 / #274 — admin theme picker. Lives on Preferences (was
@@ -346,8 +346,8 @@
                                {% if p.enabled %}checked{% endif %}
                                class="rcms-mt-1">
                         <label for="pref_{{ p.kind }}" class="rcms-flex-1 rcms-cursor-pointer">
-                            <strong>{{ p.label }}</strong>
-                            <div class="rcms-hint" style="margin-top: 2px;">{{ p.hint }}</div>
+                            <strong>{{ p.label | translate(locale=LANG) }}</strong>
+                            <div class="rcms-hint" style="margin-top: 2px;">{{ p.hint | translate(locale=LANG) }}</div>
                         </label>
                     </li>
                 {% endfor %}
@@ -372,7 +372,7 @@
             </section>
         {% endfor %}
     {% endif %}
-</div>
+</section>
 
 {# #587 — MCP keys: self-service create / list / revoke. #}
 {% set mcp_create_url = url(name='rcms-admin:account:mcp-key-create') %}

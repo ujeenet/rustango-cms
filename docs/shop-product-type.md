@@ -11,7 +11,7 @@ This is chapter 4 of [Build a ceramics shop, step by step](shop-overview.md).
 ## Before you start
 
 - You did chapters [1](shop-brand.md) to [3](shop-home-page.md).
-- You can see **Utilities → Page types** in the menu. If you cannot see it, ask the person who manages your site.
+- You can see **Design → Page types** in the menu. If you cannot see it, ask the person who manages your site.
 
 ## Why a new page type?
 
@@ -32,7 +32,7 @@ A page type is like a paper form. The form decides which boxes an editor fills i
 
 ### 1. Open the page types
 
-In the menu on the left, click **Utilities**, then **Page types**. You see the types your site already has.
+In the menu on the left, click **Page types**, under **Design**. You see the types your site already has.
 
 ![The Page types list: Home page, Content page, Error page, Shop page and Workshop, with a "Build fields" button in each row](img/shop/product-type-01.png)
 

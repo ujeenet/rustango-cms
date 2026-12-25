@@ -15,7 +15,7 @@
 {% endblock %}
 
 {% block content %}
-<form method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:workflows:new') }}{% else %}{{ url(name='rcms-admin:workflows:edit', id=workflow.id) }}{% endif %}" class="rcms-card rcms-maxw-720" data-primary-save>
+<form method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:workflows:new') }}{% else %}{{ url(name='rcms-admin:workflows:edit', id=workflow.id) }}{% endif %}" class="rcms-card" data-primary-save>
     {{ csrf_token | csrf_input | safe }}
 
     <div class="rcms-field">
@@ -49,7 +49,7 @@
 </form>
 
 {% if mode == "edit" %}
-<div class="rcms-card rcms-maxw-720 rcms-mt-6">
+<div class="rcms-card rcms-mt-6">
     <h2 class="rcms-m-0 rcms-mb-3">{{ "Review steps" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-mb-4">
         {{ "Steps run in order. A page enters the first step when submitted for review and advances to the next when an assignee approves. Any rejection bounces the page back to <strong>Needs changes</strong>." | translate(locale=LANG) | safe }}

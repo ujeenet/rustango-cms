@@ -35,7 +35,7 @@
                 {% for r in roles %}
                     <tr>
                         <td><strong>{{ r.name }}</strong></td>
-                        <td class="rcms-text-muted rcms-text-xs">{{ r.description | default(value="—") }}</td>
+                        <td class="rcms-text-muted rcms-text-xs">{% if r.description %}{{ r.description | translate(locale=LANG) }}{% else %}—{% endif %}</td>
                         <td>{{ r.perm_count }}</td>
                         <td>{{ r.member_count }}</td>
                         <td class="rcms-actions">

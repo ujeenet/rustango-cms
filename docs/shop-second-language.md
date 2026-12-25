@@ -34,7 +34,7 @@ You write every page once, in English. For French, you do **not** make new pages
 
 ### 1. Add French
 
-1. In the menu on the left, open **Utilities → Locales**.
+1. In the menu on the left, open **Site → Languages**.
 2. Click **+ Add locale**.
 3. **Code:** `fr`. **Display name:** `Français` — write it the way French speakers write it, because visitors see it.
 4. Keep **Active** ticked. Do not tick **Default locale** — English stays the default.
@@ -170,7 +170,7 @@ Do the same for the others: `Bols à thé`, `Vases`, `Bols`.
 
 The glaze is a **select** field of the **Product** page type ([chapter 4](shop-product-type.md)), so its options are translated on the page type, once for all products:
 
-1. Open **Utilities → Page types** and click **Build fields** for **Product**.
+1. Open **Design → Page types** and click **Build fields** for **Product**.
 2. Click **Translate** and choose **Français**.
 
 ![The Product field builder with the Translate menu open: Français](img/shop/lang-17.png)
@@ -235,7 +235,7 @@ A few words are written in the shop's templates, not typed in the admin: **Émai
 
 | Problem | What to do |
 |---|---|
-| There are no **EN / FR** buttons in the header. | Check that the locale is **Active** in **Locales**. The template must also show the buttons (see below). |
+| There are no **EN / FR** buttons in the header. | Check that the locale is **Active** in **Site → Languages**. The template must also show the buttons (see below). |
 | A French page shows an English text. | That box has no translation. Open the page in translation mode and fill it in. An empty box always shows the original. |
 | I clicked **FR**, and now links without `/fr/` are French too. | That is on purpose: the shop remembers the visitor's language. Click **EN** to change back. |
 | I changed the English text. Is the French text changed too? | No. Translations never change by themselves. Update the French text when you change the English. |

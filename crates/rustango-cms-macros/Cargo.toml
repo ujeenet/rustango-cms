@@ -1,6 +1,6 @@
 [package]
 name = "rustango-cms-macros"
-version = "0.6.0"
+version = "0.6.1"
 description = "Derive macros for rustango-cms: #[derive(PageType)] and #[derive(Block)]"
 readme = "README.md"
 keywords = ["cms", "rustango", "derive", "proc-macro"]

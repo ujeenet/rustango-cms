@@ -21,7 +21,7 @@ without one falls back to the canonical text per-field.
 
 ## Locales (`cms_locale`)
 
-Content locales are DB rows managed at **Settings → Locales** in the admin:
+Content locales are DB rows managed at **Site → Languages** in the admin:
 `code`, display `name`, `is_default`, `active`, `sort_order`. Exactly one
 locale is the default (promoting another demotes it automatically). To change
 it, promote another one: the default can't be unticked, switched off or deleted.

@@ -93,7 +93,7 @@ directory walk, not a read.
 
 ## Editing from the admin
 
-**Settings → Templates** (superuser only) lists every template the site
+**Design → Templates** (superuser only) lists every template the site
 renders — the tenant's own overrides and the global names it inherits —
 and edits them in CodeMirror with Tera-aware highlighting.
 
@@ -120,7 +120,7 @@ get it: a template is code-adjacent. Tera cannot reach Rust, spawn a
 process or read files, but every function and filter the host registered
 is callable from one.
 
-Grant it to another role from **Management → Roles** like any other
+Grant it to another role from **Users & roles → Roles** like any other
 codename.
 
 **The editor writes to local disk.** With more than one replica behind a

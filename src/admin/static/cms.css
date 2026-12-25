@@ -1366,6 +1366,9 @@ html[data-sidebar-collapsed] .rcms-sidebar-footer form {
     padding: 24px 28px;
     width: 100%;
     min-width: 0;
+    /* A long unbroken title, slug or URL breaks onto the next line
+       instead of running out of its card. */
+    overflow-wrap: break-word;
 }
 
 /* ============================================================
@@ -3369,18 +3372,6 @@ table.rcms-data .rcms-actions .rcms-btn-small,
     color: var(--md-sys-color-on-surface);
 }
 
-/* Page form section banners — the small `.rcms-card` headers that wrap
-   over the editor (translation notice, page-edit info). Extracted
-   from inline `style="max-width: 760px; margin-bottom: 16px;"`. */
-.rcms-page-form-banner {
-    max-width: 760px;
-    margin-bottom: 16px;
-    padding: 10px 14px;
-}
-.rcms-page-form-banner .rcms-hint { margin: 0; }
-.rcms-page-form-section {
-    max-width: 760px;
-}
 
 /* Page-form notice banner — replaces inline
    `style="background: var(--accent-soft); ..."`. */
@@ -3688,6 +3679,13 @@ details.rcms-inline-panel-row[open] > summary { margin-bottom: 8px; }
 }
 @media (min-width: 769px) {
     .rcms-nav-toggle-label, .rcms-nav-backdrop, #__nav_toggle { display: none; }
+}
+/* Phones: the page gutter and the card padding together took a third of
+   the width, so fields and titles ran out of room. */
+@media (max-width: 640px) {
+    .rcms-app-content { padding: 16px 12px; }
+    .rcms-card { padding: 16px; }
+    .rcms-page-editor-crumbs { padding: 8px 12px; }
 }
 #__nav_toggle { position: absolute; left: -9999px; }
 
@@ -4509,9 +4507,6 @@ select:not(.rcms-field select) {
 }
 /* Smaller status tag used inside dense tables (revision list). */
 .rcms-tag--small { font-size: 11px; }
-/* Page-form translate card layout — keeps the translate / promote
- * form from stretching across very wide viewports. */
-.rcms-page-form-translate { max-width: 920px; }
 .rcms-text-muted-soft { color: var(--muted-2); }
 
 /* ============================================================
@@ -4577,7 +4572,9 @@ select:not(.rcms-field select) {
 .rcms-justify-between { justify-content: space-between; }
 .rcms-justify-center  { justify-content: center; }
 .rcms-flex-wrap    { flex-wrap: wrap; }
-.rcms-flex-1       { flex: 1; }
+/* `min-width: 0` lets the item shrink below its content, so a long word
+   or a wide input wraps inside it instead of pushing the row wider. */
+.rcms-flex-1       { flex: 1; min-width: 0; }
 /* Redirect-list search form — grows but never collapses below a usable
  * width (was an inline style; redirect_list.html is locked style-free). */
 .rcms-redirect-search-form { flex: 1 1 260px; }
@@ -4657,10 +4654,6 @@ select:not(.rcms-field select) {
 .rcms-maxw-120        { max-width: 120px; }
 .rcms-maxw-240        { max-width: 240px; }
 .rcms-maxw-600        { max-width: 600px; }
-.rcms-maxw-640        { max-width: 640px; }
-.rcms-maxw-720        { max-width: 720px; }
-.rcms-maxw-760        { max-width: 760px; }
-.rcms-maxw-900        { max-width: 900px; }
 .rcms-overflow-hidden  { overflow: hidden; }
 .rcms-overflow-visible { overflow: visible; }
 .rcms-overflow-auto    { overflow: auto; }

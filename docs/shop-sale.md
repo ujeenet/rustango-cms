@@ -62,7 +62,7 @@ Order with the form on any product page and write **SALE** in the message. We ta
 
 The status at the top changes to **Scheduled**.
 
-> **Which clock?** Under the **Schedule** heading the admin says which timezone it uses — normally your computer's. If it is wrong (for example, you plan from a holiday abroad), ask the person who manages your site to set **Timezone** on your user (**Management → Users → Edit**).
+> **Which clock?** Under the **Schedule** heading the admin says which timezone it uses — normally your computer's. If it is wrong (for example, you plan from a holiday abroad), ask the person who manages your site to set **Timezone** on your user (**Users & roles → Users → Edit**).
 
 ### 3. Check the plan
 

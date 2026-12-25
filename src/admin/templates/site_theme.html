@@ -4,14 +4,14 @@
 {% block description %}{{ "Download this site's look as a theme package, or install a package to change how the site looks." | translate(locale=LANG) }}{% endblock %}
 {% block body %}
 {% if not_configured %}
-<div class="rcms-card rcms-maxw-760">
+<div class="rcms-card">
     <div class="rcms-empty">
         <p><strong>{{ "Per-tenant templates are not configured" | translate(locale=LANG) }}</strong></p>
         <p class="rcms-hint">{{ "Themes are stored as this site's own templates. The host application has not enabled a template directory for sites, so themes can't be installed here." | translate(locale=LANG) }}</p>
     </div>
 </div>
 {% else %}
-<div class="rcms-card rcms-maxw-760 rcms-mb-4">
+<div class="rcms-card rcms-mb-4">
     <h2 class="rcms-m-0 rcms-mb-3 rcms-text-lg">{{ "Current look" | translate(locale=LANG) }}</h2>
     <dl class="rcms-kv rcms-mb-3">
         <dt>{{ "Theme" | translate(locale=LANG) }}</dt>
@@ -32,7 +32,7 @@
     {% endif %}
 </div>
 
-<form method="get" action="{{ url(name='rcms-admin:site-theme:download') }}" class="rcms-card rcms-maxw-760 rcms-mb-4">
+<form method="get" action="{{ url(name='rcms-admin:site-theme:download') }}" class="rcms-card rcms-mb-4">
     <h2 class="rcms-m-0 rcms-mb-3 rcms-text-lg">{{ "Download as a theme" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint">{{ "A .zip with this site's templates, page types, colours and site settings. Install it on another site to give it the same look." | translate(locale=LANG) }}</p>
     <label class="rcms-checkbox-option">
@@ -47,7 +47,7 @@
 </form>
 
 <form method="post" action="{{ url(name='rcms-admin:site-theme:upload') }}" enctype="multipart/form-data"
-      class="rcms-card rcms-maxw-760">
+      class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <h2 class="rcms-m-0 rcms-mb-3 rcms-text-lg">{{ "Install a theme" | translate(locale=LANG) }}</h2>
     <div class="rcms-field">

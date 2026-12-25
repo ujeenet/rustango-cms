@@ -11,29 +11,31 @@ Voici le chapitre 1 de [Construire une boutique de céramique, étape par étape
 ## Avant de commencer
 
 - Vous savez vous connecter à l'administration. Voir [Se repérer dans l'administration](admin-find-your-way.md).
-- Vous voyez **Paramètres du site** en bas du menu de gauche. Si vous ne le voyez pas, demandez à la personne qui gère votre site.
+- Vous voyez **Paramètres du site** sous **Site** dans le menu de gauche. Si vous ne le voyez pas, demandez à la personne qui gère votre site.
 
 ## Les mots que vous allez rencontrer
 
 | Mot | Ce qu'il veut dire |
 |---|---|
 | **Paramètre du site** | Une information identique sur toutes les pages, par exemple le nom de la boutique ou le texte du pied de page. Vous la tapez une seule fois. |
-| **Portée** | Le nom d'un groupe de paramètres. Le groupe de la boutique s'appelle `brand`. |
+| **Nom du groupe** | Le nom d'un groupe de paramètres. Le groupe de la boutique s'appelle `brand`. |
 | **Couleur d'accent** | La couleur des prix, des liens et des boutons. |
 
 ## Étapes
 
 ### 1. Ouvrir les paramètres du site
 
-Dans le menu de gauche, cliquez sur **Paramètres du site** (en bas).
+Dans le menu de gauche, cliquez sur **Paramètres du site** (sous **Site**).
 
-Vous voyez une liste avec la ligne **brand**. Elle indique **Pas encore configuré**.
+En haut se trouve la carte **Identité visuelle**. En dessous, sous **Groupes de paramètres**, vous voyez la ligne **brand**. Elle indique **Pas encore configuré**.
 
-![L'écran Site settings avec les lignes « brand » et « preview », toutes deux « Not configured yet »](../img/shop/brand-01.png)
+> **Identité visuelle ou brand ?** La carte **Identité visuelle** contient le nom du site, le logo et l'icône affichés par l'administration, la page de connexion et l'onglet du navigateur. Le groupe **brand** contient ce que montrent les pages de votre boutique : le nom de la boutique, les couleurs, le slogan et le pied de page. Ce chapitre remplit le groupe **brand**.
+
+![L'écran Site settings : la carte Branding en haut, et sous Settings groups les lignes « brand » et « preview », toutes deux « Not configured yet »](../img/shop/brand-01.png)
 
 Sur la ligne **brand**, cliquez sur **Configurer**.
 
-> **D'où vient « brand » ?** Un développeur a préparé ce groupe et choisi ses champs. Vous n'avez qu'à les remplir. Vous n'avez pas besoin de **+ Nouvelle portée**.
+> **D'où vient « brand » ?** Un développeur a préparé ce groupe et choisi ses champs. Vous n'avez qu'à les remplir. Vous n'avez pas besoin de **+ Nouveau groupe de paramètres**.
 
 ### 2. Remplir les champs
 
@@ -47,7 +49,7 @@ Tapez les informations de votre boutique. Pour la boutique d'exemple :
 | **Background colour** | Cliquez sur le carré de couleur et choisissez un crème doux, par exemple `#faf6f0`. |
 | **Footer text** | `Every piece is thrown, glazed and fired by hand in our studio. Orders ship within a week.` |
 
-Le champ **Portée** est gris. Vous ne pouvez pas le modifier.
+Le champ **Nom du groupe** est gris. Vous ne pouvez pas le modifier.
 
 ![Le formulaire Brand avec le nom de boutique « Clay & Kiln », un slogan, une couleur d'accent brune, un fond crème et le texte du pied de page](../img/shop/brand-02.png)
 

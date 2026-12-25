@@ -2243,7 +2243,7 @@
     function applyAriaLabel(btn, collapsed) {
         btn.setAttribute(
             "aria-label",
-            collapsed ? "Expand rcms-sidebar" : "Collapse rcms-sidebar to icons"
+            collapsed ? btn.dataset.labelExpand : btn.dataset.labelCollapse
         );
         btn.setAttribute("aria-pressed", collapsed ? "true" : "false");
     }
@@ -2493,6 +2493,29 @@
         document.addEventListener("DOMContentLoaded", init);
     } else {
         init();
+    }
+})();
+
+// The menu keeps its scroll across pages (inline script after the sidebar);
+// once the groups have their final height, bring the current item into view
+// if it is outside it. Scrolls the menu only, never the page.
+(() => {
+    function reveal() {
+        const menu = document.getElementById("rcms-sidebar");
+        const item = menu?.querySelector(".rcms-sidebar-link.active:not(summary)");
+        if (!item || menu.scrollHeight <= menu.clientHeight) return;
+        const box = menu.getBoundingClientRect();
+        const at = item.getBoundingClientRect();
+        if (at.top < box.top) {
+            menu.scrollTop -= box.top - at.top + 8;
+        } else if (at.bottom > box.bottom) {
+            menu.scrollTop += at.bottom - box.bottom + 8;
+        }
+    }
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", reveal);
+    } else {
+        reveal();
     }
 })();
 

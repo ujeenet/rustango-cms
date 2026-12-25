@@ -600,6 +600,77 @@ mod tests {
         );
     }
 
+    /// The settings groups the CMS registers itself show their name, labels
+    /// and help in every launch language, like the templates do.
+    #[test]
+    fn launch_catalogs_cover_built_in_settings_groups() {
+        let mut keys: Vec<String> = Vec::new();
+        for schema in crate::site_setting::registered_schemas() {
+            if schema.scope.starts_with("__test") {
+                continue;
+            }
+            keys.push(schema.label.to_owned());
+            for w in (schema.fields)() {
+                keys.extend([w.label, w.help, w.placeholder].into_iter().filter(|s| !s.is_empty()));
+                keys.extend(w.options.into_iter().map(|(_, label)| label));
+            }
+        }
+        assert!(keys.iter().any(|k| k == "Headless preview"), "no built-in groups found");
+        let mut gaps: Vec<String> = Vec::new();
+        for code in launch_locales() {
+            let map = parse(catalog_json(code));
+            for k in &keys {
+                if map.get(k).map(|v| v.trim().is_empty()).unwrap_or(true) {
+                    gaps.push(format!("[{code}] {k:?}"));
+                }
+            }
+        }
+        assert!(gaps.is_empty(), "untranslated settings-group text:\n{}", gaps.join("\n"));
+    }
+
+    /// Text defined in code and shown through `| translate` — notification
+    /// kinds and channels, MCP skills, role descriptions and permission
+    /// sections — has an entry in every launch language.
+    #[test]
+    fn launch_catalogs_cover_built_in_code_texts() {
+        let mut keys: Vec<String> = Vec::new();
+        for (label, _, hint) in crate::notification_pref::ALL_KINDS {
+            keys.extend([(*label).to_owned(), (*hint).to_owned()]);
+        }
+        for c in crate::notify::registered_channels() {
+            keys.extend([c.label().to_owned(), c.help().to_owned()]);
+            for f in c.config_fields() {
+                keys.push(f.label.to_owned());
+                // A bare example (a URL, an id format) reads the same everywhere.
+                if f.help.contains(' ') {
+                    keys.push(f.help.to_owned());
+                }
+            }
+        }
+        for (_, name, description, ..) in crate::seed::MCP_SKILLS {
+            keys.extend([(*name).to_owned(), (*description).to_owned()]);
+        }
+        for (_, description) in crate::seed::BUILT_IN_ROLES {
+            keys.push((*description).to_owned());
+        }
+        for r in crate::admin::resources::built_in_resources() {
+            keys.push(r.section.label().to_owned());
+        }
+        keys.retain(|k| !k.is_empty());
+        keys.sort();
+        keys.dedup();
+        let mut gaps: Vec<String> = Vec::new();
+        for code in launch_locales() {
+            let map = parse(catalog_json(code));
+            for k in &keys {
+                if map.get(k).map(|v| v.trim().is_empty()).unwrap_or(true) {
+                    gaps.push(format!("[{code}] {k:?}"));
+                }
+            }
+        }
+        assert!(gaps.is_empty(), "{} untranslated built-in text(s):\n{}", gaps.len(), gaps.join("\n"));
+    }
+
     /// Editors never see development notes: no admin string points at a
     /// tracker issue or a pull request (#852).
     #[test]

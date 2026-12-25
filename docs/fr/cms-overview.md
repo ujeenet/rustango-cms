@@ -56,7 +56,7 @@ pub struct Workshop {
 
 ### 2. Types de page construits dans l'administration — le Page Builder
 
-Un responsable de site (ou un développeur) conçoit le type de page dans l'administration : **Utilitaires → Types de page → + Nouveau type de page**, puis **Construire les champs**. Il n'y a pas de code ni de nouvelle table dans la base de données — les valeurs de toutes les pages de ce type sont enregistrées ensemble, en JSON.
+Un responsable de site (ou un développeur) conçoit le type de page dans l'administration : **Conception → Types de page → + Nouveau type de page**, puis **Construire les champs**. Il n'y a pas de code ni de nouvelle table dans la base de données — les valeurs de toutes les pages de ce type sont enregistrées ensemble, en JSON.
 
 Le Page Builder propose plus que de simples champs :
 
@@ -67,7 +67,7 @@ Le Page Builder propose plus que de simples champs :
 | **Group** (groupe) | Des champs qui vont ensemble, avec un titre — par exemple « Dimensions ». |
 | **Repeater** (répéteur) | Un groupe que les éditeurs peuvent ajouter plusieurs fois — par exemple « Questions et réponses ». |
 | **Flexible zone** (zone flexible) | Un endroit où les éditeurs ajoutent des blocs librement (voir la façon n° 3). |
-| **Component** (composant) | Un groupe que vous concevez une seule fois (**Utilitaires → Composants**) et que vous réutilisez dans plusieurs types de page. |
+| **Component** (composant) | Un groupe que vous concevez une seule fois (**Conception → Composants**) et que vous réutilisez dans plusieurs types de page. |
 
 ![Le Page Builder avec quatre champs : Price (number), Glaze (select), Photo (mediapicker) et Description (richtext)](../img/shop/product-type-06.png)
 

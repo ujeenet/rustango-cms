@@ -17,7 +17,7 @@
 
 {% block body %}
 
-<form method="post" action="{{ url(name='rcms-admin:reports:search:edit', id=query.id) }}" class="rcms-card rcms-maxw-720">
+<form method="post" action="{{ url(name='rcms-admin:reports:search:edit', id=query.id) }}" class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
 
     <div class="rcms-field">

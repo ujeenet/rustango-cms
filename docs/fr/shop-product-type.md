@@ -11,7 +11,7 @@ Voici le chapitre 4 de [Construire une boutique de céramique, étape par étape
 ## Avant de commencer
 
 - Vous avez fait les chapitres [1](shop-brand.md) à [3](shop-home-page.md).
-- Vous voyez **Utilitaires → Types de page** dans le menu. Si vous ne le voyez pas, demandez à la personne qui gère votre site.
+- Vous voyez **Conception → Types de page** dans le menu. Si vous ne le voyez pas, demandez à la personne qui gère votre site.
 
 ## Pourquoi un nouveau type de page ?
 
@@ -32,7 +32,7 @@ Un type de page est comme un formulaire papier. Le formulaire décide quelles ca
 
 ### 1. Ouvrir les types de page
 
-Dans le menu de gauche, cliquez sur **Utilitaires**, puis sur **Types de page**. Vous voyez les types que votre site a déjà.
+Dans le menu de gauche, cliquez sur **Types de page**, sous **Conception**. Vous voyez les types que votre site a déjà.
 
 ![La liste Page types : Home page, Content page, Error page, Shop page et Workshop, avec un bouton « Build fields » sur chaque ligne](../img/shop/product-type-01.png)
 

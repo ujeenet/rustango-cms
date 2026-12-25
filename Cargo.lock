@@ -3021,7 +3021,7 @@ dependencies = [
 
 [[package]]
 name = "rcms-scaffold"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "serde_json",
 ]
@@ -3274,7 +3274,7 @@ dependencies = [
 
 [[package]]
 name = "rustango-cms"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "ammonia",
  "async-trait",
@@ -3309,7 +3309,7 @@ dependencies = [
 
 [[package]]
 name = "rustango-cms-macros"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "proc-macro2",
  "quote",

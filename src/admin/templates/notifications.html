@@ -4,7 +4,7 @@
 {% block content %}
 <div class="rcms-card-stack">
 
-  <div class="rcms-card rcms-maxw-760">
+  <div class="rcms-card">
     <h2 class="rcms-m-0 rcms-mb-1 rcms-text-lg">{{ "Destinations" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-m-0 rcms-mb-3 rcms-text-2xs">
       {{ "Where this site sends notifications. A destination receives every event it subscribes to." | translate(locale=LANG) }}
@@ -31,7 +31,7 @@
                  someone editing here and losing it on the next form save. #}
               {% if t.managed %}<span class="rcms-tag rcms-tag--small">{{ "from form settings" | translate(locale=LANG) }}</span>{% endif %}
             </td>
-            <td>{{ t.kind_label }}</td>
+            <td>{{ t.kind_label | translate(locale=LANG) }}</td>
             <td><code>{{ t.events }}</code></td>
             <td class="rcms-actions">
               <form method="post" action="/cms-admin/notifications/{{ t.id }}/toggle" class="rcms-inline">
@@ -68,7 +68,7 @@
       <div class="rcms-field rcms-mb-2">
         <label for="nt-kind">{{ "Channel" | translate(locale=LANG) }}</label>
         <select id="nt-kind" name="kind" data-notify-kind>
-          {% for c in channels %}<option value="{{ c.kind }}">{{ c.label }}</option>{% endfor %}
+          {% for c in channels %}<option value="{{ c.kind }}">{{ c.label | translate(locale=LANG) }}</option>{% endfor %}
         </select>
       </div>
       {# One fieldset per channel, all rendered, only the selected one shown.
@@ -76,18 +76,18 @@
          means the picker works before any JS runs. #}
       {% for c in channels %}
       <div data-notify-fields="{{ c.kind }}" hidden>
-        {% if c.help %}<p class="rcms-hint rcms-text-2xs rcms-mb-2">{{ c.help }}</p>{% endif %}
+        {% if c.help %}<p class="rcms-hint rcms-text-2xs rcms-mb-2">{{ c.help | translate(locale=LANG) }}</p>{% endif %}
         {% for f in c.fields %}
         <div class="rcms-field rcms-mb-2">
-          <label for="nt-{{ c.kind }}-{{ f.name }}">{{ f.label }}</label>
+          <label for="nt-{{ c.kind }}-{{ f.name }}">{{ f.label | translate(locale=LANG) }}</label>
           <input type="{% if f.secret %}password{% else %}text{% endif %}"
                  id="nt-{{ c.kind }}-{{ f.name }}"
                  {# The secret always posts as `secret`: one encrypted column,
                     so the channel does not have to know where it is kept. #}
                  name="{% if f.secret %}secret{% else %}{{ f.name }}{% endif %}"
                  data-notify-input="{{ c.kind }}" disabled
-                 {% if f.help %}placeholder="{{ f.help }}"{% endif %}>
-          {% if f.help %}<div class="rcms-hint rcms-text-2xs">{{ f.help }}</div>{% endif %}
+                 {% if f.help %}placeholder="{{ f.help | translate(locale=LANG) }}"{% endif %}>
+          {% if f.help %}<div class="rcms-hint rcms-text-2xs">{{ f.help | translate(locale=LANG) }}</div>{% endif %}
         </div>
         {% endfor %}
       </div>
@@ -106,7 +106,7 @@
     </form>
   </div>
 
-  <div class="rcms-card rcms-maxw-760">
+  <div class="rcms-card">
     <h2 class="rcms-m-0 rcms-mb-1 rcms-text-lg">{{ "Recent deliveries" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-m-0 rcms-mb-3 rcms-text-2xs">
       {{ "Every notification is queued and retried. A failed delivery stays here so it can be sent again once the destination is fixed." | translate(locale=LANG) }}

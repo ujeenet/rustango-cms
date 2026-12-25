@@ -11,7 +11,7 @@ This is chapter 14 of [Build a ceramics shop, step by step](shop-overview.md).
 ## Before you start
 
 - You did chapters [1](shop-brand.md) to [8](shop-menu.md). The **Product** page type is from [chapter 4](shop-product-type.md).
-- You can see **Management → Users** and **Utilities → Workflows** in the menu on the left. If you cannot, ask the person who manages your site.
+- You can see **Users & roles → Users** and **Admin → Workflows** in the menu on the left. If you cannot, ask the person who manages your site.
 
 ## Words you will see
 
@@ -35,7 +35,7 @@ This is chapter 14 of [Build a ceramics shop, step by step](shop-overview.md).
 
 ### 1. Make the workflow
 
-1. In the menu on the left, open **Utilities → Workflows** and click **+ New workflow**.
+1. In the menu on the left, open **Admin → Workflows** and click **+ New workflow**.
 2. **Name:** `Owner review`.
 3. **Description:** `The owner checks every new product before it goes live.`
 4. Keep **Active** ticked. Leave **Re-approval on edit** unticked for now — you turn it on in step 7.
@@ -58,7 +58,7 @@ The workflow opens again, with **Review steps** under it.
 
 ### 3. Connect it to the Product page type
 
-1. Open **Utilities → Page types**. In the row of **Product**, click **Settings**.
+1. Open **Design → Page types**. In the row of **Product**, click **Settings**.
 2. **Workflow:** choose **Owner review**.
 3. Click **Save**.
 
@@ -68,7 +68,7 @@ Now a product cannot be published directly — only through the review. (You, as
 
 ### 4. Add Mia
 
-1. Open **Management → Users** and click **+ New user**.
+1. Open **Users & roles → Users** and click **+ New user**.
 2. **Username:** `mia`. **Email:** her email. **Initial password:** make one and give it to her.
 3. Under **Roles**, tick **Editor**. Editors can write pages, but not manage users. Do not tick **Tenant superuser**.
 4. Click **Create user**.
@@ -119,7 +119,7 @@ Mia sees **Changes requested** and your note under **Review history**. She fixes
 
 A product is live. Mia wants to change the price. Should the new price go live at once? If you want to check changes too:
 
-1. Open **Utilities → Workflows → Owner review**.
+1. Open **Admin → Workflows → Owner review**.
 2. Tick **Re-approval on edit** and click **Save workflow**.
 
 Now, when Mia saves a live product, the change **waits**. Visitors still see the old version. The review starts by itself:
@@ -144,9 +144,9 @@ When you open the product, a banner says whose changes wait. The form shows the 
 
 | Problem | What to do |
 |---|---|
-| Mia can still publish directly. | Open **Utilities → Page types → Product → Settings**: **Workflow** must be **Owner review**. Check that the workflow is **Active** and has a step. And check that Mia is not a **Tenant superuser**. |
+| Mia can still publish directly. | Open **Design → Page types → Product → Settings**: **Workflow** must be **Owner review**. Check that the workflow is **Active** and has a step. And check that Mia is not a **Tenant superuser**. |
 | "Couldn't save — page is under review". | The page waits for a reviewer. Wait for the decision, or ask the reviewer to click **Reject** or **Cancel review**. |
-| Nobody sees **Approve**. | Only people with the step's role (here **Administrator**) and superusers can approve. Give the role to the reviewer under **Management → Users**. |
+| Nobody sees **Approve**. | Only people with the step's role (here **Administrator**) and superusers can approve. Give the role to the reviewer under **Users & roles → Users**. |
 | **Reject** does nothing. | Write a note first: the reviewer must say what should change. |
 | You cannot delete a workflow. | A page type still uses it. Choose another workflow (or none) in the page type's **Settings** first. |
 | You cannot delete a role. | A step of a workflow still uses it. Remove that step from the workflow first; the message names it. |

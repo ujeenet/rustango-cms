@@ -37,6 +37,9 @@ changes: follow [UPGRADING.md](UPGRADING.md).
 
 ### Changed
 
+- Every single-choice dropdown in the admin has the same chevron, 16px in
+  from the right border, and the same padding; filter-bar dropdowns are 40px
+  tall like the date inputs beside them.
 - Requires `ammonia` 4.2.7, which fixes an XSS through namespaces on the
   `set` tag (RUSTSEC-2026-0716).
 - **Breaking:** requires Rustango 0.99 (was 0.69), Tera 2.4 (was 1.20) and

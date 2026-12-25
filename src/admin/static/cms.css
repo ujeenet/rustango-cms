@@ -2408,9 +2408,6 @@ table.rcms-data .rcms-actions .rcms-btn-small,
     flex-wrap: wrap;
     align-items: center;
 }
-/* Chrome comes from the canonical `select:not(.rcms-field select)` — only
-   the height is set here, so selects line up with the capsule. */
-.rcms-list-filter-row select { height: 40px; }
 
 .rcms-search-input:focus-within {
     border-color: var(--md-sys-color-primary);
@@ -4022,23 +4019,17 @@ input[type="range"]::-moz-range-thumb {
 
 /* Standalone <select> outside `.rcms-field` — restyle to match the
  * date-input chrome above so filter bars don't drop into native
- * OS chrome. Native chevron is hidden; we draw our own via a
- * background SVG masked by `--md-sys-color-on-surface-variant`. */
+ * OS chrome. The chevron is the shared one ("Dropdown arrow", end of file). */
 select:not(.rcms-field select) {
     font: var(--md-sys-typescale-ui-body);
     color: var(--md-sys-color-on-surface);
     background-color: var(--md-sys-color-surface-container);
     border: 1px solid var(--md-sys-color-outline-variant);
     border-radius: var(--md-sys-radius-md);
-    padding: 8px 32px 8px 10px;
-    min-height: 36px;
+    padding: 0 12px;
+    height: 40px;
+    min-height: 40px;
     box-sizing: border-box;
-    appearance: none;
-    -webkit-appearance: none;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23757688'><path d='M7 10l5 5 5-5z'/></svg>");
-    background-repeat: no-repeat;
-    background-position: right 8px center;
-    background-size: 18px 18px;
     cursor: pointer;
 }
 /* Hover/focus rings are grouped with the date-input rules above. */
@@ -5403,3 +5394,20 @@ textarea[data-template-editor] {
 .rcms-help-toc a:hover { background: var(--md-sys-color-surface-container-high); }
 .rcms-help-toc a[aria-current] { background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); font-weight: 600; }
 @media (max-width: 1100px) { .rcms-help-layout { grid-template-columns: minmax(0, 1fr); } .rcms-help-toc { position: static; max-height: none; } }
+
+/* Dropdown arrow, one for every single-choice <select> in the admin (form
+   fields and filter bars): the browser's own arrow hugs the right border,
+   so this draws a theme-coloured chevron 16px in from the edge. */
+.rcms-field select:not([multiple]):not([size]),
+select:not(.rcms-field select):not([multiple]):not([size]) {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 40px;
+    cursor: pointer;
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--md-sys-color-on-surface-variant) 50%),
+        linear-gradient(135deg, var(--md-sys-color-on-surface-variant) 50%, transparent 50%);
+    background-position: calc(100% - 21px) 50%, calc(100% - 16px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+}

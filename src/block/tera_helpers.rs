@@ -17,7 +17,8 @@
 //! widget (i.e. the field on the extension row carrying the JSON).
 //! Missing name → empty string.
 
-use tera::{Tera, Value};
+use serde_json::Value;
+use tera::Tera;
 
 use super::render;
 use super::BlockRenderCtx;
@@ -58,13 +59,13 @@ pub fn install(stream_html: std::collections::HashMap<String, String>) -> Stream
 /// (the public render pipeline installs it just before `tera.render`);
 /// falls back to an explicit `_stream_html=` arg for direct callers.
 pub fn register_tera_function(tera: &mut Tera) {
-    tera.register_function(
+    crate::tera_compat::register_function(tera, 
         "stream_render",
         move |args: &std::collections::HashMap<String, Value>| {
             let name = args
                 .get("name")
                 .and_then(Value::as_str)
-                .ok_or_else(|| tera::Error::msg("stream_render: `name` is required"))?;
+                .ok_or_else(|| rustango::templates::extensions::Error::msg("stream_render: `name` is required"))?;
             // Thread-local first (Tera 1.20 functions can't read context).
             if let Some(html) = CURRENT_STREAM_HTML
                 .with(|cell| cell.borrow().as_ref().and_then(|m| m.get(name).cloned()))
@@ -278,7 +279,8 @@ pub async fn prerender_extension_streams_async_with(
 /// at its `type`:
 ///
 /// - `page_chooser`: looks up `cms_page` by `value.page_id`, adds
-///   `value._url`, `value._title`, `value._slug`.
+///   `value._url`, `value._title`, `value._slug` as this visitor may
+///   know them. A page that isn't public loses its `page_id`.
 /// - `snippet_chooser`: looks up `cms_snippet` by `value.snippet_id`,
 ///   adds `value._title`, `value._slug`, `value._html` (rendered
 ///   markdown body).
@@ -333,12 +335,49 @@ impl ChooserRefs {
 /// The rows [`ChooserRefs`] resolve to. A missing row simply has no entry,
 /// so its block stays un-augmented, as before.
 struct ChooserRows {
-    pages: std::collections::HashMap<i64, crate::page::Page>,
+    pages: std::collections::HashMap<i64, PageLink>,
     snippets: std::collections::HashMap<i64, crate::snippet::Snippet>,
     media: std::collections::HashMap<i64, crate::media::Media>,
     /// Form reference (slug or id) → (snippet id, schema localized for the
     /// render locale).
     forms: std::collections::HashMap<String, (Option<i64>, serde_json::Value)>,
+}
+
+/// What a visitor may know of a chosen page.
+struct PageLink {
+    url: String,
+    slug: String,
+    /// `None` when this visitor may not see the page: its title is private,
+    /// though a link with words of the editor's own still leads to the
+    /// sign-in or password form.
+    title: Option<String>,
+}
+
+/// The links to `found` for the current visitor. A page that is not public
+/// has none.
+async fn page_links(
+    pool: &rustango::sql::Pool,
+    mut found: Vec<crate::page::Page>,
+) -> std::collections::HashMap<i64, PageLink> {
+    let viewer = crate::request_memo::viewer(pool).await;
+    let now = chrono::Utc::now();
+    let mut links = std::collections::HashMap::new();
+    if let Err(e) = crate::page::refresh_alias_titles(pool, &viewer.access, &mut found).await {
+        tracing::warn!(target: "rustango_cms::block", error = %e, "alias titles not refreshed");
+    }
+    for p in found {
+        let Some(id) = p.id.get().copied() else { continue };
+        if !crate::resolver::served_now(pool, &p, now).await.unwrap_or(false) {
+            continue;
+        }
+        let may_see = viewer.access.can_view(&p.path, p.page_type_id);
+        links.insert(id, PageLink {
+            url: crate::page_url::public_href(&viewer.url_prefix, &viewer.site_prefix, &p.url_path),
+            slug: p.slug,
+            title: may_see.then_some(p.title),
+        });
+    }
+    links
 }
 
 /// Ids per `IN (…)` list, well under every backend's bind limit.
@@ -361,7 +400,7 @@ impl ChooserRows {
                 .fetch(pool)
                 .await
                 .unwrap_or_default();
-            pages.extend(found.into_iter().filter_map(|p| p.id.get().copied().map(|id| (id, p))));
+            pages.extend(page_links(pool, found).await);
         }
         let mut snippets = std::collections::HashMap::new();
         for chunk in ids(&refs.snippets).chunks(REF_CHUNK) {
@@ -511,10 +550,19 @@ fn apply_chooser_refs(stream: &mut serde_json::Value, rows: &ChooserRows) {
             value.insert("_embed".into(), Value::String(block_id.to_owned()));
         }
         "page_chooser" => {
-            if let Some(p) = read_id(value.get("page_id")).and_then(|id| rows.pages.get(&id)) {
-                value.insert("_url".into(), Value::String(p.url_path.clone()));
-                value.insert("_title".into(), Value::String(p.title.clone()));
-                value.insert("_slug".into(), Value::String(p.slug.clone()));
+            let labelled = value.get("label").and_then(Value::as_str).is_some_and(|l| !l.trim().is_empty());
+            match read_id(value.get("page_id")).and_then(|id| rows.pages.get(&id)) {
+                Some(p) if p.title.is_some() || labelled => {
+                    value.insert("_url".into(), Value::String(p.url.clone()));
+                    value.insert("_slug".into(), Value::String(p.slug.clone()));
+                    if let Some(title) = &p.title {
+                        value.insert("_title".into(), Value::String(title.clone()));
+                    }
+                }
+                // Deleted, not public or not for this visitor: no link.
+                _ => {
+                    value.remove("page_id");
+                }
             }
         }
         "snippet_chooser" => {

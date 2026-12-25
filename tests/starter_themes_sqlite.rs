@@ -34,7 +34,7 @@ async fn setup() -> Pool {
         }
         let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), entry.schema);
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                 .await
                 .unwrap_or_else(|e| panic!("ddl for {}: {e}", entry.schema.table));
         }
@@ -258,7 +258,7 @@ async fn a_site_with_pages_is_left_alone() {
     let pool = setup().await;
     starter::apply(&pool, &expanded("blog")).await.unwrap();
     // Even without the marker, existing pages stop a second theme.
-    rustango::sql::raw_execute_pool(&pool, "DELETE FROM cms_site_setting WHERE scope = 'starter'", Vec::new())
+    rustango::sql::raw_execute_pool("DELETE FROM cms_site_setting WHERE scope = 'starter'", Vec::new(), &pool)
         .await
         .unwrap();
     assert_eq!(starter::apply(&pool, &expanded("news")).await.unwrap(), Outcome::SiteNotEmpty);
@@ -392,11 +392,11 @@ async fn installing_on_a_site_without_error_pages_adds_the_missing_ones() {
         let page = error_pages::find_for_status(&site, status).await.unwrap().unwrap();
         let id = page.id.get().unwrap();
         for table in ["cms_error_page", "cms_revision"] {
-            rustango::sql::raw_execute_pool(&site, &format!("DELETE FROM {table} WHERE page_id = {id}"), Vec::new())
+            rustango::sql::raw_execute_pool(&format!("DELETE FROM {table} WHERE page_id = {id}"), Vec::new(), &site)
                 .await
                 .unwrap();
         }
-        rustango::sql::raw_execute_pool(&site, &format!("DELETE FROM cms_page WHERE id = {id}"), Vec::new())
+        rustango::sql::raw_execute_pool(&format!("DELETE FROM cms_page WHERE id = {id}"), Vec::new(), &site)
             .await
             .unwrap();
     }

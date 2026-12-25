@@ -23,7 +23,7 @@
       <a href="{{ section.url_path }}">View all →</a>
     </div>
     <ul class="list">
-      {%- for entry in entries | slice(end=5) %}
+      {%- for entry in entries[:5] %}
       <li><a href="{{ entry.url_path }}">{{ entry.title }}</a></li>
       {%- endfor %}
     </ul>

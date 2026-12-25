@@ -14,7 +14,7 @@
 //!
 //! Cache the expensive *computation* in Rust — before it reaches the
 //! template — with the framework's
-//! [`rustango::cache_fragment::cached_render`] (re-exported here as
+//! [`rustango::cache::fragment::cached_render`] (re-exported here as
 //! [`cached_render`]). That's exactly how [`crate::auto_menu`] caches
 //! the menu tree. Build the key with [`page_fragment_key`] so it
 //! **auto-invalidates** when the page republishes, and **bypass the
@@ -38,7 +38,7 @@
 //! };
 //! ```
 
-pub use rustango::cache_fragment::cached_render;
+pub use rustango::cache::fragment::cached_render;
 
 use crate::page::Page;
 

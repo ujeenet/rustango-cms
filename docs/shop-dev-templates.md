@@ -170,7 +170,7 @@ See [Be found on Google](shop-seo.md) for the editor's side.
 | `menu()` returns nothing. | Check that the slug in the template and in **Navigation** is the same, and that the menu was saved. |
 | `auto_menu()` misses a page. | The page is a draft, or **Show in menus** is not ticked. |
 | A new setting value does not show. | Check the scope name in `site_setting(scope=…)`. Scopes are case-sensitive. |
-| `Function 'menu' not found`. | The helpers are not registered on your `Tera`. Call `rustango_cms::admin::register_templates(&mut tera)` before you build the routers, as the shop's `main.rs` does. |
+| The start stops with ``Unknown function `menu` ``. | The helpers are not registered on your `Tera` yet. Call `rustango_cms::admin::register_templates(&mut tera)` before `load_from_glob`, as the shop's `main.rs` does. |
 | A helper returns nothing in a template that is not a page. | The helpers read data the page renderer loads for each page. They are for templates of public pages. |
 
 ## Next

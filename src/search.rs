@@ -146,7 +146,7 @@ async fn fts_page_ids(
              ORDER BY ts_rank(to_tsvector('english', {DOC_SQL}), q) DESC, id ASC \
              LIMIT $2"
         );
-        match rustango::sql::sqlx::query_scalar::<_, i64>(&sql)
+        match rustango::sql::sqlx::query_scalar::<_, i64>(rustango::sql::sqlx::AssertSqlSafe(sql))
             .bind(query)
             .bind(limit)
             .fetch_all(pg)
@@ -232,7 +232,7 @@ pub async fn ensure_pg_fts_index(
             "CREATE INDEX IF NOT EXISTS {FTS_INDEX} ON cms_page \
              USING GIN (to_tsvector('english', {DOC_SQL}))"
         );
-        rustango::sql::sqlx::query(&sql)
+        rustango::sql::sqlx::query(rustango::sql::sqlx::AssertSqlSafe(sql))
             .execute(pg)
             .await
             .map(|_| ())
@@ -242,6 +242,43 @@ pub async fn ensure_pg_fts_index(
         let _ = pool;
         Ok(())
     }
+}
+
+/// Drop the index of [`ensure_pg_fts_index`] from a tenant whose CMS tables
+/// engine v2 has not taken over yet; `true` if it was there. Engine v2 takes
+/// over a table only when it knows every index on it, and its files cannot
+/// name one on an expression. The next start makes the index again.
+///
+/// # Errors
+/// Driver errors, and a login that may not drop the index.
+#[cfg(feature = "postgres")]
+pub(crate) async fn release_pg_fts_index(pool: &rustango::sql::Pool) -> Result<bool, rustango::sql::ExecError> {
+    const LEDGER: &str = "__rustango_migrations_v2";
+    if pool.as_postgres().is_none() {
+        return Ok(false);
+    }
+    if crate::tenant_templates::has_own_table(pool, LEDGER).await? {
+        let sql = format!("SELECT COUNT(*) FROM {LEDGER} WHERE app = 'cms'");
+        let rows: Vec<(i64,)> = rustango::sql::raw_query_pool(&sql, Vec::new(), pool).await?;
+        if rows.first().is_some_and(|r| r.0 > 0) {
+            return Ok(false);
+        }
+    }
+    // Only the tenant's own: a schema tenant's search_path goes on to `public`.
+    let found: Vec<(String,)> = rustango::sql::raw_query_pool(
+        &format!(
+            "SELECT quote_ident(schemaname) FROM pg_indexes \
+             WHERE schemaname = current_schema() AND indexname = '{FTS_INDEX}'"
+        ),
+        Vec::new(),
+        pool,
+    )
+    .await?;
+    let Some((schema,)) = found.into_iter().next() else {
+        return Ok(false);
+    };
+    rustango::sql::raw_execute_pool(&format!("DROP INDEX IF EXISTS {schema}.{FTS_INDEX}"), Vec::new(), pool).await?;
+    Ok(true)
 }
 
 #[cfg(all(test, feature = "postgres"))]
@@ -274,7 +311,7 @@ mod tests {
                 N.fetch_add(1, Ordering::Relaxed)
             );
             let admin = sqlx::PgPool::connect(&url).await.expect("connect");
-            sqlx::query(&format!("CREATE SCHEMA {schema}"))
+            sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
                 .execute(&admin)
                 .await
                 .expect("create schema");
@@ -293,12 +330,12 @@ mod tests {
             Self { pool, admin, schema }
         }
 
-        fn pg(&self) -> &sqlx::PgPool {
+        fn pg(&self) -> &rustango::sql::PgPool {
             self.pool.as_postgres().expect("postgres pool")
         }
 
         async fn drop(self) {
-            sqlx::query(&format!("DROP SCHEMA {} CASCADE", self.schema))
+            sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {} CASCADE", self.schema)))
                 .execute(&self.admin)
                 .await
                 .expect("drop schema");

@@ -39,6 +39,14 @@ test("Go live / Expire at are typed in the editor's timezone and stored as UTC",
   await expect(page.locator('input[name="expire_at"]')).toHaveValue("2030-12-08T18:30");
   await expect(page.locator("#tab-promote [data-user-tz]").first()).toContainText("America/Halifax");
 
+  // The report counts down in whole days, whatever the remainder.
+  const report = await page.goto("/cms-admin/reports/scheduled");
+  expect(report?.status()).toBe(200);
+  // Two rows: when it goes live, and when it is taken down.
+  const rows = page.locator("tr", { hasText: `Sale ${stamp}` });
+  await expect(rows).toHaveCount(2);
+  for (const row of await rows.all()) await expect(row).toContainText(/\d+d/);
+
   // Not live before its time.
   expect((await page.request.get(`/${slug}`)).status()).toBe(404);
 });

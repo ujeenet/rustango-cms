@@ -37,7 +37,7 @@
                     <td>{{ r.hits }}</td>
                     <td>
                         {% if r.last_seen_at %}
-                            <time data-utc="{{ r.last_seen_at | date(format='%+') }}">{{ r.last_seen_at | naturaltime }}</time>
+                            <time data-utc="{{ r.last_seen_at | format_date(format='%+') }}">{{ r.last_seen_at | naturaltime }}</time>
                         {% endif %}
                     </td>
                     <td>{{ r.promotion_count }}</td>

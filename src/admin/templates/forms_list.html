@@ -60,10 +60,48 @@
                     <a href="{{ r.submissions_url }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">
                         <span class="material-symbols-rounded sm">inbox</span> {{ "Submissions" | translate(locale=LANG) }}
                     </a>
-                    <form method="post" action="{{ r.delete_url }}" onsubmit="return confirm('Delete form `{{ r.slug }}` and stop collecting? Existing submissions are kept.');" class="rcms-inline">
+                    <form method="post" action="{{ r.delete_url }}" onsubmit="return confirm({{ ("Delete form `" ~ r.slug ~ "` and stop collecting? Existing submissions are kept.") | json_encode() }});" class="rcms-inline">
                         {{ csrf_token | csrf_input | safe }}
                         <button type="submit" class="rcms-btn rcms-btn-danger rcms-btn-small">
                             <span class="material-symbols-rounded sm">delete</span> {{ "Delete" | translate(locale=LANG) }}
+                        </button>
+                    </form>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% if deleted %}
+<h2>{{ "Deleted forms" | translate(locale=LANG) }}</h2>
+<p class="rcms-hint">{{ "These forms no longer show on the site. Their submissions are kept." | translate(locale=LANG) }}</p>
+<div class="rcms-table-wrap">
+    <table class="rcms-data">
+        <thead>
+            <tr>
+                <th>{{ "Form" | translate(locale=LANG) }}</th>
+                <th>{{ "Submissions" | translate(locale=LANG) }}</th>
+                <th>{{ "Last submission" | translate(locale=LANG) }}</th>
+                <th>{{ "Deleted" | translate(locale=LANG) }}</th>
+                <th class="rcms-actions">{{ "Actions" | translate(locale=LANG) }}</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in deleted %}
+            <tr>
+                <td>{{ r.title }}</td>
+                <td>{{ r.submissions }}</td>
+                <td>{% if r.last_submission %}<time datetime="{{ r.last_submission }}">{{ r.last_submission }}</time>{% else %}<span class="rcms-text-muted">—</span>{% endif %}</td>
+                <td>{{ r.deleted_at }}</td>
+                <td class="rcms-actions">
+                    <a href="{{ r.submissions_url }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">
+                        <span class="material-symbols-rounded sm">inbox</span> {{ "Submissions" | translate(locale=LANG) }}
+                    </a>
+                    <form method="post" action="{{ r.restore_url }}" class="rcms-inline">
+                        {{ csrf_token | csrf_input | safe }}
+                        <button type="submit" class="rcms-btn rcms-btn-outlined rcms-btn-small">
+                            <span class="material-symbols-rounded sm">restore_from_trash</span> {{ "Restore" | translate(locale=LANG) }}
                         </button>
                     </form>
                 </td>

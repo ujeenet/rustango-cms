@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 #[rustango(
     table = "cms_revision",
     app = "cms",
+    index("page_id, sequence", unique, name = "cms_revision_page_sequence_uniq"),
     admin(
         list_display = "page_id, sequence, created_by, created_at",
         ordering = "-created_at",
@@ -35,7 +36,7 @@ pub struct Revision {
     pub sequence: i32,
 
     /// Full serialized state of the `cms_page` row at this point in
-    /// time.
+    /// time, with the page's content under [`CONTENT_KEY`].
     pub snapshot: serde_json::Value,
 
     /// `rustango_users.id` of the editor who triggered this save.
@@ -60,6 +61,17 @@ impl Revision {
     }
 }
 
+/// Snapshot key holding the page's content as form fields: tags,
+/// categories, the type's own fields and the builder body. Absent from
+/// revisions saved before it existed, from aliases (they show their
+/// source's content) and when the content couldn't be read.
+pub(crate) const CONTENT_KEY: &str = "__content";
+
+/// The content a snapshot holds, if any.
+pub(crate) fn content_of(snapshot: &serde_json::Value) -> Option<std::collections::HashMap<String, String>> {
+    serde_json::from_value(snapshot.get(CONTENT_KEY)?.clone()).ok()
+}
+
 /// Capture one revision for `page`: a full-state snapshot under the
 /// page's next `sequence`.
 ///
@@ -80,8 +92,13 @@ pub async fn capture(
     // Enough for every writer of one page to lose once.
     const ATTEMPTS: usize = 10;
     let page_id = page.id.get().copied().unwrap_or_default();
-    let snapshot = serde_json::to_value(page)
+    let mut snapshot = serde_json::to_value(page)
         .map_err(|e| rustango::sql::ExecError::Driver(sqlx::Error::Decode(Box::new(e))))?;
+    if page.alias_of.is_none() {
+        if let (Some(map), Some(content)) = (snapshot.as_object_mut(), crate::page_form::content(pool, page).await) {
+            map.insert(CONTENT_KEY.to_owned(), serde_json::json!(content));
+        }
+    }
 
     let mut attempt = 0;
     loop {
@@ -145,7 +162,7 @@ async fn create_unique_sequence_index(
     let sql = format!(
         "CREATE UNIQUE INDEX {if_not_exists}{UNIQUE_SEQUENCE_INDEX} ON cms_revision (page_id, sequence)"
     );
-    match rustango::sql::raw_execute_pool(pool, &sql, Vec::new()).await {
+    match rustango::sql::raw_execute_pool(&sql, Vec::new(), pool).await {
         Ok(_) => Ok(()),
         Err(e) if e.to_string().to_ascii_lowercase().contains("duplicate key name") => Ok(()),
         Err(e) => Err(e),
@@ -388,23 +405,23 @@ mod page_sequence_tests {
         // only revisions are under test, and no `cms_page` rows exist.
         let table = Revision::SCHEMA.table;
         rustango::sql::raw_execute_pool(
-            &pool,
             &format!(
                 "CREATE TABLE {table} (id INTEGER PRIMARY KEY AUTOINCREMENT, page_id INTEGER NOT NULL, \
                  sequence INTEGER NOT NULL, snapshot TEXT NOT NULL, created_by INTEGER, created_at TEXT NOT NULL)"
             ),
             Vec::new(),
+            &pool,
         )
         .await
         .expect("ddl");
         for (page_id, sequence) in [(1_i64, 1_i32), (1, 2), (2, 1), (3, 1)] {
             rustango::sql::raw_execute_pool(
-                &pool,
                 &format!(
                     "INSERT INTO {table} (page_id, sequence, snapshot, created_at) \
                      VALUES ({page_id}, {sequence}, '{{\"big\":\"snapshot\"}}', '2026-11-07T00:00:00Z')"
                 ),
                 Vec::new(),
+                &pool,
             )
             .await
             .expect("revision");
@@ -489,44 +506,34 @@ fn format_value(value: &serde_json::Value) -> String {
 
 /// Compare two page revision snapshots field-by-field. Returns one
 /// `FieldDiff` per declared diff field (see `DIFF_FIELDS`), in
-/// declaration order.
+/// declaration order, then one per content field when both hold content.
 ///
 /// Both arguments are the raw `snapshot` JSON from the
 /// [`Revision`] row.
 #[must_use]
 pub fn diff_snapshots(a: &serde_json::Value, b: &serde_json::Value) -> Vec<FieldDiff> {
     use serde_json::Value;
-    DIFF_FIELDS
-        .iter()
-        .map(|field| {
-            let av = a.get(field).cloned().unwrap_or(Value::Null);
-            let bv = b.get(field).cloned().unwrap_or(Value::Null);
-            let a_null = matches!(av, Value::Null);
-            let b_null = matches!(bv, Value::Null);
-            let same = av == bv;
-            let field = (*field).to_owned();
-            if same {
-                FieldDiff::Unchanged {
-                    field,
-                    value: format_value(&av),
-                }
-            } else if a_null && !b_null {
-                FieldDiff::Added {
-                    field,
-                    b: format_value(&bv),
-                }
-            } else if b_null && !a_null {
-                FieldDiff::Removed {
-                    field,
-                    a: format_value(&av),
-                }
-            } else {
-                FieldDiff::Changed {
-                    field,
-                    a: format_value(&av),
-                    b: format_value(&bv),
-                }
-            }
-        })
-        .collect()
+    let of = |v: &Value, field: &str| v.get(field).cloned().unwrap_or(Value::Null);
+    let mut diffs: Vec<FieldDiff> =
+        DIFF_FIELDS.iter().map(|field| diff_field((*field).to_owned(), &of(a, field), &of(b, field))).collect();
+    if let (Some(Value::Object(ca)), Some(Value::Object(cb))) = (a.get(CONTENT_KEY), b.get(CONTENT_KEY)) {
+        let keys: std::collections::BTreeSet<&String> = ca.keys().chain(cb.keys()).collect();
+        for key in keys {
+            let name = key.strip_prefix(crate::page_builder::FIELD_PREFIX).unwrap_or(key).replace("__", ".");
+            diffs.push(diff_field(name, ca.get(key).unwrap_or(&Value::Null), cb.get(key).unwrap_or(&Value::Null)));
+        }
+    }
+    diffs
+}
+
+fn diff_field(field: String, a: &serde_json::Value, b: &serde_json::Value) -> FieldDiff {
+    if a == b {
+        FieldDiff::Unchanged { field, value: format_value(a) }
+    } else if a.is_null() {
+        FieldDiff::Added { field, b: format_value(b) }
+    } else if b.is_null() {
+        FieldDiff::Removed { field, a: format_value(a) }
+    } else {
+        FieldDiff::Changed { field, a: format_value(a), b: format_value(b) }
+    }
 }

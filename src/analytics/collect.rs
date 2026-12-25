@@ -11,7 +11,7 @@ use crate::log_err::LogErr as _;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::Auto;
 use serde::Deserialize;
 
@@ -47,7 +47,7 @@ struct Beacon {
 /// `POST /__cms__/collect` — record a pageview or (fallback) engagement event.
 pub(crate) async fn handle_collect(
     State(_state): State<crate::router::PublicState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     req: axum::extract::Request,
 ) -> Response {
@@ -66,6 +66,11 @@ pub(crate) async fn handle_collect(
         return no_content();
     };
 
+    let path = sanitize_path(crate::path_prefix::site_path(&headers, &b.p));
+    if is_admin_path(&path) {
+        return no_content();
+    }
+
     let (device, browser, os) = classify_ua(&ua);
     let mut entry = AnalyticsEvent {
         id: Auto::Unset,
@@ -76,7 +81,7 @@ pub(crate) async fn handle_collect(
         } else {
             "pageview".to_owned()
         },
-        path: sanitize_path(crate::path_prefix::site_path(&headers, &b.p)),
+        path,
         referrer_host: host_of(&b.referrer),
         country: geo_country(&headers),
         device: device.to_owned(),
@@ -210,6 +215,11 @@ pub(crate) fn is_prefetch(h: &HeaderMap) -> bool {
 pub(crate) fn privacy_optout(h: &HeaderMap) -> bool {
     h.get("dnt").and_then(|v| v.to_str().ok()) == Some("1")
         || h.get("sec-gpc").and_then(|v| v.to_str().ok()) == Some("1")
+}
+
+/// An editor's preview inside the admin, not a visit to the site.
+pub(crate) fn is_admin_path(path: &str) -> bool {
+    path == "/cms-admin" || path.starts_with("/cms-admin/")
 }
 
 /// Same-origin path only — strip any accidental scheme/host and the query.

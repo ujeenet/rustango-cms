@@ -25,20 +25,20 @@ use std::collections::HashMap;
 /// Register the `rcms_userbar(...)` Tera function. Call alongside
 /// the other admin Tera helpers in the host's public-router setup.
 pub fn register_tera_function(tera: &mut tera::Tera) {
-    tera.register_function("rcms_userbar", rcms_userbar);
+    crate::tera_compat::register_function(tera, "rcms_userbar", rcms_userbar);
 }
 
-fn rcms_userbar(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Value> {
+fn rcms_userbar(args: &HashMap<String, serde_json::Value>) -> rustango::templates::extensions::Result<serde_json::Value> {
     // The function takes optional `page_id` so hosts can hint which
     // page the userbar should target. When absent, the userbar
     // renders generic links (admin / no edit).
-    let page_id = args.get("page_id").and_then(tera::Value::as_i64);
+    let page_id = args.get("page_id").and_then(serde_json::Value::as_i64);
     // Admin prefix is a URL path supplied at registration time, not
     // user content — don't HTML-escape it (Tera's escape_html
     // encodes forward slashes which breaks the link href).
     let admin_prefix = args
         .get("admin_prefix")
-        .and_then(tera::Value::as_str)
+        .and_then(serde_json::Value::as_str)
         .unwrap_or("/cms-admin")
         .to_owned();
 
@@ -50,8 +50,8 @@ fn rcms_userbar(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Value
             Some(id) => item.href_template.replace("{page_id}", &id.to_string()),
             None => item.href_template.replace("{page_id}", ""),
         };
-        let icon = tera::escape_html(item.icon);
-        let label = tera::escape_html(item.label);
+        let icon = rustango::text::html_escape(item.icon);
+        let label = rustango::text::html_escape(item.label);
         plugin_items_html.push_str("<a class=\"rcms-userbar-item\" href=\"");
         plugin_items_html.push_str(&href);
         plugin_items_html.push_str(
@@ -184,7 +184,7 @@ fn rcms_userbar(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Value
         plugin_items_html = plugin_items_html,
         prefix = admin_prefix,
     );
-    Ok(tera::Value::String(html))
+    Ok(serde_json::Value::String(html))
 }
 
 #[cfg(test)]
@@ -195,7 +195,7 @@ mod tests {
     fn renders_open_admin_link_even_without_page_id() {
         let mut tera = tera::Tera::default();
         register_tera_function(&mut tera);
-        let args: HashMap<String, tera::Value> = HashMap::new();
+        let args: HashMap<String, serde_json::Value> = HashMap::new();
         let v = rcms_userbar(&args).unwrap();
         let html = v.as_str().unwrap();
         assert!(html.contains("Open admin"));
@@ -204,8 +204,8 @@ mod tests {
 
     #[test]
     fn renders_edit_link_with_page_id() {
-        let mut args: HashMap<String, tera::Value> = HashMap::new();
-        args.insert("page_id".to_owned(), tera::Value::from(42_i64));
+        let mut args: HashMap<String, serde_json::Value> = HashMap::new();
+        args.insert("page_id".to_owned(), serde_json::Value::from(42_i64));
         let v = rcms_userbar(&args).unwrap();
         let html = v.as_str().unwrap();
         assert!(html.contains("/cms-admin/pages/42/edit"));
@@ -214,9 +214,9 @@ mod tests {
 
     #[test]
     fn respects_admin_prefix() {
-        let mut args: HashMap<String, tera::Value> = HashMap::new();
-        args.insert("page_id".to_owned(), tera::Value::from(7_i64));
-        args.insert("admin_prefix".to_owned(), tera::Value::from("/admin"));
+        let mut args: HashMap<String, serde_json::Value> = HashMap::new();
+        args.insert("page_id".to_owned(), serde_json::Value::from(7_i64));
+        args.insert("admin_prefix".to_owned(), serde_json::Value::from("/admin"));
         let v = rcms_userbar(&args).unwrap();
         let html = v.as_str().unwrap();
         assert!(html.contains("/admin/pages/7/edit"));

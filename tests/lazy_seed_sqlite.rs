@@ -14,15 +14,15 @@ async fn file_pool(tag: &str) -> Pool {
         }
         let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), entry.schema);
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
         }
     }
     pool
 }
 
-fn org(slug: &str) -> rustango::tenancy::Org {
-    let mut org = rustango::tenancy::Org::new(slug);
-    org.backend_kind = rustango::tenancy::BackendKind::Sqlite;
+fn org(slug: &str) -> rustango::core::tenant::Org {
+    let mut org = rustango::core::tenant::Org::new(slug);
+    org.backend_kind = rustango::core::tenant::BackendKind::Sqlite;
     org
 }
 
@@ -35,11 +35,11 @@ async fn a_late_tenant_is_seeded_once() {
     rustango_cms::seed::ensure_tenant_seeded(&pool, &late).await.expect("seed");
     let types = PageType::objects().count(&pool).await.expect("count");
     assert!(types > 0, "page types seeded");
-    let roles = rustango::tenancy::permissions::Role::objects().count(&pool).await.expect("roles");
+    let roles = rustango::auth::permissions::Role::objects().count(&pool).await.expect("roles");
     assert!(roles >= 3, "default roles seeded: {roles}");
 
     // Marked seeded: a second call doesn't run the seed again.
-    rustango::sql::raw_execute_pool(&pool, "DELETE FROM cms_page_type", Vec::new()).await.expect("wipe");
+    rustango::sql::raw_execute_pool("DELETE FROM cms_page_type", Vec::new(), &pool).await.expect("wipe");
     rustango_cms::seed::ensure_tenant_seeded(&pool, &late).await.expect("again");
     assert_eq!(PageType::objects().count(&pool).await.expect("count"), 0, "not re-run");
 }

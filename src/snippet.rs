@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
     app = "cms",
     display = "title",
     admin(
-        list_display = "type_name, slug, title, word_count, updated_at",
+        list_display = "type_name, slug, title, updated_at",
         ordering = "type_name, slug",
         list_filter = "type_name",
     )
@@ -64,13 +64,59 @@ pub struct Snippet {
     /// Extra typed fields (CTA button label + URL, author email,
     /// FAQ answer link, etc.) the registered handler knows how to
     /// interpret. JSON object; empty `{}` when unused.
-    #[rustango(default = "'{}'::jsonb")]
+    #[rustango(default = "'{}'")]
     pub data: serde_json::Value,
 
     #[rustango(auto_now_add)]
     pub created_at: Auto<DateTime<Utc>>,
     #[rustango(auto_now)]
     pub updated_at: Auto<DateTime<Utc>>,
+
+    /// When a form was deleted. Such a row leaves every query that doesn't
+    /// ask for it (`with_trashed()`), so the form is gone from the site,
+    /// but its submissions keep their form. Other types are really deleted.
+    #[rustango(soft_delete)]
+    pub deleted_at: Option<DateTime<Utc>>,
+}
+
+/// Slugs are unique, deleted forms included: a deleted one gives its slug
+/// up to a new form by carrying its id after this.
+const DELETED_MARK: &str = "~deleted-";
+
+impl Snippet {
+    /// The slug, for a deleted form the one it had.
+    #[must_use]
+    pub fn own_slug(&self) -> &str {
+        match (self.deleted_at, self.slug.rsplit_once(DELETED_MARK)) {
+            (Some(_), Some((slug, _))) => slug,
+            _ => &self.slug,
+        }
+    }
+
+    /// Delete the form and keep the row, for its submissions.
+    pub(crate) async fn trash(&mut self, pool: &rustango::sql::Pool) -> Result<(), rustango::sql::ExecError> {
+        let mark = format!("{DELETED_MARK}{}", self.id.get().copied().unwrap_or_default());
+        let kept: String = self.slug.chars().take(128 - mark.len()).collect();
+        self.slug = kept + &mark;
+        self.deleted_at = Some(Utc::now());
+        self.save(pool).await.map(|_| ())
+    }
+
+    /// Undo [`Self::trash`]. A slug taken since gets a number.
+    pub(crate) async fn untrash(&mut self, pool: &rustango::sql::Pool) -> Result<(), rustango::sql::ExecError> {
+        use rustango::core::Column as _;
+        use rustango::sql::CounterPool as _;
+        let own = self.own_slug().to_owned();
+        let mut slug = own.clone();
+        let mut n = 2;
+        while Self::objects().with_trashed().where_(Self::slug.eq(slug.clone())).count(pool).await? > 0 {
+            slug = format!("{}-{n}", own.chars().take(118).collect::<String>());
+            n += 1;
+        }
+        self.slug = slug;
+        self.deleted_at = None;
+        self.save(pool).await.map(|_| ())
+    }
 }
 
 // =====================================================================
@@ -365,18 +411,18 @@ pub fn install(
 /// empty string. Tera functions can't read the context, so the maps come
 /// from the thread-local the public render installs.
 pub fn register_tera_function(tera: &mut tera::Tera) {
-    tera.register_function("cms_snippet", CmsSnippetFn);
+    crate::tera_compat::register_function(tera, "cms_snippet", CmsSnippetFn);
 }
 
 struct CmsSnippetFn;
 
-impl tera::Function for CmsSnippetFn {
-    fn call(&self, args: &std::collections::HashMap<String, tera::Value>) -> tera::Result<tera::Value> {
+impl crate::tera_compat::Function for CmsSnippetFn {
+    fn call(&self, args: &std::collections::HashMap<String, serde_json::Value>) -> rustango::templates::extensions::Result<serde_json::Value> {
         let slug = args
             .get("slug")
-            .and_then(tera::Value::as_str)
-            .ok_or_else(|| tera::Error::msg("cms_snippet: `slug` is required"))?;
-        let body_only = args.get("body").and_then(tera::Value::as_bool).unwrap_or(false);
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| rustango::templates::extensions::Error::msg("cms_snippet: `slug` is required"))?;
+        let body_only = args.get("body").and_then(serde_json::Value::as_bool).unwrap_or(false);
         let html = CURRENT_SNIPPETS.with(|cell| {
             cell.borrow()
                 .as_ref()
@@ -384,7 +430,7 @@ impl tera::Function for CmsSnippetFn {
                 .cloned()
                 .unwrap_or_default()
         });
-        Ok(tera::Value::String(html))
+        Ok(serde_json::Value::String(html))
     }
 
     fn is_safe(&self) -> bool {

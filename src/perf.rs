@@ -21,7 +21,7 @@ use std::time::Instant;
 
 // tokio is not a direct dependency; the framework re-exports it for
 // exactly this reason (same path `#[rustango::main]` resolves through).
-rustango::__private_runtime::tokio::task_local! {
+tokio::task_local! {
     /// Phase marks for the request being served by *this task*.
     ///
     /// Deliberately a task-local, not a thread-local: tokio moves a task

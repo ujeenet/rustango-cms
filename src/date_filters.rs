@@ -28,19 +28,20 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Utc};
-use tera::{Filter, Tera, Value};
+use serde_json::Value;
+use tera::Tera;
 
 /// Register `| date_parse` + `| format_date` on `tera`. Called once
 /// at Tera setup from [`crate::urls::register_tera_helpers`].
 pub fn register_tera_filters(tera: &mut Tera) {
-    tera.register_filter("date_parse", DateParseFilter);
-    tera.register_filter("format_date", FormatDateFilter);
+    crate::tera_compat::register_filter(tera, "date_parse", DateParseFilter);
+    crate::tera_compat::register_filter(tera, "format_date", FormatDateFilter);
 }
 
 struct DateParseFilter;
 
-impl Filter for DateParseFilter {
-    fn filter(&self, value: &Value, _args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Filter for DateParseFilter {
+    fn filter(&self, value: &Value, _args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         match parse_value_to_utc(value) {
             Some(dt) => Ok(Value::String(dt.to_rfc3339())),
             None => Ok(Value::Null),
@@ -50,8 +51,8 @@ impl Filter for DateParseFilter {
 
 struct FormatDateFilter;
 
-impl Filter for FormatDateFilter {
-    fn filter(&self, value: &Value, args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Filter for FormatDateFilter {
+    fn filter(&self, value: &Value, args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let Some(dt) = parse_value_to_utc(value) else {
             return Ok(Value::String(String::new()));
         };
@@ -67,7 +68,7 @@ impl Filter for FormatDateFilter {
             .find(|i| matches!(i, chrono::format::Item::Error))
             .is_some();
         if probe {
-            return Err(tera::Error::msg(format!(
+            return Err(rustango::templates::extensions::Error::msg(format!(
                 "format_date: invalid strftime `{format}`"
             )));
         }
@@ -287,11 +288,11 @@ mod tests {
         // (`+00:00`). Pin the prefix so format drift in chrono doesn't
         // wreck the test.
         assert!(out.starts_with("2026-05-24T00:00:00"), "got `{out}`");
-        // Confirm it chains into Tera's built-in `| date`.
+        // Confirm it chains into `| format_date` (Tera 2 has no `| date`).
         let mut t2 = tera.clone();
         t2.add_raw_template(
             "t.html",
-            r#"{{ v | date_parse | date(format="%b %d, %Y") }}"#,
+            r#"{{ v | date_parse | format_date(format="%b %d, %Y") }}"#,
         )
         .unwrap();
         let out2 = t2.render("t.html", &ctx).unwrap();

@@ -1,4 +1,3 @@
-{% import "_macros.html" as m %}
 {#- The "Media and text" content block: an image beside a heading and
     text, on the left or the right, with an optional button. Stacks on
     narrow screens, image first. -#}
@@ -13,6 +12,6 @@
   <div class="media-text__body">
     {%- if value.heading %}<h2>{{ value.heading }}</h2>{% endif %}
     {%- if value.text %}<div class="media-text__text">{{ value.text | markdown | safe }}</div>{% endif %}
-    {%- if value.button_label and value.url %}<p>{{ m::button(label=value.button_label | default(value=""), url=value.url | default(value="")) | safe }}</p>{% endif %}
+    {%- if value.button_label and value.url %}<p>{{ <ui.button label={value.button_label | default(value="")} url={value.url | default(value="")} /> }}</p>{% endif %}
   </div>
 </section>

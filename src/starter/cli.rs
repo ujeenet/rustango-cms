@@ -17,8 +17,8 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use rustango::sql::{sqlx, FetcherPool as _, Pool};
-use rustango::tenancy::{Org, TenantPools};
+use rustango::sql::{FetcherPool as _, Pool};
+use rustango::core::tenant::Org;
 
 use super::package;
 use super::Outcome;
@@ -186,23 +186,8 @@ async fn missing_templates(pool: &Pool, templates: &Path) -> Result<Vec<(String,
 async fn site_pool(slug: Option<&str>) -> Result<(Org, Pool), BoxError> {
     let url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is not set (see .env)")?;
     let registry = Pool::connect(&url).await?;
-    match registry {
-        #[cfg(feature = "postgres")]
-        Pool::Postgres(pg) => pick(TenantPools::<sqlx::Postgres>::new(pg), slug).await,
-        #[cfg(feature = "sqlite")]
-        Pool::Sqlite(sq) => pick(TenantPools::<sqlx::Sqlite>::new(sq), slug).await,
-        #[cfg(feature = "mysql")]
-        Pool::Mysql(my) => pick(TenantPools::<sqlx::MySql>::new(my), slug).await,
-    }
-}
-
-async fn pick<DB>(pools: TenantPools<DB>, slug: Option<&str>) -> Result<(Org, Pool), BoxError>
-where
-    DB: sqlx::Database,
-    Pool: From<sqlx::Pool<DB>>,
-{
     let orgs: Vec<Org> = Org::objects()
-        .fetch(&pools.registry_pool())
+        .fetch(&registry)
         .await?
         .into_iter()
         .filter(|o| o.active)
@@ -216,6 +201,6 @@ where
         None if orgs.len() == 1 => &orgs[0],
         None => return Err(format!("name the site with --site (sites: {})", names()).into()),
     };
-    let pool = pools.scoped_pool_dyn(org).await?;
+    let pool = crate::tenant_keys::scoped_pool(&registry, org).await?;
     Ok((org.clone(), pool))
 }

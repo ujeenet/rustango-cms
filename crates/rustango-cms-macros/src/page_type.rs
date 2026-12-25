@@ -743,6 +743,26 @@ pub fn expand(input: DeriveInput) -> Result<TokenStream> {
         }
     };
 
+    // #978 — a type change drops the old type's extension row.
+    let drop_method = if has_ext {
+        quote! {
+            async fn drop_extension(
+                &self,
+                pool: &::rustango_cms::__private::Pool,
+                page_id: i64,
+            ) -> ::core::result::Result<bool, ::rustango_cms::__private::ExecError> {
+                use ::rustango::core::Column as _;
+                use ::rustango::sql::FetcherPool as _;
+                for row in #ident::objects().where_(#ident::page_id.eq(page_id)).fetch(pool).await? {
+                    row.delete(pool).await?;
+                }
+                ::core::result::Result::Ok(true)
+            }
+        }
+    } else {
+        quote! {}
+    };
+
     let registration = quote! {
         ::rustango_cms::__private::inventory::submit! {
             ::rustango_cms::PageTypeHandlerRegistration {
@@ -758,7 +778,8 @@ pub fn expand(input: DeriveInput) -> Result<TokenStream> {
             {
                 use ::rustango::core::Column as _;
                 use ::rustango::sql::FetcherPool as _;
-                let __pid = page.id.get().copied().unwrap_or_default();
+                // An alias shows its source's row.
+                let __pid = page.alias_of.or_else(|| page.id.get().copied()).unwrap_or_default();
                 #ident::objects()
                     .where_(#ident::page_id.eq(__pid))
                     .fetch(pool)
@@ -978,6 +999,7 @@ pub fn expand(input: DeriveInput) -> Result<TokenStream> {
             }
 
             #m2m_relations_method
+            #drop_method
             #widgets_body
             #load_body
             #save_body

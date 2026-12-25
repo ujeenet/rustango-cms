@@ -3,7 +3,7 @@
 //! `cargo run -- quickstart` sets up a local SQLite site and starts it.
 //! PostgreSQL and MySQL setup is in the README.
 //!
-//! In production, set `RUSTANGO_ENV=prod` (secure cookies) and, when the
+//! In production, set `RUSTANGO_ENV=prod` (`.env` has `dev` for local work) and, when the
 //! binary runs away from this folder, `RCMS_SITE_DIR` to the folder that
 //! holds `templates/` and `migrations/`.
 
@@ -24,10 +24,10 @@ fn site_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
 }
 
-/// `RUSTANGO_ENV=prod` (or `production`): the framework's switch for secure
-/// session cookies, used here for the CSRF cookie too.
-fn is_production() -> bool {
-    matches!(std::env::var("RUSTANGO_ENV").as_deref(), Ok("prod" | "production"))
+/// `RUSTANGO_ENV=dev` (or `test`): the only tiers where the framework sends
+/// plain session cookies. The CSRF cookie follows the same rule.
+fn is_local_dev() -> bool {
+    matches!(std::env::var("RUSTANGO_ENV").as_deref(), Ok("dev" | "test"))
 }
 
 #[rustango::main]
@@ -39,7 +39,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = std::any::type_name::<models::ArticlePage>();
 
     // `.env` holds DATABASE_URL and friends; real environment variables win.
-    let _ = dotenvy::dotenv();
+    rustango::env::load_dotenv();
     if std::env::args().nth(1).as_deref() == Some(quickstart::COMMAND) {
         return quickstart::run();
     }
@@ -49,16 +49,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return rustango_cms::starter::cli::run(&args).await;
     }
 
-    // Public templates live in ./templates; the bundled admin templates
-    // are registered on top by `register_templates`.
-    let templates_glob = format!("{}/templates/**/*.html", site_dir().display());
-    let mut tera = Tera::new(&templates_glob)?;
-    rustango_cms::admin::register_templates(&mut tera)?;
+    // Tera checks filter and function names when templates load, so the
+    // helpers go in first, then the bundled admin templates, then yours.
+    let mut tera = Tera::default();
     // Public-render helpers used by site templates: markdown / rich text, the
     // `t` content-translation filter, StreamField block rendering, menus,
     // child listings, page URLs, snippets, image renditions, and locale-aware
-    // dates. Registered up front so starter templates (and ones you add) work
-    // without tracking down "filter/function not found" errors.
+    // dates.
     rustango_cms::markdown::register_tera_filter(&mut tera);
     rustango_cms::richtext::register_tera_filter(&mut tera);
     rustango_cms::translation::register_tera_filter(&mut tera);
@@ -69,6 +66,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     rustango_cms::snippet_render::register_tera_function(&mut tera);
     rustango_cms::rendition::register_tera_function(&mut tera);
     rustango_cms::date_filters::register_tera_filters(&mut tera);
+    rustango_cms::admin::register_templates(&mut tera)?;
+    // Public templates live in ./templates.
+    tera.load_from_glob(&format!("{}/templates/**/*.html", site_dir().display()))?;
     let tera = Arc::new(tera);
 
     let migrations_dir = site_dir().join("migrations");
@@ -117,8 +117,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The bundled admin forms emit `{{ csrf_token | csrf_input | safe }}`;
     // wire the matching CSRF middleware so tokens are validated on submit.
-    // Outside production the cookie drops its `Secure` attribute, so the
-    // admin works over plain http://localhost.
+    // With RUSTANGO_ENV=dev (written to `.env` by `rcms new`) the cookie
+    // drops its `Secure` attribute, so the admin works over plain
+    // http://localhost.
     //
     // `exempt_prefix` is required, not optional: the analytics beacon that
     // every public page injects POSTs to `/__cms__/collect` via
@@ -128,16 +129,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // with no visible error.
     let mut csrf_cfg = rustango::forms::csrf::CsrfConfig::default()
         .exempt_prefix(rustango_cms::analytics::COLLECT_PATH);
-    if !is_production() {
+    if is_local_dev() {
         csrf_cfg = csrf_cfg.allow_insecure_for_dev();
     }
 
+    // In production, failed sign-ins are counted in the registry database, so
+    // that every server knows them. The framework won't start without this.
+    rustango_cms::shared_cache::install().await?;
+
     rustango::manage::Cli::new()
         .tenancy()
+        // The proxies in front of the site: `RCMS_TRUSTED_PROXIES`.
+        .with_trusted_proxies(rustango_cms::shared_cache::trusted_proxies())?
         // A site can also live under a path on the main domain
         // (`create-tenant acme --path-prefix /acme` → example.com/acme/).
         .tenant_header(rustango_cms::path_prefix::tenant_header())
         .api(rustango_cms::path_prefix::serve(api))
+        // Database connections per site: `RCMS_DB_CONNECTIONS_PER_SITE`.
+        .with_tenant_pools(rustango_cms::tenant_pools::from_env())
         .migrations_dir(migrations_dir)
         .with_csrf_config(csrf_cfg)
         .seed(|registry| {

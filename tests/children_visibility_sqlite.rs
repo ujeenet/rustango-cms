@@ -13,7 +13,7 @@ async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new())
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool)
             .await
             .expect("ddl");
     }
@@ -199,4 +199,12 @@ async fn published_children_page_windows_the_live_children() {
     let past_end = published_children_page(&pool, &parent, ChildOrder::Position, 3, usize::MAX).await.unwrap();
     assert!(past_end.pages.is_empty());
     assert_eq!(past_end.total, 4);
+}
+
+/// Unknown rules hide the names: an unreadable table denies, it doesn't open.
+#[tokio::test]
+async fn collections_stay_hidden_when_their_rules_cannot_be_read() {
+    let empty = rustango::sql::Pool::connect("sqlite::memory:").await.expect("pool");
+    let denied = rustango_cms::collection_view_restriction::denied_collection_ids(&empty, None, &[3, 4]).await;
+    assert_eq!(denied, [3, 4].into_iter().collect());
 }

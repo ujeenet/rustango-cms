@@ -24,7 +24,7 @@
         <textarea name="description" rows="2" maxlength="500">{{ role.description }}</textarea>
     </div>
 
-    <h3 class="rcms-mt-6 rcms-mx-0 rcms-mb-2">{{ "Permissions" | translate(locale=LANG) }}</h3>
+    <h2 class="rcms-text-lg rcms-mt-6 rcms-mx-0 rcms-mb-2">{{ "Permissions" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-mt-0">
         {{ "Tick the cells this role can perform. Cells marked <code>—</code> don't apply to that resource (read-only sections, or sections without separate Add / Edit / Publish / Delete verbs). Per-page and per-folder grants on the page editor and media editor sit on top of this." | translate(locale=LANG) | safe }}
     </p>

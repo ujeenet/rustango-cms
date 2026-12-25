@@ -59,7 +59,7 @@
         <div style="display:flex;align-items:flex-end;gap:3px;height:130px;overflow-x:auto;padding-top:4px">
             {% for p in metrics.series %}
                 <div title="{{ p.day }} · {{ p.pageviews }} {{ "views" | translate(locale=LANG) }} · {{ p.visitors }} {{ "visitors" | translate(locale=LANG) }}"
-                     style="flex:1 0 8px;max-width:32px;min-height:3px;height:{{ (p.pageviews * 100 / series_max) | round }}%;background:var(--md-sys-color-primary,#6750a4);border-radius:4px 4px 0 0"></div>
+                     style="flex:1 0 8px;max-width:32px;min-height:{% if p.pageviews > 0 %}3px{% else %}0{% endif %};height:{{ (p.pageviews * 100 / series_max) | round }}%;background:var(--md-sys-color-primary,#6750a4);border-radius:4px 4px 0 0"></div>
             {% endfor %}
         </div>
         <div style="display:flex;justify-content:space-between;margin-top:8px">

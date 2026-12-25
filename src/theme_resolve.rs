@@ -41,40 +41,13 @@ pub async fn resolve_for_page(
             return Ok(Some(rt));
         }
     }
-    // 2. Ancestors. Materialized-path lookup → one indexed SELECT.
-    // tree::MaterializedPath stores `0001/0005/0007/` shape — split
-    // on `/`, drop the trailing empty, drop the self segment, then
-    // rebuild each prefix into the canonical "with trailing slash"
-    // form so the `IN (…)` query lands on the index.
-    if !page.path.is_empty() {
-        let segs: Vec<&str> = page.path.split('/').filter(|s| !s.is_empty()).collect();
-        // Drop the self segment (last one).
-        let ancestor_segs = if segs.len() > 1 {
-            &segs[..segs.len() - 1]
-        } else {
-            &[][..]
-        };
-        if !ancestor_segs.is_empty() {
-            let mut prefixes: Vec<String> = Vec::with_capacity(ancestor_segs.len());
-            let mut accum = String::new();
-            for seg in ancestor_segs {
-                accum.push_str(seg);
-                accum.push('/');
-                prefixes.push(accum.clone());
-            }
-            let mut ancestors: Vec<Page> = Page::objects()
-                .where_(Page::path.is_in(prefixes))
-                .fetch(pool)
-                .await
-                .unwrap_or_default();
-            // Closest first (deepest).
-            ancestors.sort_by_key(|p| std::cmp::Reverse(p.depth));
-            for a in ancestors {
-                if let Some(tid) = a.theme_id {
-                    if let Some(rt) = load_by_id(pool, tid).await? {
-                        return Ok(Some(rt));
-                    }
-                }
+    // 2. Ancestors, closest first (deepest).
+    let mut ancestors = crate::request_memo::ancestors(pool, &page.path).await.unwrap_or_default();
+    ancestors.sort_by_key(|p| std::cmp::Reverse(p.depth));
+    for a in ancestors {
+        if let Some(tid) = a.theme_id {
+            if let Some(rt) = load_by_id(pool, tid).await? {
+                return Ok(Some(rt));
             }
         }
     }

@@ -117,20 +117,20 @@ pub fn take_pending() -> Option<Vec<SwitcherEntry>> {
 
 /// Register the `language_switcher()` Tera function.
 pub fn register_tera_function(tera: &mut tera::Tera) {
-    tera.register_function("language_switcher", switcher_fn);
+    crate::tera_compat::register_function(tera, "language_switcher", switcher_fn);
 }
 
-fn switcher_fn(_args: &HashMap<String, tera::Value>) -> tera::Result<tera::Value> {
+fn switcher_fn(_args: &HashMap<String, serde_json::Value>) -> rustango::templates::extensions::Result<serde_json::Value> {
     let entries = CURRENT_SWITCHER.with(|cell| cell.borrow().clone());
     match entries {
-        Some(list) => tera::to_value(&*list).map_err(tera::Error::json),
-        None => Ok(tera::Value::Array(Vec::new())),
+        Some(list) => serde_json::to_value(&*list).map_err(rustango::templates::extensions::Error::from),
+        None => Ok(serde_json::Value::Array(Vec::new())),
     }
 }
 
 /// Register the `rcms_hreflang_tags(origin=…)` Tera function.
 pub fn register_hreflang_function(tera: &mut tera::Tera) {
-    tera.register_function("rcms_hreflang_tags", hreflang_fn);
+    crate::tera_compat::register_function(tera, "rcms_hreflang_tags", hreflang_fn);
 }
 
 /// `rcms_hreflang_tags(origin="https://site.tld")` → the `<head>`
@@ -145,18 +145,18 @@ pub fn register_hreflang_function(tera: &mut tera::Tera) {
 /// hreflang URL matches the clean canonical. Returns an empty string when
 /// fewer than two locales are active (single-language site → no hreflang).
 /// `href`s are absolute when `origin` is a non-empty absolute URL.
-fn hreflang_fn(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Value> {
+fn hreflang_fn(args: &HashMap<String, serde_json::Value>) -> rustango::templates::extensions::Result<serde_json::Value> {
     let origin = args
         .get("origin")
-        .and_then(tera::Value::as_str)
+        .and_then(serde_json::Value::as_str)
         .unwrap_or("")
         .trim_end_matches('/');
     let entries = CURRENT_SWITCHER.with(|cell| cell.borrow().clone());
     let Some(entries) = entries else {
-        return Ok(tera::Value::String(String::new()));
+        return Ok(serde_json::Value::String(String::new()));
     };
     if entries.len() < 2 {
-        return Ok(tera::Value::String(String::new()));
+        return Ok(serde_json::Value::String(String::new()));
     }
     let href_for = |e: &SwitcherEntry| -> String {
         let path = if e.is_default {
@@ -185,7 +185,7 @@ fn hreflang_fn(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Value>
             attr_escape(&href)
         ));
     }
-    Ok(tera::Value::String(out))
+    Ok(serde_json::Value::String(out))
 }
 
 /// Minimal HTML-attribute escape (output is consumed via `| safe`).

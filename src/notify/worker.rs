@@ -179,7 +179,7 @@ pub async fn retry(pool: &Pool, delivery_id: i64) -> Result<bool, ExecError> {
 /// while this one was running; `wake` cuts short its wait for a retry.
 struct Slot {
     dirty: bool,
-    wake: std::sync::Arc<rustango::__private_runtime::tokio::sync::Notify>,
+    wake: std::sync::Arc<tokio::sync::Notify>,
 }
 
 /// Drains in progress, so a burst of submissions does not start a drain per
@@ -189,7 +189,7 @@ static IN_FLIGHT: std::sync::Mutex<Option<std::collections::HashMap<String, Slot
 
 /// Start draining `key` and return its wake handle — or, when a drain is
 /// already running, mark it dirty, wake it, and return `None`.
-fn claim(key: &str) -> Option<std::sync::Arc<rustango::__private_runtime::tokio::sync::Notify>> {
+fn claim(key: &str) -> Option<std::sync::Arc<tokio::sync::Notify>> {
     let mut g = IN_FLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let map = g.get_or_insert_with(Default::default);
     if let Some(slot) = map.get_mut(key) {
@@ -267,7 +267,7 @@ pub fn spawn_drain(
     let Some(wake) = claim(&key) else {
         return; // one already running for this tenant; it goes round again
     };
-    rustango::__private_runtime::tokio::spawn(async move {
+    tokio::spawn(async move {
         let ctx = DrainCtx {
             mailer: mailer.as_deref(),
             mailer_from: &mailer_from,
@@ -292,7 +292,7 @@ pub fn spawn_drain(
                 let wait = (at - Utc::now()).to_std().unwrap_or_default();
                 // A new submission wakes the wait early; timing out is the
                 // normal path.
-                let _ = rustango::__private_runtime::tokio::time::timeout(wait, wake.notified()).await;
+                let _ = tokio::time::timeout(wait, wake.notified()).await;
             }
         }
     });

@@ -109,14 +109,14 @@
     <div class="rcms-head rcms-rev-header">
         <h3>#{{ rev_a.sequence }}</h3>
         <span class="rcms-hint">
-            {% if rev_a.created_at %}<time data-utc="{{ rev_a.created_at | date(format='%+') }}">{{ rev_a.created_at | naturaltime }}</time>{% endif %}
+            {% if rev_a.created_at %}<time data-utc="{{ rev_a.created_at | format_date(format='%+') }}">{{ rev_a.created_at | naturaltime }}</time>{% endif %}
             {% if rev_a.username %} · by <strong>{{ rev_a.username }}</strong>{% endif %}
         </span>
     </div>
     <div class="rcms-head rcms-rev-header">
         <h3>#{{ rev_b.sequence }}</h3>
         <span class="rcms-hint">
-            {% if rev_b.created_at %}<time data-utc="{{ rev_b.created_at | date(format='%+') }}">{{ rev_b.created_at | naturaltime }}</time>{% endif %}
+            {% if rev_b.created_at %}<time data-utc="{{ rev_b.created_at | format_date(format='%+') }}">{{ rev_b.created_at | naturaltime }}</time>{% endif %}
             {% if rev_b.username %} · by <strong>{{ rev_b.username }}</strong>{% endif %}
         </span>
     </div>

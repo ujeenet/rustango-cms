@@ -1,0 +1,93 @@
+{
+  "app": "cms",
+  "engine": 2,
+  "format": 1,
+  "id": "0002_fk_indexes",
+  "operations": [
+    {
+      "columns": [
+        "featured_image_id"
+      ],
+      "name": "cms_category_featured_image_id_idx",
+      "op": "add_index",
+      "table": "cms_category",
+      "v": 1
+    },
+    {
+      "columns": [
+        "thumbnail_id"
+      ],
+      "name": "cms_category_thumbnail_id_idx",
+      "op": "add_index",
+      "table": "cms_category",
+      "v": 1
+    },
+    {
+      "columns": [
+        "page_id"
+      ],
+      "name": "cms_menu_item_page_id_idx",
+      "op": "add_index",
+      "table": "cms_menu_item",
+      "v": 1
+    },
+    {
+      "columns": [
+        "alias_of"
+      ],
+      "name": "cms_page_alias_of_idx",
+      "op": "add_index",
+      "table": "cms_page",
+      "v": 1
+    },
+    {
+      "columns": [
+        "locale_variant_of"
+      ],
+      "name": "cms_page_locale_variant_of_idx",
+      "op": "add_index",
+      "table": "cms_page",
+      "v": 1
+    },
+    {
+      "columns": [
+        "og_image_media_id"
+      ],
+      "name": "cms_page_og_image_media_id_idx",
+      "op": "add_index",
+      "table": "cms_page",
+      "v": 1
+    },
+    {
+      "columns": [
+        "parent_id"
+      ],
+      "name": "cms_page_parent_id_idx",
+      "op": "add_index",
+      "table": "cms_page",
+      "v": 1
+    },
+    {
+      "columns": [
+        "theme_id"
+      ],
+      "name": "cms_page_theme_id_idx",
+      "op": "add_index",
+      "table": "cms_page",
+      "v": 1
+    },
+    {
+      "columns": [
+        "actor_id"
+      ],
+      "name": "cms_page_log_entry_actor_id_idx",
+      "op": "add_index",
+      "table": "cms_page_log_entry",
+      "v": 1
+    }
+  ],
+  "parents": [
+    "0001_initial"
+  ],
+  "target": "tenant"
+}

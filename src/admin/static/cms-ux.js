@@ -2495,3 +2495,92 @@
         init();
     }
 })();
+
+// Phone menu button: opens the sidebar, moves focus into it, and closes on
+// Escape or when focus leaves.
+(() => {
+    const box = document.getElementById("__nav_toggle");
+    const button = document.querySelector("[data-nav-toggle]");
+    const sidebar = document.getElementById("rcms-sidebar");
+    if (!box || !button || !sidebar) return;
+    const sync = () => button.setAttribute("aria-expanded", String(box.checked));
+    const set = (open) => {
+        box.checked = open;
+        sync();
+        if (open) sidebar.querySelector("a[href]:not([tabindex='-1'])")?.focus({ preventScroll: true });
+    };
+    button.addEventListener("click", () => set(!box.checked));
+    box.addEventListener("change", sync);
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || !box.checked || event.defaultPrevented) return;
+        set(false);
+        button.focus();
+    });
+    sidebar.addEventListener("focusout", (event) => {
+        if (box.checked && event.relatedTarget && !sidebar.contains(event.relatedTarget)) set(false);
+    });
+})();
+
+// Ties each label to the field it stands beside, so a click on the label
+// focuses the field and screen readers read it out. Fields in a table are
+// named after their row and column. Covers rows added later, too.
+(() => {
+    const FIELDS = "input:not([type=hidden], [type=submit], [type=button], [type=reset]), select, textarea";
+    let count = 0;
+    const text = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
+    const named = (el) => el.labels?.length || el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || el.title;
+    const spare = (label) => !label.control && !label.querySelector(FIELDS);
+
+    function labelBeside(field) {
+        for (let box = field.parentElement, up = 0; box && up < 3; box = box.parentElement, up += 1) {
+            const labels = [...box.querySelectorAll("label")].filter(spare);
+            if (labels.length === 1) {
+                const first = [...box.querySelectorAll(FIELDS)].find((other) => !other.labels?.length);
+                return first === field ? labels[0] : null;
+            }
+            if (labels.length > 1 || box.matches("form, td, .rcms-field")) return null;
+        }
+        return null;
+    }
+    function cellName(field) {
+        const cell = field.closest("td, th");
+        const row = cell?.parentElement;
+        const table = cell?.closest("table");
+        if (!row || !table) return "";
+        const own = [...row.cells].find((c) => c !== cell && text(c) && !c.querySelector("a.rcms-btn, button"));
+        return [text(own), text(table.tHead?.rows[0]?.cells[cell.cellIndex])].filter(Boolean).join(" — ");
+    }
+    function name(root) {
+        for (const field of root.querySelectorAll(FIELDS)) {
+            if (named(field)) continue;
+            const label = labelBeside(field);
+            if (label) {
+                field.id ||= `rcms-field-${(count += 1)}`;
+                label.htmlFor = field.id;
+                continue;
+            }
+            const fallback = cellName(field) || (field.matches("select:not([multiple])") ? text(field.options[0]) : "");
+            if (fallback) field.setAttribute("aria-label", fallback);
+        }
+    }
+    function start() {
+        name(document);
+        // A box that scrolls needs a tab stop to scroll by keyboard.
+        for (const box of document.querySelectorAll("pre, .rcms-table-wrap")) {
+            if (box.scrollWidth > box.clientWidth && !box.closest(".CodeMirror") && !box.querySelector("a[href], button, " + FIELDS)) {
+                box.tabIndex = 0;
+            }
+        }
+        let queued = false;
+        new MutationObserver(() => {
+            if (queued) return;
+            queued = true;
+            requestAnimationFrame(() => {
+                queued = false;
+                name(document);
+            });
+        }).observe(document.body, { childList: true, subtree: true });
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+    else start();
+})();

@@ -80,7 +80,7 @@
                     </td>
                     <td class="rcms-text-muted rcms-text-xs">
                         {% if c.created_at %}
-                            <time data-utc="{{ c.created_at | date(format='%+') }}">{{ c.created_at | naturaltime }}</time>
+                            <time data-utc="{{ c.created_at | format_date(format='%+') }}">{{ c.created_at | naturaltime }}</time>
                         {% else %}—{% endif %}
                     </td>
                     <td class="rcms-actions">
@@ -118,7 +118,7 @@
                             <span class="material-symbols-rounded sm">admin_panel_settings</span>
                         </a>
                         <form method="post" action="{{ url(name='rcms-admin:media:collections:delete', id=c.id) }}"
-                              onsubmit="return confirm('Delete `{{ c.name }}`? Children re-parent + media moves to Uncategorized.');">
+                              onsubmit="return confirm({{ ("Delete `" ~ c.name ~ "`? Children re-parent + media moves to Uncategorized.") | json_encode() }});">
                             {{ csrf_token | csrf_input | safe }}
                             <button type="submit" class="rcms-btn rcms-btn-danger rcms-btn-small">{{ "Delete" | translate(locale=LANG) }}</button>
                         </form>

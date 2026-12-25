@@ -449,6 +449,12 @@
                 throw new Error(`Save failed (${resp.status}): ${body.slice(0, 200)}`);
             }
             const data = await resp.json();
+            // New cards take the ids their rows got. Without them the next
+            // save would replace the rows and lose their translations.
+            cards.forEach((card, i) => {
+                const id = data.item_ids?.[i];
+                if (id) card.dataset.itemId = String(id);
+            });
             clearDirty();
             window.rcmsToast?.({
                 level: "success",

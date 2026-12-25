@@ -115,11 +115,9 @@ mod tests {
 
     #[test]
     fn a_memory_backend_is_built_with_its_from_address() {
-        let mail = rustango::config::MailSettings {
-            backend: Some("memory".into()),
-            from_address: Some("site@example.com".into()),
-            ..Default::default()
-        };
+        let mut mail = rustango::config::MailSettings::default();
+        mail.backend = Some("memory".into());
+        mail.from_address = Some("site@example.com".into());
         let built = from_settings(&mail).expect("memory backend builds");
         assert_eq!(built.from, "site@example.com");
     }
@@ -138,10 +136,8 @@ mod tests {
 
     #[test]
     fn an_unbuildable_backend_gives_none_instead_of_failing() {
-        let mail = rustango::config::MailSettings {
-            backend: Some("smtp".into()),
-            ..Default::default()
-        };
+        let mut mail = rustango::config::MailSettings::default();
+        mail.backend = Some("smtp".into());
         assert!(from_settings(&mail).is_none());
     }
 }

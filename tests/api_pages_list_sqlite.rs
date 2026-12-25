@@ -23,24 +23,17 @@ async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new())
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool)
             .await
             .expect("ddl");
     }
 }
 
 fn member() -> rustango::tenancy::auth::User {
-    rustango::tenancy::auth::User {
-        id: Auto::Set(1),
-        username: "member".to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: false,
-        active: true,
-        created_at: Utc::now(),
-        data: serde_json::json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    {
+        let mut u = rustango::tenancy::auth::User::new("member".to_owned(), String::new());
+        u.id = Auto::Set(1);
+        u
     }
 }
 

@@ -10,7 +10,7 @@
 
 use std::future::Future;
 
-rustango::__private_runtime::tokio::task_local! {
+tokio::task_local! {
     static LABELS: Option<Labels>;
 }
 

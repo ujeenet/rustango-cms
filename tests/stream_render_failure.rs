@@ -7,8 +7,8 @@ use rustango_cms::BlockRenderCtx;
 fn a_failing_block_does_not_blank_the_stream() {
     let mut tera = tera::Tera::default();
     rustango_cms::admin::register_templates(&mut tera).expect("templates");
-    // A template that parses but fails at render time.
-    tera.add_raw_template("blocks/heading.html", "{{ value.text | no_such_filter }}")
+    // A template that loads but fails at render time.
+    tera.add_raw_template("blocks/heading.html", r#"{{ throw(message="boom") }}"#)
         .expect("override");
     let ctx = BlockRenderCtx::new(&tera);
     let stream = serde_json::json!([

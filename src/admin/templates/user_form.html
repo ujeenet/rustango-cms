@@ -27,7 +27,7 @@
     <div class="rcms-field">
         <label>{% if mode == "new" %}{{ "Initial password" | translate(locale=LANG) }} <span class="rcms-req">*</span>{% else %}{{ "Reset password" | translate(locale=LANG) }}{% endif %}</label>
         <input type="password" name="password" autocomplete="new-password"
-               {% if mode == 'new' %}required minlength="8"{% endif %}>
+               {% if mode == 'new' %}required {% endif %}minlength="8">
         <div class="rcms-hint">
             {% if mode == "new" %}
                 {{ "Give it to the user yourself. The CMS never shows or logs it." | translate(locale=LANG) }}
@@ -109,7 +109,7 @@
             {#- Submits the separate form below: a <form> can't sit inside
                 this one (the browser would drop it and save instead). -#}
             <button type="submit" form="user-deactivate-form" class="rcms-btn rcms-btn-danger"
-                    data-confirm="{{ "Deactivate" | translate(locale=LANG) }} {{ user.username }}? {{ "They lose admin access immediately but the row is preserved." | translate(locale=LANG) }}"
+                    data-confirm="{{ "Deactivate" | translate(locale=LANG) }} {{ user.username }}? {{ "They lose access at once and their MCP keys are deleted for good. The account itself is kept." | translate(locale=LANG) }}"
                     data-confirm-style="danger">{{ "Deactivate" | translate(locale=LANG) }}</button>
         {% endif %}
         <button type="submit" class="rcms-btn">{% if mode == 'new' %}{{ "Create user" | translate(locale=LANG) }}{% else %}{{ "Save" | translate(locale=LANG) }}{% endif %}</button>

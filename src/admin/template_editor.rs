@@ -33,7 +33,7 @@
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::Form;
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use serde::Deserialize;
 use tera::Context;
 
@@ -75,7 +75,7 @@ pub const CODENAME: &str = "cms_template.edit";
 /// else to no-access, so a signed-in user without the permission is not
 /// bounced through a login form that would not help them.
 async fn ensure_access(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     user: Option<&rustango::tenancy::auth::User>,
 ) -> Option<Response> {
     super::codename_gate(tenant, user, CODENAME).await
@@ -89,7 +89,7 @@ fn store() -> Result<std::sync::Arc<tenant_templates::TenantTemplates>, ()> {
 /// `GET /cms-admin/templates`
 pub(crate) async fn list(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
 ) -> Result<Response, AdminError> {
@@ -127,7 +127,7 @@ pub(crate) async fn list(
 /// `GET /cms-admin/templates/edit?name=…`
 pub(crate) async fn edit_form(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
     Query(q): Query<NameQuery>,
@@ -164,7 +164,7 @@ pub(crate) async fn edit_form(
 /// `POST /cms-admin/templates/edit`
 pub(crate) async fn save(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
     Form(form): Form<SaveForm>,
@@ -180,7 +180,7 @@ pub(crate) async fn save(
     match tt.write_override(slug, &form.name, &form.body) {
         Ok(()) => Ok(Redirect::to(&format!(
             "/cms-admin/templates/edit?name={}&saved=1",
-            urlencode(&form.name)
+            rustango::http::url_codec::url_encode(&form.name)
         ))
         .into_response()),
         // Re-render with the author's text intact and the parse error
@@ -211,7 +211,7 @@ pub(crate) async fn save(
 /// Answers JSON so the editor can show the result in place rather than
 /// reloading and losing the cursor.
 pub(crate) async fn validate(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     Form(form): Form<SaveForm>,
 ) -> Response {
@@ -240,7 +240,8 @@ pub(crate) async fn validate(
 /// `POST /cms-admin/templates/new`
 pub(crate) async fn create(
     State(_state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
+    headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
     Form(form): Form<NameForm>,
 ) -> Result<Response, AdminError> {
@@ -252,17 +253,24 @@ pub(crate) async fn create(
     match tenant_templates::safe_name(&form.name) {
         Ok(name) => Ok(Redirect::to(&format!(
             "/cms-admin/templates/edit?name={}",
-            urlencode(&name)
+            rustango::http::url_codec::url_encode(&name)
         ))
         .into_response()),
-        Err(_) => Ok(Redirect::to("/cms-admin/templates?bad_name=1").into_response()),
+        Err(_) => handlers::redirect_named_with_params_and_message_args(
+            "rcms-admin:templates:list",
+            &[],
+            rustango::http::messages::Level::Error,
+            "“{name}” is not a template name. Use a path that ends in .html, like blocks/hero.html.",
+            &[("name", form.name.as_str())],
+            &headers,
+        ),
     }
 }
 
 /// `POST /cms-admin/templates/delete`
 pub(crate) async fn delete(
     State(_state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
     Form(form): Form<NameForm>,
@@ -285,16 +293,29 @@ pub(crate) async fn delete(
     // Only when there is no global fallback: reverting an override that
     // shadows a global template is exactly what Revert is for, and the
     // type keeps rendering with the inherited version.
-    if tt.read_global(&form.name).is_none() {
-        let dependents = page_types_using(&tenant, &form.name).await?;
+    let name = tenant_templates::safe_name(&form.name).unwrap_or_default();
+    if tt.read_global(&name).is_none() {
+        let templates = tt.dependents(&tenant.org.slug, &name);
+        if !templates.is_empty() {
+            let templates = templates.join(", ");
+            return handlers::redirect_named_with_params_and_message_args(
+                "rcms-admin:templates:list",
+                &[],
+                rustango::http::messages::Level::Error,
+                "Cannot remove {name} — {templates} extend or include it and nothing would replace it. Change those templates first.",
+                &[("name", name.as_str()), ("templates", templates.as_str())],
+                &headers,
+            );
+        }
+        let dependents = page_types_using(&tenant, &name).await?;
         if !dependents.is_empty() {
             let types = dependents.join(", ");
             return handlers::redirect_named_with_params_and_message_args(
                 "rcms-admin:templates:list",
                 &[],
-                rustango::messages::Level::Error,
+                rustango::http::messages::Level::Error,
                 "Cannot remove {name} — {types} render with it and nothing would replace it. Point those page types elsewhere first.",
-                &[("name", form.name.as_str()), ("types", types.as_str())],
+                &[("name", name.as_str()), ("types", types.as_str())],
                 &headers,
             );
         }
@@ -313,7 +334,7 @@ pub(crate) async fn delete(
 /// Page types whose `default_template` is `name`, by verbose name.
 ///
 /// Used to refuse a delete that would strand them.
-async fn page_types_using(tenant: &Tenant, name: &str) -> Result<Vec<String>, AdminError> {
+async fn page_types_using(tenant: &TenantScope, name: &str) -> Result<Vec<String>, AdminError> {
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
     let rows: Vec<crate::page_type_model::PageType> = crate::page_type_model::PageType::objects()
@@ -334,22 +355,6 @@ async fn page_types_using(tenant: &Tenant, name: &str) -> Result<Vec<String>, Ad
 
 fn error_text(e: &EditError) -> String {
     e.to_string()
-}
-
-/// Minimal percent-encoding for a template name in a redirect target.
-///
-/// Names are already restricted to `[A-Za-z0-9._/-]`-ish by `safe_name`,
-/// but `/` still has to travel as `%2F` in a query value.
-fn urlencode(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for b in raw.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 // ============================================================
@@ -373,7 +378,7 @@ pub(crate) struct TemplateAssignForm {
 /// `GET /cms-admin/page-types/{id}/template`
 pub(crate) async fn assign_form(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
     axum::extract::Path(id): axum::extract::Path<i64>,
@@ -411,7 +416,7 @@ pub(crate) async fn assign_form(
 /// `POST /cms-admin/page-types/{id}/template`
 pub(crate) async fn assign_save(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: axum::http::HeaderMap,
     SessionUser(session_user): SessionUser,
     axum::extract::Path(id): axum::extract::Path<i64>,
@@ -459,7 +464,7 @@ pub(crate) async fn assign_save(
 }
 
 async fn load_type(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     id: i64,
 ) -> Result<Option<crate::page_type_model::PageType>, AdminError> {
     use rustango::core::Column as _;
@@ -489,7 +494,7 @@ async fn load_type(
 /// "— none —" — so opening the form and pressing Save silently strips
 /// the type's HTML rendering. Whatever a type is set to, the form must
 /// be able to show it and hand it back unchanged.
-fn renderable_templates(tenant: &Tenant, current: &str) -> Vec<String> {
+fn renderable_templates(tenant: &TenantScope, current: &str) -> Vec<String> {
     let Some(tt) = tenant_templates::installed() else {
         // Even with no store, the form must be able to represent what the
         // row already holds.

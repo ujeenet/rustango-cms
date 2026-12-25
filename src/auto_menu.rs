@@ -56,7 +56,8 @@ use std::sync::Arc;
 use rustango::core::Column as _;
 use rustango::sql::FetcherPool as _;
 use serde::{Deserialize, Serialize};
-use tera::{Function, Tera, Value};
+use serde_json::Value;
+use tera::Tera;
 
 use crate::page::Page;
 
@@ -83,6 +84,9 @@ pub struct MenuRow {
     /// per-type view restriction (#members).
     #[serde(default)]
     pub page_type_id: i64,
+    /// For an alias, the page whose title and translations it shows.
+    #[serde(default)]
+    pub title_of: Option<i64>,
 }
 
 impl MenuRow {
@@ -96,6 +100,7 @@ impl MenuRow {
             sort_order: p.sort_order,
             path: p.path,
             page_type_id: p.page_type_id,
+            title_of: None,
         })
     }
 }
@@ -148,44 +153,58 @@ pub fn install(rows: Vec<MenuRow>) -> AutoMenuGuard {
 /// None — driver / query failures are logged and yield an empty
 /// pool.
 pub async fn prefetch(pool: &rustango::sql::Pool) -> Vec<MenuRow> {
+    try_prefetch(pool).await.unwrap_or_else(|e| empty(&e))
+}
+
+fn empty(e: &rustango::sql::ExecError) -> Vec<MenuRow> {
+    tracing::warn!(
+        target: "rustango_cms::auto_menu",
+        error = %e,
+        "auto_menu prefetch failed; templates will see an empty list",
+    );
+    Vec::new()
+}
+
+/// [`prefetch`] that says when it failed: a page without its menu must not
+/// be cached.
+pub(crate) async fn try_prefetch(pool: &rustango::sql::Pool) -> Result<Vec<MenuRow>, rustango::sql::ExecError> {
     let error_tid = crate::error_pages::error_page_type_id(pool).await;
     let now = chrono::Utc::now();
-    let rows = Page::objects()
+    let mut rows = Page::objects()
         .where_(Page::show_in_menus.eq(true))
         // Served pages, as the resolver judges them — archived ones too,
         // which explicit menus already keep (#763).
         .where_(Page::status.is_in(crate::resolver::served_statuses()))
         .order_by(&[("sort_order", false), ("id", false)])
         .fetch(pool)
-        .await;
-    match rows {
-        Ok(rows) => rows
-            .into_iter()
-            .filter(|p| error_tid.map_or(true, |tid| p.page_type_id != tid))
-            .filter(|p| crate::resolver::visible_now(p, now))
-            .filter_map(MenuRow::from_page)
-            .collect(),
-        Err(e) => {
-            tracing::warn!(
-                target: "rustango_cms::auto_menu",
-                error = %e,
-                "auto_menu prefetch failed; templates will see an empty list",
-            );
-            Vec::new()
+        .await?;
+    rows.retain(|p| error_tid.map_or(true, |tid| p.page_type_id != tid));
+    rows.retain(|p| crate::resolver::visible_now(p, now));
+    // The rows are shared between viewers, so an alias borrows only
+    // a title anyone may see.
+    let mut lent = HashMap::new();
+    if rows.iter().any(|p| p.alias_of.is_some()) {
+        let access = crate::view_restriction::access_context(pool, None).await;
+        match crate::page::refresh_alias_titles(pool, &access, &mut rows).await {
+            Ok(sources) => lent = sources,
+            Err(e) => tracing::warn!(target: "rustango_cms::auto_menu", error = %e, "alias titles not refreshed"),
         }
     }
+    Ok(rows.into_iter()
+        .filter_map(MenuRow::from_page)
+        .map(|row| MenuRow { title_of: lent.get(&row.id).copied(), ..row })
+        .collect())
 }
 
 /// Cached variant of [`prefetch`]. Serves the menu pool from
-/// `cache` under `key`, recomputing + storing on miss via
-/// [`rustango::cache_fragment::cached_render`]. The pool is a slim
+/// `cache` under `key`, recomputing + storing on miss. The pool is a slim
 /// projection of the published, menu-eligible tree; it changes only
 /// when a page's `show_in_menus` / title / slug / order changes, so a
 /// short `ttl` bounds staleness exactly like the public page cache.
 ///
 /// The fragment is stored as the JSON of `Vec<MenuRow>` (the
 /// framework cache is string-valued). Cache backend errors degrade to
-/// a live query — `cached_render` swallows them and runs the closure.
+/// a live query. A failed query is never stored.
 ///
 /// # Errors
 /// None — query + cache failures both fall back to a (possibly empty)
@@ -196,23 +215,39 @@ pub async fn prefetch_cached(
     key: &str,
     ttl: Option<std::time::Duration>,
 ) -> Vec<MenuRow> {
-    let json = rustango::cache_fragment::cached_render(cache.as_ref(), key, ttl, || async {
-        serde_json::to_string(&prefetch(pool).await).unwrap_or_else(|_| "[]".to_owned())
-    })
-    .await;
-    serde_json::from_str(&json).unwrap_or_default()
+    try_prefetch_cached(pool, cache, key, ttl).await.unwrap_or_else(|e| empty(&e))
+}
+
+pub(crate) async fn try_prefetch_cached(
+    pool: &rustango::sql::Pool,
+    cache: &rustango::cache::BoxedCache,
+    key: &str,
+    ttl: Option<std::time::Duration>,
+) -> Result<Vec<MenuRow>, rustango::sql::ExecError> {
+    if let Ok(Some(hit)) = cache.get(key).await {
+        if let Ok(rows) = serde_json::from_str(&hit) {
+            return Ok(rows);
+        }
+    }
+    let rows = try_prefetch(pool).await?;
+    if let Ok(json) = serde_json::to_string(&rows) {
+        if let Err(e) = cache.set(key, &json, ttl).await {
+            tracing::warn!(target: "rustango_cms::auto_menu", error = %e, "menu not cached");
+        }
+    }
+    Ok(rows)
 }
 
 /// Register the `auto_menu` Tera function. Wired from
 /// [`crate::urls::register_tera_helpers`].
 pub fn register_tera_function(tera: &mut Tera) {
-    tera.register_function("auto_menu", AutoMenuFn);
+    crate::tera_compat::register_function(tera, "auto_menu", AutoMenuFn);
 }
 
 struct AutoMenuFn;
 
-impl Function for AutoMenuFn {
-    fn call(&self, args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Function for AutoMenuFn {
+    fn call(&self, args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let pool = CURRENT_MENU_ROWS.with(|cell| cell.borrow().clone());
         let Some(pool) = pool else {
             return Ok(Value::Array(Vec::new()));
@@ -233,7 +268,7 @@ impl Function for AutoMenuFn {
         let by_parent = index_by_parent(&pool);
         let items = build_items(&by_parent, parent, depth);
         serde_json::to_value(&items)
-            .map_err(|e| tera::Error::msg(format!("auto_menu: serializing items failed: {e}")))
+            .map_err(|e| rustango::templates::extensions::Error::msg(format!("auto_menu: serializing items failed: {e}")))
     }
 }
 
@@ -301,6 +336,7 @@ mod tests {
             sort_order: sort,
             path: String::new(),
             page_type_id: 0,
+            title_of: None,
         }
     }
 
@@ -450,13 +486,13 @@ mod tests {
     fn json_shape_matches_issue_spec() {
         // The issue specifies the per-item shape: page_id, title,
         // url_path, children. Pin against the literal output.
-        let _g = install(vec![row(7, None, "Solo", "solo", 0)]);
+        let _g = install(vec![row(7, None, "Solo <b>", "solo", 0)]);
         let tera = fresh_tera();
         let out = render(
             &tera,
             "{% set m = auto_menu() %}{{ m[0].page_id }}|{{ m[0].title }}|{{ m[0].url_path }}|{{ m[0].children | length }}",
         );
-        assert_eq!(out, "7|Solo|&#x2F;solo|0");
+        assert_eq!(out, "7|Solo &lt;b&gt;|/solo|0", "autoescaped like any .html template");
     }
 
     #[test]

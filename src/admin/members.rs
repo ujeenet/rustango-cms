@@ -18,17 +18,15 @@
 //! [`member_auth::mint_cookie`]: rustango::tenancy::member_auth::mint_cookie
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use axum::extract::{Form, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::Extension;
 use tera::Context;
 
 use rustango::core::Column as _;
-use rustango::extractors::{Tenant, TenantContext, TenantRejection};
-use rustango::login_throttle::{self, LoginRefused, LoginScope};
+use rustango::tenancy::extractors::{TenantScope, TenantRejection};
+use rustango::auth::login_throttle::{self, LoginRefused, LoginScope};
 use rustango::tenancy::auth::User;
 use rustango::tenancy::member_auth::{self, CurrentMember};
 
@@ -66,10 +64,10 @@ pub(crate) async fn member_login_form(
     State(state): State<AdminState>,
     headers: HeaderMap,
     member: CurrentMember,
-    tenant: Tenant,
+    tenant: TenantScope,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Response, AdminError> {
-    let next = sanitize_next(q.get("next").map(String::as_str).unwrap_or("/"));
+    let next = sanitize_next(q.get("next").map_or("/", |n| crate::path_prefix::site_path(&headers, n)));
     if member.0.is_some() {
         return Ok(Redirect::to(&next).into_response());
     }
@@ -98,15 +96,15 @@ pub(crate) async fn member_login_form(
 /// bounce back to the form with a generic error (never leaking whether
 /// the account exists).
 pub(crate) async fn member_login_submit(
-    Extension(ctx): Extension<Arc<TenantContext>>,
-    tenant: Tenant,
+    ctx: crate::tenant_keys::TenantKeys,
+    tenant: TenantScope,
     request: LoginRequest,
     Form(form): Form<MemberLoginForm>,
 ) -> Response {
     let next = sanitize_next(&form.next);
     // The throttle and the lock-out are bound to the site by org id too, so
     // a later site reusing the slug inherits neither.
-    let Some(site) = rustango::tenancy::TenantSlug::of(&tenant.org) else {
+    let Some(site) = rustango::core::tenant::TenantSlug::of(&tenant.org) else {
         return (axum::http::StatusCode::NOT_FOUND, "unknown site").into_response();
     };
     let outcome = authenticate_member(
@@ -157,10 +155,10 @@ pub(crate) async fn member_signup_form(
     State(state): State<AdminState>,
     headers: HeaderMap,
     member: CurrentMember,
-    tenant: Tenant,
+    tenant: TenantScope,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Response, AdminError> {
-    let next = sanitize_next(q.get("next").map(String::as_str).unwrap_or("/"));
+    let next = sanitize_next(q.get("next").map_or("/", |n| crate::path_prefix::site_path(&headers, n)));
     if member.0.is_some() {
         return Ok(Redirect::to(&next).into_response());
     }
@@ -181,12 +179,12 @@ pub(crate) async fn member_signup_form(
 pub(crate) async fn member_signup_submit(
     State(state): State<AdminState>,
     headers: HeaderMap,
-    Extension(ctx): Extension<Arc<TenantContext>>,
-    tenant: Tenant,
+    ctx: crate::tenant_keys::TenantKeys,
+    tenant: TenantScope,
     Form(form): Form<MemberSignupForm>,
 ) -> Response {
     let next = sanitize_next(&form.next);
-    let email = form.email.trim().to_ascii_lowercase();
+    let email = super::handlers::validate_optional_email(Some(&form.email)).unwrap_or_default();
 
     let bounce = |reason: &str| {
         Redirect::to(&format!(
@@ -196,7 +194,7 @@ pub(crate) async fn member_signup_submit(
         .into_response()
     };
 
-    if email.is_empty() || !email.contains('@') {
+    if email.is_empty() {
         return bounce("invalid_email");
     }
     if form.password.len() < 8 {
@@ -235,7 +233,7 @@ pub(crate) async fn member_signup_submit(
 /// the site root.
 pub(crate) async fn member_logout(
     member: CurrentMember,
-    tenant: Result<Tenant, TenantRejection>,
+    tenant: Result<TenantScope, TenantRejection>,
     request: LoginRequest,
 ) -> Response {
     if let (Some(user), Ok(tenant)) = (member.0, tenant) {
@@ -300,7 +298,7 @@ fn spawn_member_mail(state: &AdminState, to: String, subject: String, body: Stri
     } else {
         state.mailer_from.as_str().to_owned()
     };
-    rustango::__private_runtime::tokio::spawn(async move {
+    tokio::spawn(async move {
         let email = rustango::email::Email::new()
             .to(&to)
             .from(&from)
@@ -324,20 +322,20 @@ fn spawn_member_mail(state: &AdminState, to: String, subject: String, body: Stri
 }
 
 /// The site's name for email text: Settings → Branding, else the tenant.
-async fn site_name(tenant: &Tenant) -> String {
+async fn site_name(tenant: &TenantScope) -> String {
     let branding = crate::branding::get(tenant.pool()).await;
     crate::branding::site_name(&branding, &tenant.org)
 }
 
 /// Email `user` a link that confirms their address. Nothing is sent for an
 /// account without an email.
-async fn send_confirmation(state: &AdminState, headers: &HeaderMap, tenant: &Tenant, user: &User) {
+async fn send_confirmation(state: &AdminState, headers: &HeaderMap, tenant: &TenantScope, user: &User) {
     let email = super::handlers::user_email(user);
     let Some(uid) = user.id.get().copied() else { return };
     if email.is_empty() {
         return;
     }
-    let link = rustango::auth_flows::EmailVerification::issue(
+    let link = rustango::auth::flows::EmailVerification::issue(
         &super::handlers::password_reset_scope(&tenant.org),
         VERIFY_PATH,
         uid,
@@ -372,7 +370,7 @@ fn signed_link(path: &str, query: Option<&str>) -> String {
 async fn render_member_page(
     state: &AdminState,
     headers: &HeaderMap,
-    tenant: &Tenant,
+    tenant: &TenantScope,
     template: &str,
     mut ctx: Context,
 ) -> Result<Response, AdminError> {
@@ -384,11 +382,11 @@ async fn render_member_page(
 pub(crate) async fn member_verify(
     State(state): State<AdminState>,
     headers: HeaderMap,
-    tenant: Tenant,
+    tenant: TenantScope,
     axum::extract::RawQuery(query): axum::extract::RawQuery,
 ) -> Result<Response, AdminError> {
     let link = signed_link(VERIFY_PATH, query.as_deref());
-    let verified = rustango::auth_flows::EmailVerification::verify(
+    let verified = rustango::auth::flows::EmailVerification::verify(
         &super::handlers::password_reset_scope(&tenant.org),
         &link,
         &crate::signing::derived_key(VERIFY_KEY_PURPOSE),
@@ -429,7 +427,7 @@ pub(crate) struct MemberEmailForm {
 pub(crate) async fn member_verify_resend_form(
     State(state): State<AdminState>,
     headers: HeaderMap,
-    tenant: Tenant,
+    tenant: TenantScope,
 ) -> Result<Response, AdminError> {
     let mut ctx = Context::new();
     ctx.insert("outcome", "resend");
@@ -443,7 +441,7 @@ pub(crate) async fn member_verify_resend_form(
 pub(crate) async fn member_verify_resend_submit(
     State(state): State<AdminState>,
     headers: HeaderMap,
-    tenant: Tenant,
+    tenant: TenantScope,
     Form(form): Form<MemberEmailForm>,
 ) -> Result<Response, AdminError> {
     if let Some(user) = find_member(tenant.pool(), form.email.trim()).await.filter(|u| u.active) {
@@ -461,7 +459,7 @@ pub(crate) async fn member_verify_resend_submit(
 pub(crate) async fn member_reset_request_form(
     State(state): State<AdminState>,
     headers: HeaderMap,
-    tenant: Tenant,
+    tenant: TenantScope,
 ) -> Result<Response, AdminError> {
     let mut ctx = Context::new();
     ctx.insert("action", RESET_REQUEST_PATH);
@@ -474,7 +472,7 @@ pub(crate) async fn member_reset_request_form(
 pub(crate) async fn member_reset_request_submit(
     State(state): State<AdminState>,
     headers: HeaderMap,
-    tenant: Tenant,
+    tenant: TenantScope,
     request: LoginRequest,
     Form(form): Form<MemberEmailForm>,
 ) -> Result<Response, AdminError> {
@@ -493,7 +491,7 @@ pub(crate) async fn member_reset_request_submit(
                 &tenant.org.slug,
                 &user.password_hash,
             );
-            let link = rustango::auth_flows::PasswordReset::issue(
+            let link = rustango::auth::flows::PasswordReset::issue(
                 &super::handlers::password_reset_scope(&tenant.org),
                 RESET_CONFIRM_PATH,
                 uid,
@@ -527,7 +525,7 @@ pub(crate) async fn member_reset_request_submit(
 pub(crate) async fn member_reset_confirm_form(
     State(state): State<AdminState>,
     headers: HeaderMap,
-    tenant: Tenant,
+    tenant: TenantScope,
     axum::extract::RawQuery(query): axum::extract::RawQuery,
 ) -> Result<Response, AdminError> {
     let link = signed_link(RESET_CONFIRM_PATH, query.as_deref());
@@ -559,7 +557,7 @@ pub(crate) struct MemberResetForm {
 pub(crate) async fn member_reset_confirm_submit(
     State(state): State<AdminState>,
     headers: HeaderMap,
-    tenant: Tenant,
+    tenant: TenantScope,
     request: LoginRequest,
     Form(form): Form<MemberResetForm>,
 ) -> Result<Response, AdminError> {
@@ -599,7 +597,7 @@ pub(crate) async fn member_reset_confirm_submit(
         return render_member_page(&state, &headers, &tenant, "rcms_admin/member_password_reset_confirm.html", again("server_error")).await;
     }
     // Proving control of the account's mail lifts a lock a guesser set.
-    if let Some(site) = rustango::tenancy::TenantSlug::of(&tenant.org) {
+    if let Some(site) = rustango::core::tenant::TenantSlug::of(&tenant.org) {
         security_log::unlock(&site, &user.username).await;
     }
     let entry = security_log::Entry::new(security_log::EVENT_PASSWORD_RESET, "member", &request.meta)
@@ -636,7 +634,7 @@ pub enum MemberLoginError {
 /// [`MemberLoginError`].
 pub async fn authenticate_member(
     pool: &rustango::sql::Pool,
-    site: &rustango::tenancy::TenantSlug,
+    site: &rustango::core::tenant::TenantSlug,
     request: &LoginRequest,
     source: &'static str,
     identifier: &str,
@@ -695,7 +693,7 @@ pub async fn authenticate_member(
 }
 
 /// The `rustango_users` row named `ident` (username first, then the
-/// lowercased email).
+/// email, in any mix of capitals).
 async fn find_member(pool: &rustango::sql::Pool, ident: &str) -> Option<User> {
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
@@ -708,29 +706,49 @@ async fn find_member(pool: &rustango::sql::Pool, ident: &str) -> Option<User> {
     if let Some(user) = by_name.into_iter().next() {
         return Some(user);
     }
-    User::objects()
-        .filter("email", ident.to_ascii_lowercase())
-        .limit(1)
-        .fetch(pool)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .next()
+    // Exact first: the column is unique and indexed. Addresses saved with
+    // capitals before they were stored in lower case need the second look.
+    let lower = ident.to_ascii_lowercase();
+    for lookup in ["email", "email__iexact"] {
+        let rows: Vec<User> = User::objects()
+            .filter(lookup, lower.clone())
+            .limit(1)
+            .fetch(pool)
+            .await
+            .unwrap_or_default();
+        if let Some(user) = rows.into_iter().next() {
+            return Some(user);
+        }
+    }
+    None
 }
 
-/// True when a `rustango_users` row already carries this (lowercased)
-/// email.
+/// True when an account already goes by this address, as its email or as
+/// its username.
 async fn email_taken(pool: &rustango::sql::Pool, email: &str) -> Result<bool, AdminError> {
-    use rustango::sql::FetcherPool as _;
-    let rows: Vec<User> = User::objects()
-        .filter("email", email.to_owned())
-        .limit(1)
-        .fetch(pool)
+    let named = User::objects()
+        .where_(User::username.eq(member_username(email)))
+        .first(pool)
         .await?;
-    Ok(!rows.is_empty())
+    Ok(named.is_some() || super::handlers::email_taken(pool, email, None).await?)
 }
 
-/// Insert a new member row (username = email; unusable-until-set tiers
+/// The username of a member who signs up with `email`: the address, or
+/// for one longer than a username may be, its start and a hash of it all.
+/// They sign in with the address either way.
+fn member_username(email: &str) -> String {
+    use sha2::{Digest as _, Sha256};
+    const MAX: usize = 64;
+    if email.chars().count() <= MAX {
+        return email.to_owned();
+    }
+    let hash: String =
+        Sha256::digest(email.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let start: String = email.chars().take(MAX - 1 - hash.len()).collect();
+    format!("{start}~{hash}")
+}
+
+/// Insert a new member row (username = [`member_username`]; unusable-until-set tiers
 /// are granted later by an admin). Returns the new user id.
 async fn create_member(
     pool: &rustango::sql::Pool,
@@ -738,20 +756,12 @@ async fn create_member(
     password: &str,
     display_name: &str,
 ) -> Result<User, AdminError> {
-    use rustango::sql::Auto;
-    let mut user = User {
-        id: Auto::Unset,
-        username: email.to_owned(),
-        password_hash: crate::passwords::hash(password).await
-            .map_err(|e| AdminError::Validation(format!("password hashing failed: {e}")))?,
-        email: Some(email.to_owned()),
-        is_superuser: false,
-        active: true,
-        created_at: chrono::Utc::now(),
-        data: serde_json::json!({ "display_name": display_name }),
-        password_changed_at: None,
-        sessions_revoked_at: None,
-    };
+    let hash = crate::passwords::hash(password)
+        .await
+        .map_err(|e| AdminError::Validation(format!("password hashing failed: {e}")))?;
+    let mut user = User::new(member_username(email), hash);
+    user.email = Some(email.to_owned());
+    user.data = serde_json::json!({ "display_name": display_name });
     user.insert(pool).await?;
     if user.id.get().is_none() {
         return Err(AdminError::Validation("member insert returned no id".to_owned()));
@@ -762,21 +772,23 @@ async fn create_member(
 /// Reject open-redirect-shaped `next` values: only a single-slash,
 /// same-origin path is honored, everything else falls back to `/`.
 fn sanitize_next(next: &str) -> String {
-    rustango::auth_decorators::safe_next(next).unwrap_or_else(|| "/".to_owned())
+    rustango::auth::decorators::safe_next(next).unwrap_or_else(|| "/".to_owned())
 }
 
 /// Redirect to `next` with a fresh member cookie bound to `org`; a 500 for
 /// an org with no id, which cannot be bound.
 fn signed_in_redirect(
-    ctx: &TenantContext,
+    ctx: &crate::tenant_keys::TenantKeys,
     user: &User,
-    org: &rustango::tenancy::Org,
+    org: &rustango::core::tenant::Org,
     next: &str,
 ) -> Response {
-    let Some(tenant) = rustango::tenancy::TenantSlug::of(org) else {
+    let Some(tenant) = rustango::core::tenant::TenantSlug::of(org) else {
         return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let cookie = member_auth::mint_cookie(&ctx.session_secret, user, &tenant, MEMBER_SESSION_TTL);
+    let Ok(cookie) = member_auth::mint_cookie(&ctx.session_secret, user, &tenant, MEMBER_SESSION_TTL) else {
+        return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
     redirect_with_cookie(next, &cookie)
 }
 
@@ -794,17 +806,12 @@ mod tests {
     use super::sanitize_next;
 
     fn member(email: &str) -> super::User {
-        super::User {
-            id: rustango::sql::Auto::Set(7),
-            username: email.to_owned(),
-            password_hash: "hash".to_owned(),
-            email: Some(email.to_owned()),
-            is_superuser: false,
-            active: true,
-            created_at: chrono::Utc::now(),
-            data: serde_json::json!({ "display_name": "Ann" }),
-            password_changed_at: None,
-            sessions_revoked_at: None,
+        {
+            let mut u = super::User::new(email.to_owned(), "hash".to_owned());
+            u.id = rustango::sql::Auto::Set(7);
+            u.email = Some(email.to_owned());
+            u.data = serde_json::json!({ "display_name": "Ann" });
+            u
         }
     }
 
@@ -829,11 +836,11 @@ mod tests {
 
     #[test]
     fn a_confirmation_link_verifies_from_its_path_and_query() {
-        let mut org = rustango::tenancy::Org::new("blog");
+        let mut org = rustango::core::tenant::Org::new("blog");
         org.id = rustango::sql::Auto::Set(1);
         let scope = crate::admin::handlers::password_reset_scope(&org);
         let key = crate::signing::derived_key(super::VERIFY_KEY_PURPOSE);
-        let link = rustango::auth_flows::EmailVerification::issue(
+        let link = rustango::auth::flows::EmailVerification::issue(
             &scope,
             super::VERIFY_PATH,
             7,
@@ -844,14 +851,14 @@ mod tests {
         // The handler sees only the query string; it rebuilds the rest.
         let query = link.split_once('?').map(|(_, q)| q);
         let rebuilt = super::signed_link(super::VERIFY_PATH, query);
-        let (uid, email) = rustango::auth_flows::EmailVerification::verify(&scope, &rebuilt, &key)
+        let (uid, email) = rustango::auth::flows::EmailVerification::verify(&scope, &rebuilt, &key)
             .expect("the rebuilt link verifies");
         assert_eq!((uid, email.as_str()), (7, "ann@example.com"));
 
-        let mut other = rustango::tenancy::Org::new("shop");
+        let mut other = rustango::core::tenant::Org::new("shop");
         other.id = rustango::sql::Auto::Set(2);
         assert!(
-            rustango::auth_flows::EmailVerification::verify(
+            rustango::auth::flows::EmailVerification::verify(
                 &crate::admin::handlers::password_reset_scope(&other),
                 &rebuilt,
                 &key,
@@ -860,7 +867,7 @@ mod tests {
             "a link for one site does not verify on another"
         );
         let tampered = rebuilt.replace("user_id=7", "user_id=8");
-        assert!(rustango::auth_flows::EmailVerification::verify(&scope, &tampered, &key).is_err());
+        assert!(rustango::auth::flows::EmailVerification::verify(&scope, &tampered, &key).is_err());
     }
 
     #[test]
@@ -902,6 +909,16 @@ mod tests {
             assert_eq!(html.contains("name=\"password\""), valid);
             assert_eq!(html.contains("rcms-error"), error.is_some() || !valid);
         }
+    }
+
+    #[test]
+    fn a_long_address_gets_a_username_that_fits() {
+        assert_eq!(super::member_username("ann@example.com"), "ann@example.com");
+        let long = |c: &str| format!("{}{c}@example.com", "a".repeat(63));
+        let (one, two) = (super::member_username(&long("x")), super::member_username(&long("y")));
+        assert_eq!(one.chars().count(), 64);
+        assert_ne!(one, two, "addresses that start alike stay apart");
+        assert_eq!(one, super::member_username(&long("x")));
     }
 
     #[test]

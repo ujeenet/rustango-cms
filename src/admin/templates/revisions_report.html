@@ -18,7 +18,7 @@
     <div class="rcms-field-row">
         <div class="rcms-field">
             <label>{{ "Keep latest" | translate(locale=LANG) }}</label>
-            <input type="number" name="keep_latest" min="1" max="10000" value="{{ default_keep_latest }}">
+            <input type="number" name="keep_latest" min="1" max="10000" required value="{{ default_keep_latest }}">
             <div class="rcms-hint">{{ "Per-page floor. Always at least 1." | translate(locale=LANG) }}</div>
         </div>
         <div class="rcms-field rcms-checkbox-field">

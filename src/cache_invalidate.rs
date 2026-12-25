@@ -1,7 +1,7 @@
 //! Targeted page-cache invalidation hook.
 //!
 //! The public router (see [`crate::router()`]) layers
-//! [`rustango::cache_page::CachePageLayer`] in front of CMS page
+//! [`rustango::cache::page::CachePageLayer`] in front of CMS page
 //! responses; that layer is TTL-based and emits the response under
 //! a key derived from `(method, path, host, vary-on)`. After an
 //! admin save the public response is stale until the TTL elapses.
@@ -15,7 +15,7 @@
 //! Two built-in invalidators ship:
 //!
 //! - [`BoxedCacheInvalidator`] — purges through
-//!   [`CachePageLayer::invalidate`](rustango::cache_page::CachePageLayer::invalidate).
+//!   [`CachePageLayer::invalidate`](rustango::cache::page::CachePageLayer::invalidate).
 //!   Use when the admin handler holds an `Arc<BoxedCache>` to the same
 //!   cache the public layer is using.
 //! - [`Noop`] — does nothing. Returned from `default()` so the
@@ -26,8 +26,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rustango::cache::BoxedCache;
-use rustango::cache_page::{CachePageLayer, PageKey};
-use rustango::tenancy::TenantSlug;
+use rustango::cache::page::{CachePageLayer, PageKey};
+use rustango::core::tenant::TenantSlug;
 
 /// Hook called by admin handlers after a page-content mutation.
 /// Implementations should fan out to whatever cache backend the
@@ -39,6 +39,12 @@ use rustango::tenancy::TenantSlug;
 /// failed save). Implementations should log internally.
 #[async_trait]
 pub trait PageCacheInvalidator: Send + Sync + 'static {
+    /// There is no cache behind this one: callers may skip finding out what
+    /// to purge.
+    fn keeps_nothing(&self) -> bool {
+        false
+    }
+
     /// Drop the cache entry for the public render of `url_path` on
     /// the given tenant (slug and org id, as the page cache keys it).
     /// Hosts pass the unprefixed page URL — the implementation appends
@@ -109,6 +115,10 @@ pub struct Noop;
 
 #[async_trait]
 impl PageCacheInvalidator for Noop {
+    fn keeps_nothing(&self) -> bool {
+        true
+    }
+
     async fn invalidate_url(&self, _tenant: &TenantSlug, _url_path: &str) {}
 }
 
@@ -148,10 +158,121 @@ pub fn invalidate_urls_on_commit(
         return;
     }
     rustango::sql::on_commit(move || {
-        rustango::__private_runtime::tokio::spawn(async move {
+        tokio::spawn(async move {
             crate::task_queue::purge_urls(invalidator, tenant, url_paths).await;
         });
     });
+}
+
+/// `url_paths`, tree paths of pages, with every other address the same
+/// content is served at: aliases of those pages, the shorter path on a
+/// hostname that serves one page as its root, and the form with a slash at
+/// the end. A failed lookup leaves those to their TTL.
+async fn every_address(pool: &rustango::sql::Pool, url_paths: Vec<String>) -> Vec<String> {
+    use crate::page::Page;
+    use rustango::core::Column as _;
+    use rustango::sql::FetcherPool as _;
+    async fn aliases(pool: &rustango::sql::Pool, urls: &[String]) -> Result<Vec<String>, rustango::sql::ExecError> {
+        let mut found = Vec::new();
+        for chunk in urls.chunks(500) {
+            let pages = Page::objects().where_(Page::url_path.is_in(chunk.to_vec())).fetch(pool).await?;
+            let ids: Vec<i64> = pages.iter().filter_map(|p| p.id.get().copied()).collect();
+            if !ids.is_empty() {
+                let rows = Page::objects().where_(Page::alias_of.is_in(ids)).fetch(pool).await?;
+                found.extend(rows.into_iter().map(|a| a.url_path));
+            }
+        }
+        Ok(found)
+    }
+    async fn site_roots(pool: &rustango::sql::Pool) -> Result<Vec<String>, rustango::sql::ExecError> {
+        let ids: Vec<i64> = crate::site::all(pool).await?.into_iter().map(|s| s.root_page_id).collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let roots = Page::objects().where_(Page::id.is_in(ids)).fetch(pool).await?;
+        Ok(roots.into_iter().map(|p| p.url_path).filter(|u| u != "/").collect())
+    }
+    let warn = |e: &rustango::sql::ExecError| {
+        tracing::warn!(target: "rustango_cms::cache_invalidate", error = %e, "some addresses not purged");
+    };
+    let mut all: std::collections::BTreeSet<String> = url_paths.iter().cloned().collect();
+    match aliases(pool, &url_paths).await {
+        Ok(found) => all.extend(found),
+        Err(e) => warn(&e),
+    }
+    match site_roots(pool).await {
+        Ok(roots) => {
+            let short: Vec<String> =
+                roots.iter().flat_map(|root| all.iter().map(move |u| crate::site::to_public_path(root, u))).collect();
+            all.extend(short);
+        }
+        Err(e) => warn(&e),
+    }
+    let slashed: Vec<String> = all.iter().filter(|u| !u.ends_with('/')).map(|u| format!("{u}/")).collect();
+    all.extend(slashed);
+    all.into_iter().collect()
+}
+
+/// Purge pages by their tree paths, at [`every_address`] they answer.
+pub(crate) async fn purge_everywhere(
+    pool: &rustango::sql::Pool,
+    invalidator: Arc<dyn PageCacheInvalidator>,
+    tenant: TenantSlug,
+    url_paths: Vec<String>,
+) {
+    if url_paths.is_empty() || invalidator.keeps_nothing() {
+        return;
+    }
+    let urls = every_address(pool, url_paths).await;
+    crate::task_queue::purge_urls(invalidator, tenant, urls).await;
+}
+
+/// [`purge_everywhere`] once the enclosing atomic block commits, like
+/// [`invalidate_urls_on_commit`]. A page the block deletes no longer names
+/// its aliases by then: list their paths too.
+pub(crate) fn purge_everywhere_on_commit(
+    pool: &rustango::sql::Pool,
+    invalidator: Arc<dyn PageCacheInvalidator>,
+    tenant: TenantSlug,
+    url_paths: Vec<String>,
+) {
+    if url_paths.is_empty() {
+        return;
+    }
+    let pool = pool.clone();
+    rustango::sql::on_commit(move || {
+        tokio::spawn(async move { purge_everywhere(&pool, invalidator, tenant, url_paths).await });
+    });
+}
+
+/// Purge a page, every page under it and the aliases of them all, after a change that applies to
+/// the whole subtree: who may see it. Without this a page made private
+/// would still be served to everybody from the cache. Best-effort.
+pub(crate) async fn purge_page_and_below(
+    pool: &rustango::sql::Pool,
+    invalidator: Arc<dyn PageCacheInvalidator>,
+    tenant: TenantSlug,
+    page_id: i64,
+) {
+    use crate::page::Page;
+    use rustango::core::Column as _;
+    let page = match Page::objects().where_(Page::id.eq(page_id)).first(pool).await {
+        Ok(Some(page)) => page,
+        Ok(None) => return,
+        Err(e) => {
+            tracing::warn!(target: "rustango_cms::cache_invalidate", page_id, error = %e, "page cache not purged");
+            return;
+        }
+    };
+    let mut pages = vec![page];
+    match pages[0].descendants(pool).await {
+        Ok(below) => pages.extend(below),
+        Err(e) => {
+            tracing::warn!(target: "rustango_cms::cache_invalidate", page_id, error = %e, "pages below not purged");
+        }
+    }
+    let urls = pages.into_iter().map(|p| p.url_path).collect();
+    purge_everywhere(pool, invalidator, tenant, urls).await;
 }
 
 /// Built-in invalidator over the same [`BoxedCache`] the public
@@ -304,7 +425,7 @@ mod on_commit_db_tests {
 
     #[async_trait]
     impl PageCacheInvalidator for Recorder {
-        async fn invalidate_url(&self, _tenant: &rustango::tenancy::TenantSlug, url_path: &str) {
+        async fn invalidate_url(&self, _tenant: &rustango::core::tenant::TenantSlug, url_path: &str) {
             self.0
                 .lock()
                 .expect("recorder mutex")
@@ -384,5 +505,59 @@ mod on_commit_db_tests {
             urls.lock().expect("recorder mutex").is_empty(),
             "rollback must not purge"
         );
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod address_tests {
+    use super::every_address;
+    use crate::page::Page;
+    use crate::page_type_model::PageType;
+    use crate::tree_ops::NewPage;
+    use rustango::sql::{Auto, Pool};
+
+    /// A purge reaches the copies kept under a page's other addresses.
+    #[tokio::test]
+    async fn a_page_is_purged_at_its_alias_its_hostname_and_with_a_slash() {
+        let pool = Pool::connect("sqlite::memory:").await.expect("pool");
+        for entry in inventory::iter::<rustango::core::ModelEntry> {
+            let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), entry.schema);
+            for stmt in sql.split(';').map(str::trim).filter(|s| entry.schema.managed && !s.is_empty()) {
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
+            }
+        }
+        let mut kind = PageType {
+            id: Auto::Unset,
+            app_label: "cms".to_owned(),
+            type_name: "TestPage".to_owned(),
+            verbose_name: "Test page".to_owned(),
+            default_template: "page.html".to_owned(),
+            view_mode: "auto".to_owned(),
+            is_creatable: true,
+            allowed_parent_types: serde_json::json!([]),
+            allowed_child_types: serde_json::json!([]),
+            workflow: String::new(),
+            created_at: Auto::Unset,
+            updated_at: Auto::Unset,
+        };
+        kind.save(&pool).await.expect("page type");
+        let kind = kind.id.get().copied().expect("id");
+        let page = Page::create_root_pool(&pool, NewPage::new(kind, "Shop", "shop")).await.expect("page");
+        let id = page.id.get().copied().expect("id");
+        let mut alias = Page::create_root_pool(&pool, NewPage::new(kind, "Shop", "store")).await.expect("alias");
+        alias.alias_of = Some(id);
+        alias.save(&pool).await.expect("alias");
+        let mut site = crate::site::Site {
+            id: Auto::Unset,
+            hostname: "shop.example".to_owned(),
+            root_page_id: id,
+            created_at: Auto::Unset,
+        };
+        site.save(&pool).await.expect("site");
+
+        let all = every_address(&pool, vec!["/shop".to_owned(), "/shop/tea".to_owned()]).await;
+        for url in ["/", "/shop", "/shop/", "/shop/tea", "/shop/tea/", "/store", "/store/", "/tea", "/tea/"] {
+            assert!(all.iter().any(|a| a == url), "{url} is missing from {all:?}");
+        }
     }
 }

@@ -7,9 +7,9 @@
 //! editor via `extension_fields` / `save_extension`.
 //!
 //! NOTE: after the first build, generate the extension table's migration:
-//!     cargo run -- makemigrations
-//!     cargo run -- migrate-tenants
-//! (Never hand-author migration JSON — let `makemigrations` emit it.)
+//!     cargo run -- dbmigrate make
+//!     cargo run -- dbmigrate apply
+//! `dbmigrate make` writes the migration; `apply` runs it.
 
 use std::collections::HashMap;
 
@@ -46,7 +46,7 @@ impl PageTypeHandler for HomePage {
 register_page_type!(HomePage);
 
 /// Typed extension row for `ArticlePage` — one per page (`page_id` is
-/// unique). `cargo run -- makemigrations` emits its `CREATE TABLE`.
+/// unique). `cargo run -- dbmigrate make` emits its `CREATE TABLE`.
 #[derive(Model, Debug, Clone, Serialize, Deserialize)]
 #[rustango(table = "cms_article_page", app = "site")]
 pub struct ArticleBody {

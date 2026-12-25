@@ -264,21 +264,19 @@ pub async fn resolve_menus_with(
     // than rendered as a dead link.
     let referenced_page_ids: std::collections::BTreeSet<i64> =
         items.iter().filter_map(|i| i.page_id).collect();
-    let pages: Vec<crate::page::Page> = if referenced_page_ids.is_empty() {
+    let mut pages: Vec<crate::page::Page> = if referenced_page_ids.is_empty() {
         Vec::new()
     } else {
         crate::page::Page::objects()
             .where_(crate::page::Page::id.is_in(referenced_page_ids.iter().copied()))
-            // `published` **and** `archived` — `PageStatus::is_public`.
-            // Filtering to published alone meant a menu silently lost an
-            // item whose target had been archived, while the tree, the
-            // sitemap and the renderer all still served that page. A SPA
-            // drawing nav from menus and content from the tree then
-            // disagreed with itself.
-            .where_(crate::page::Page::status.is_in(crate::page::PageStatus::public_strings()))
+            // What the site serves now: archived pages too, and a page
+            // past its expiry not, even before the sweep has run.
+            .where_(crate::page::public_at(chrono::Utc::now()))
             .fetch(pool)
             .await?
     };
+    let access = crate::view_restriction::access_context(pool, opts.viewer).await;
+    let lent = crate::page::refresh_alias_titles(pool, &access, &mut pages).await?;
     let pages_by_id: std::collections::HashMap<i64, &crate::page::Page> = pages
         .iter()
         .filter_map(|p| p.id.get().copied().map(|id| (id, p)))
@@ -307,7 +305,10 @@ pub async fn resolve_menus_with(
         Some(loc) => {
             let lid = loc.id.get().copied().unwrap_or_default();
             let item_ids: Vec<i64> = items.iter().filter_map(|i| i.id.get().copied()).collect();
-            let page_ids: Vec<i64> = referenced_page_ids.iter().copied().collect();
+            let page_ids: Vec<i64> = referenced_page_ids
+                .iter()
+                .map(|id| lent.get(id).copied().unwrap_or(*id))
+                .collect();
             (
                 crate::menu_item_translation::fetch_for_items(pool, &item_ids, lid)
                     .await
@@ -325,6 +326,7 @@ pub async fn resolve_menus_with(
         denied: &denied,
         item_tr: &item_tr,
         page_tr: &page_tr,
+        lent: &lent,
         current: opts.current,
     };
 
@@ -392,6 +394,8 @@ struct ResolveCtx<'a> {
     denied: &'a std::collections::HashSet<i64>,
     item_tr: &'a std::collections::HashMap<i64, std::collections::HashMap<String, String>>,
     page_tr: &'a std::collections::HashMap<i64, std::collections::HashMap<String, String>>,
+    /// Alias page id → the source whose title translations it shows.
+    lent: &'a std::collections::HashMap<i64, i64>,
     current: Option<&'a crate::page::Page>,
 }
 
@@ -408,7 +412,7 @@ impl ResolveCtx<'_> {
     /// A target page's localized title, falling back to its canonical one.
     fn page_title(&self, page_id: i64, page: &crate::page::Page) -> String {
         self.page_tr
-            .get(&page_id)
+            .get(self.lent.get(&page_id).unwrap_or(&page_id))
             .and_then(|m| m.get("title"))
             .filter(|s| !s.is_empty())
             .cloned()
@@ -520,6 +524,9 @@ fn build(
                             false,
                         )
                     };
+                    // A link stored before unsafe schemes were refused on
+                    // save (`javascript:`) shows as plain text.
+                    let url = crate::block::builtin::safe_href(&url).unwrap_or_default().to_owned();
                     let children = build(id, children_of, ctx);
                     // A grouping item — a label with no link, or an
                     // external one — is on the trail when something under
@@ -627,19 +634,19 @@ pub fn install(menus: std::collections::HashMap<String, ResolvedMenu>) -> MenusG
 /// `items`), or null when no menu has that slug. Wired from
 /// [`crate::urls::register_tera_helpers`].
 pub fn register_tera_function(tera: &mut tera::Tera) {
-    tera.register_function("menu", MenuFn);
+    crate::tera_compat::register_function(tera, "menu", MenuFn);
 }
 
 struct MenuFn;
 
-impl tera::Function for MenuFn {
-    fn call(&self, args: &std::collections::HashMap<String, tera::Value>) -> tera::Result<tera::Value> {
-        let Some(slug) = args.get("slug").and_then(tera::Value::as_str) else {
-            return Err(tera::Error::msg("menu() needs a `slug` argument"));
+impl crate::tera_compat::Function for MenuFn {
+    fn call(&self, args: &std::collections::HashMap<String, serde_json::Value>) -> rustango::templates::extensions::Result<serde_json::Value> {
+        let Some(slug) = args.get("slug").and_then(serde_json::Value::as_str) else {
+            return Err(rustango::templates::extensions::Error::msg("menu() needs a `slug` argument"));
         };
         CURRENT_MENUS.with(|cell| match cell.borrow().as_ref().and_then(|m| m.get(slug)) {
-            Some(menu) => tera::to_value(menu).map_err(tera::Error::json),
-            None => Ok(tera::Value::Null),
+            Some(menu) => serde_json::to_value(menu).map_err(rustango::templates::extensions::Error::from),
+            None => Ok(serde_json::Value::Null),
         })
     }
 }
@@ -916,7 +923,7 @@ mod pre_order_tests {
 mod menu_fn_tests {
     use super::*;
 
-    fn render(src: &str) -> tera::Result<String> {
+    fn render(src: &str) -> tera::TeraResult<String> {
         let mut tera = tera::Tera::default();
         register_tera_function(&mut tera);
         tera.add_raw_template("t.html", src).unwrap();
@@ -928,7 +935,7 @@ mod menu_fn_tests {
     fn menu_returns_the_installed_menu_or_null() {
         let item = ResolvedMenuItem {
             id: Some(1),
-            label: "About".into(),
+            label: "About <b>".into(),
             url: Some("/about".into()),
             is_page: true,
             page_id: Some(7),
@@ -947,7 +954,7 @@ mod menu_fn_tests {
             r#"{% set nav = menu(slug="main") %}{{ nav.name }}:{% for i in nav.items %}{{ i.label }}={{ i.url }}{% endfor %}|{% set gone = menu(slug="nope") %}{% if gone %}x{% else %}none{% endif %}"#,
         )
         .unwrap();
-        assert_eq!(out, "Main:About=&#x2F;about|none", "autoescaped like any .html template");
+        assert_eq!(out, "Main:About &lt;b&gt;=/about|none", "autoescaped like any .html template");
         assert!(render("{{ menu() }}").is_err(), "a missing slug is a template error");
     }
 

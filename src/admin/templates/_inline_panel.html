@@ -4,9 +4,7 @@
     the add button clones with the next free index. page_form.html's
     script handles add, remove, move and renumbering on submit. `panel`
     comes from handlers::inline_panel_ctx. -#}
-{% import "rcms_admin/_widget.html" as widget %}
-
-{% macro render(panel) %}
+{% component inline_panel.render(panel, @LANG) %}
 {% if panel.spec.per_row %}
 {#- Per-row mode: headers only; a card's fields load when it opens and it
     saves on its own; add, remove and reorder apply at once. -#}
@@ -113,7 +111,7 @@
                 <div class="rcms-inline-panel-row-body">
                     <input type="hidden" name="inline__{{ panel.spec.name }}__{{ card.idx }}__id" value="{{ card.id }}">
                     {% for w in card.widgets %}
-                        {{ widget::render(w=w) }}
+                        {{ <widget.render w={w} /> }}
                     {% endfor %}
                 </div>
             </details>
@@ -131,4 +129,4 @@
     {% endif %}
 </div>
 {% endif %}
-{% endmacro render %}
+{% endcomponent inline_panel.render %}

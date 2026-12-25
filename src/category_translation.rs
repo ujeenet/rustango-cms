@@ -101,6 +101,6 @@ pub async fn delete_for_category_tx(
     let query = CategoryTranslation::objects()
         .where_(CategoryTranslation::category_id.eq(category_id))
         .compile_delete()?;
-    rustango::sql::delete_tx(tx, &query).await?;
+    rustango::sql::delete_tx(&query, tx).await?;
     Ok(())
 }

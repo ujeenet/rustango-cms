@@ -151,46 +151,25 @@ impl IntoResponse for ApiError {
     }
 }
 
-/// Give axum's bodiless `405` the JSON envelope the rest of the API uses.
+/// The API's `405`: the JSON envelope the rest of the API uses.
 ///
 /// The router registers `GET` (and one `POST`, for login), so any other
-/// verb is refused by axum's own `MethodRouter` — correctly, and with the
-/// `Allow` header RFC 9110 requires. But it refuses with an *empty* body,
-/// and `docs/api.md` promises every failure is JSON with a stable code. A
-/// client that does `res.json()` on a failure — the normal shape of a
-/// fetch wrapper — got a `SyntaxError` pointing at its own parser instead
-/// of a 405 pointing at its verb.
+/// verb is refused by axum's own `MethodRouter`, with an *empty* body,
+/// while `docs/api.md` promises every failure is JSON with a stable code.
+/// A client that does `res.json()` on a failure got a `SyntaxError`
+/// pointing at its own parser instead of a 405 pointing at its verb.
 ///
-/// The message does not name the permitted verbs, and cannot: axum
-/// attaches `Allow` *outside* `Router::layer`, so this middleware never
-/// sees it. That is the right division anyway — `Allow` is where a client
-/// is supposed to look, it is per-route (`/pages/` allows `GET,HEAD`,
-/// `/auth/login` allows `POST`), and duplicating it into prose from here
-/// would mean re-deriving routing knowledge that would eventually lie.
-/// Inner headers are carried across so replacing the body never drops
-/// one.
-pub async fn method_not_allowed_json(
-    req: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> Response {
-    let resp = next.run(req).await;
-    if resp.status() != StatusCode::METHOD_NOT_ALLOWED {
-        return resp;
-    }
-
-    let (parts, _) = resp.into_parts();
-    let mut out = ApiError::new(ErrorCode::MethodNotAllowed, "method not allowed").into_response();
-    for (name, value) in parts.headers {
-        let Some(name) = name else { continue };
-        // Ours describe the new body; theirs described the empty one.
-        if name == axum::http::header::CONTENT_LENGTH
-            || name == axum::http::header::CONTENT_TYPE
-        {
-            continue;
-        }
-        out.headers_mut().insert(name, value);
-    }
-    out
+/// Set with `Router::method_not_allowed_fallback`, not from a layer: a
+/// host that has the framework's error format on (the default) installs
+/// its own fallback on every route still on axum's, outside our layers,
+/// and answers in the framework's shape. A route with a fallback of its
+/// own is left alone.
+///
+/// The message does not name the permitted verbs: axum adds the `Allow`
+/// header RFC 9110 requires to whatever this returns, per route, and that
+/// is where a client is supposed to look.
+pub async fn method_not_allowed_json() -> ApiError {
+    ApiError::new(ErrorCode::MethodNotAllowed, "method not allowed")
 }
 
 #[cfg(test)]

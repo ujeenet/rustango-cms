@@ -13,7 +13,7 @@
     <form method="post" action="{{ url(name='rcms-admin:navigation:new') }}" class="rcms-field-row rcms-flex-wrap">
         {{ csrf_token | csrf_input | safe }}
         <div class="rcms-field rcms-minw-160">
-            <label>{{ "Slug" | translate(locale=LANG) }}</label>
+            <label for="nav-new-slug">{{ "Slug" | translate(locale=LANG) }}</label>
             <input type="text" name="slug" id="nav-new-slug"
                    data-slug-source="#nav-new-name"
                    placeholder="main" required pattern="[a-z0-9\-]+"
@@ -54,7 +54,7 @@
                         {% if m.created_at %}
                             {{ m.created_at | naturaltime }}
                             <br>
-                            <time class="rcms-hint rcms-text-2xs" data-utc="{{ m.created_at | date(format='%+') }}">{{ m.created_at }}</time>
+                            <time class="rcms-hint rcms-text-2xs" data-utc="{{ m.created_at | format_date(format='%+') }}">{{ m.created_at }}</time>
                         {% else %}
                             —
                         {% endif %}

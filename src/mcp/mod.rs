@@ -33,8 +33,14 @@
 
 use rustango::mcp::{McpContext, McpError};
 
+mod tools_lifecycle;
+mod tools_media;
+mod tools_content;
 mod tools_read;
+mod tools_redirects;
+mod tools_structure;
 mod tools_templates;
+mod tools_workflow;
 mod tools_write;
 
 /// Where the MCP endpoint mounts, on every tenant host. Host apps must
@@ -87,7 +93,7 @@ pub async fn require_actor(ctx: &McpContext) -> Result<ToolActor, McpError> {
     use rustango::core::Column as _;
     use rustango::tenancy::auth::User;
 
-    let Some(uid) = ctx.agent.user_id else {
+    let Some(uid) = ctx.agent.user_id.map(rustango::auth::permissions::UserId::get) else {
         return Err(McpError::new(
             FORBIDDEN,
             "CMS tools require a user-owned key (create one under \

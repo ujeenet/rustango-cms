@@ -45,7 +45,7 @@ Created Rustango-CMS project `myblog` (blog template) at /Users/you/projects/myb
 
 Next:
   cd /Users/you/projects/myblog
-  cargo run -- makemigrations   # emits cms_article_page
+  cargo run -- dbmigrate make   # emits cms_article_page
   cargo run -- quickstart
 ```
 
@@ -58,11 +58,12 @@ Here's what it wrote:
 ```
 myblog/
 ├── Cargo.toml              # depends on rustango-cms + rustango
-├── .env                    # DATABASE_URL for the local SQLite database
+├── .env                    # local settings: the SQLite database, RUSTANGO_ENV=dev
 ├── .env.example            # every setting, documented
 ├── .gitignore
 ├── README.md               # the same commands, kept for later
-├── migrations/             # written on the first run: the CMS migrations, then yours
+├── cms/migrations/         # written on the first run: the CMS migrations
+├── migrations/             # your own, written by `dbmigrate make`
 ├── src/
 │   ├── main.rs             # wires the admin + public router together
 │   ├── models.rs           # your page types
@@ -88,19 +89,20 @@ cd ~/projects/myblog
 The two page types in `src/models.rs` are yours, not the CMS's, so their tables aren't in the shipped migrations. `ArticlePage` stores its body in a table called `cms_article_page`, and this writes the migration that creates it:
 
 ```bash
-cargo run -- makemigrations
+cargo run -- dbmigrate make
 ```
 
 The first build takes a few minutes. Later commands reuse it.
 
 ```
-no changes for registry scope
-wrote migrations/0017_create_cms_article_page.json (tenant scope)
-    + CreateTable("cms_article_page")
-    + CreateIndex { name: "cms_article_page_page_id_idx", ... }
+Models seen (57):
+  cms: …
+  site: ArticleBody
+Wrote /home/you/projects/myblog/migrations/0001_create_table_cms_article_page.json
+  + create_table cms_article_page
 ```
 
-Never write those JSON files by hand: `makemigrations` compares your models against the last snapshot and writes the difference. Run it again any time you change a model, followed by `cargo run -- migrate-tenants` to apply it.
+`dbmigrate make` compares your models with the migrations you have and writes the difference. Run it again any time you change a model, followed by `cargo run -- dbmigrate apply`. Commit both folders, and never edit the files in `cms/migrations/`: they belong to the CMS.
 
 ---
 
@@ -168,7 +170,7 @@ Click **Create page**.
 
 ## Step 5: Write an article
 
-Open **My Blog**, then **Add the first child**. This time the type picker looks different:
+Back on **Pages**, open the ⋮ menu of **My Blog** and choose **+ Child page**. This time the type picker looks different:
 
 ![The type picker under My Blog, offering only Article](img/gs-06-add-child-type.png)
 
@@ -211,7 +213,7 @@ The article is listed because `templates/home_page.html` loops over `children`, 
 
 ```html
 {% for child in children %}
-    <li><a href="{{ url_prefix }}/{{ child.slug }}">{{ child.title }}</a></li>
+    <li><a href="{{ child | page_href }}">{{ child.title }}</a></li>
 {% endfor %}
 ```
 
@@ -253,5 +255,5 @@ Everything an editor sees is generated from those three. You didn't write a form
 ## Where to go next
 
 - Change `templates/_site.css.html` — it's plain CSS inlined into both page templates, with nothing else depending on it.
-- Add a third page type: copy the `HomePage` block in `src/models.rs`, add a force-link line in `src/main.rs`, and run `makemigrations` if it has typed fields.
-- Switch to PostgreSQL when you're ready to deploy. The generated `README.md` has the same sequence without the SQLite-specific flags, and [Run Rustango-CMS in production](production.md) covers secrets, migrations, the reverse proxy, media and caching.
+- Add a third page type: copy the `HomePage` block in `src/models.rs`, add a force-link line in `src/main.rs`, and run `dbmigrate make` if it has typed fields.
+- Switch to PostgreSQL when you're ready to deploy. The generated `README.md` has the commands for it, and [Run Rustango-CMS in production](production.md) covers secrets, migrations, the reverse proxy, media and caching.

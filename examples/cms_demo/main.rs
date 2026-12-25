@@ -3,8 +3,7 @@
 //! Wires the lib's `router` + `ensure_seeded` into rustango's
 //! manage runner. Two page types (HomePage, ArticlePage) are
 //! registered via `register_page_type!`. Templates load from
-//! `examples/cms_demo/templates/`. Migrations are read from the
-//! lib's own `./migrations/` (the demo doesn't ship its own).
+//! `examples/cms_demo/templates/`.
 //!
 //! This is the runnable companion to `docs/getting-started.md` — the same
 //! two page types, the same typed extension table, the same templates. If a
@@ -14,15 +13,15 @@
 //!
 //! ```sh
 //! export DATABASE_URL="sqlite:./var/registry.db?mode=rwc"
+//! export RUSTANGO_ENV=dev   # login cookies over plain http
 //! ARGS="--example cms_demo --no-default-features --features sqlite"
 //!
-//! cargo run $ARGS -- migrate-registry
+//! cargo run $ARGS -- dbmigrate apply
 //! cargo run $ARGS -- create-tenant demo \
 //!     --mode database \
 //!     --database-url "sqlite:./var/demo.db?mode=rwc" \
 //!     --host-pattern demo.localhost
 //! cargo run $ARGS -- create-superuser demo admin
-//! cargo run $ARGS -- migrate-tenants   # applies this example's 0004
 //! cargo run $ARGS -- runserver
 //! ```
 //!
@@ -31,9 +30,10 @@
 //! - Public pages: `http://demo.localhost:8080/<slug>/`
 //! - Sitemap: <http://demo.localhost:8080/sitemap.xml>
 //!
-//! `migrations/0004_create_cms_article_page.json` is checked in; the CMS
-//! baseline next to it is materialized at boot and gitignored. Regenerate
-//! after changing `ArticleBody` with `cargo run $ARGS -- makemigrations`.
+//! `migrations/` holds this example's own tables and is checked in; the CMS
+//! chain is written to `cms/migrations/` at boot and gitignored. After
+//! changing `ArticleBody`, run
+//! `cargo run $ARGS -- dbmigrate make --backends pg,mysql,sqlite`.
 //!
 //! ## Run (PostgreSQL)
 //!
@@ -43,10 +43,9 @@
 //! createdb rcms_demo
 //! export DATABASE_URL=postgres://localhost/rcms_demo
 //! export RUSTANGO_APEX_DOMAIN=localtest.me
-//! cargo run --example cms_demo -- migrate-registry
+//! cargo run --example cms_demo -- dbmigrate apply
 //! cargo run --example cms_demo -- create-tenant demo
 //! cargo run --example cms_demo -- create-superuser demo admin
-//! cargo run --example cms_demo -- migrate-tenants
 //! cargo run --example cms_demo -- runserver
 //! ```
 
@@ -55,6 +54,7 @@ mod models;
 use std::path::Path;
 use std::sync::Arc;
 
+use rustango_cms::tenant_templates::{self, TenantTemplates};
 use tera::Tera;
 
 #[rustango::main]
@@ -70,20 +70,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "{}/examples/cms_demo/templates/**/*.html",
         env!("CARGO_MANIFEST_DIR"),
     );
-    let mut tera = Tera::new(&templates_glob)?;
-    rustango_cms::admin::register_templates(&mut tera)?;
+    // Tera checks filter and function names when templates load, so the
+    // helpers go in first, then the admin templates, then the site's.
+    let mut tera = Tera::default();
     // `stream_render(name="…")` — renders StreamField / page-builder zone
     // bodies pre-computed into the `_stream_html` context map.
     rustango_cms::block::tera_helpers::register_tera_function(&mut tera);
+    rustango_cms::admin::register_templates(&mut tera)?;
+    tera.load_from_glob(&templates_glob)?;
     let tera = Arc::new(tera);
+
+    // Per-tenant templates: the admin's Templates screen, the "template"
+    // choice of a page type made in the admin and the MCP template tools.
+    // One shared instance, so what an editor saves is what gets rendered.
+    // Tenant files are data, kept beside the signing key in `./var`.
+    let overrides = Arc::new(
+        TenantTemplates::new(Arc::clone(&tera), "var/templates_tenants").with_global_dir(format!(
+            "{}/examples/cms_demo/templates",
+            env!("CARGO_MANIFEST_DIR"),
+        )),
+    );
+    tenant_templates::install(Arc::clone(&overrides));
 
     // This example owns its migrations, exactly like a generated project:
     // `ArticlePage`'s `cms_article_page` extension table is the *app's*
-    // schema, not the library's, so it can't live in rustango-cms's own
-    // `migrations/`. `materialize` copies the CMS baseline in here (skipping
-    // files that already exist), then `cargo run --example cms_demo --
-    // makemigrations` adds the extension table on top — the same two steps
-    // the getting-started guide walks through.
+    // schema, not the library's. `materialize` writes the CMS chain to
+    // `cms/migrations/` beside this folder, then `cargo run --example
+    // cms_demo -- dbmigrate make` writes the extension table's migration
+    // here — the same two steps the getting-started guide walks through.
     let migrations_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/cms_demo/migrations");
     rustango_cms::migrations::materialize(&migrations_dir)?;
 
@@ -120,22 +134,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // admin). Mounted OUTSIDE `with_login_required` — it carries its own
     // bearer auth. The 16 MiB body cap leaves room for base64 media
     // uploads through the `upload_media` tool.
-    let mcp_settings = rustango::config::McpSettings {
-        max_body_bytes: Some(16 * 1024 * 1024),
-        ..Default::default()
-    };
+    let mut mcp_settings = rustango::config::McpSettings::default();
+    mcp_settings.max_body_bytes = Some(16 * 1024 * 1024);
     // #members — SSO / social sign-in for the public members area.
     // Password sign-up / sign-in live in the CMS admin public_router
     // (`/members/login`, `/members/signup`); this adds the OAuth legs at
     // `/members/auth/sso/{slug}`, all minting the same member session so
     // page-gating treats every method uniformly. Providers are the
     // tenant's own `SsoProvider` rows (managed in the admin).
-    let member_cfg = rustango::tenancy::MemberAuthConfig {
-        login_base: "/members/auth".to_owned(),
-        landing_url: "/".to_owned(),
-        auto_provision: true,
-        session_ttl: 7 * 24 * 60 * 60,
-    };
+    let mut member_cfg = rustango::tenancy::MemberAuthConfig::default();
+    member_cfg.login_base = "/members/auth".to_owned();
+    member_cfg.landing_url = "/".to_owned();
+    member_cfg.auto_provision = true;
+    member_cfg.session_ttl = 7 * 24 * 60 * 60;
     let api = cms_admin
         .merge(rustango_cms::mcp::router(&mcp_settings))
         // Headless JSON API (#568). CORS is off unless
@@ -148,7 +159,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // public pages) 404s. Caught by the E2E suite.
         .merge(rustango_cms::rendition_route::router())
         .merge(rustango::tenancy::member_sso_router(member_cfg))
-        .merge(rustango_cms::router(tera));
+        .merge(
+            rustango_cms::PublicRouter::new(tera)
+                .tenant_templates_shared(overrides)
+                // A language in the address (`/fr/about`) or `?lang=fr`.
+                .locale_mode(rustango_cms::LocaleMode::PathOrQuery)
+                .build(),
+        );
 
     // The bundled cms-admin templates emit `{{ csrf_token | csrf_input | safe }}`
     // on every POST form; `Cli::with_csrf` wires the matching
@@ -175,8 +192,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .exempt_prefix(rustango_cms::api::PREFIX)
         .allow_insecure_for_dev();
 
+    // In production, failed sign-ins are counted in the registry database, so
+    // that every server knows them. The framework won't start without this.
+    rustango_cms::shared_cache::install().await?;
+
     rustango::manage::Cli::new()
         .tenancy()
+        // The proxies in front of the site: `RCMS_TRUSTED_PROXIES`.
+        .with_trusted_proxies(rustango_cms::shared_cache::trusted_proxies())?
         // A site can also live under a path on the main domain
         // (`create-tenant acme --path-prefix /acme` → example.com/acme/).
         .tenant_header(rustango_cms::path_prefix::tenant_header())

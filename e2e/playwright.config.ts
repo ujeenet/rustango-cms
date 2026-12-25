@@ -1,8 +1,10 @@
+import "./localhost-dns";
 import { defineConfig, devices } from "@playwright/test";
 
 // The suite drives the cms_demo example on a fresh sqlite state dir —
-// see serve.sh. Chromium resolves *.localhost to loopback, so
-// demo.localhost:<port> reaches the tenant without /etc/hosts edits.
+// see serve.sh. Chromium resolves *.localhost to loopback, and
+// localhost-dns.ts does the same for Node, so demo.localhost:<port>
+// reaches the tenant without /etc/hosts edits.
 const PORT = Number(process.env.E2E_PORT || 8210);
 const BASE = `http://demo.localhost:${PORT}`;
 

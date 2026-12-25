@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use rustango::core::Column as _;
 use rustango::mcp::{McpContext, McpError};
-use rustango::openapi::{OpenApiSchema, Schema};
+use rustango::api::openapi::{OpenApiSchema, Schema};
 use rustango::sql::FetcherPool as _;
 use serde_json::{json, Map, Value};
 
@@ -284,7 +284,7 @@ fn extend_with_content(
 }
 
 /// Run the shared edit pipeline and shape refusals as tool errors.
-async fn run_page_edit(
+pub(super) async fn run_page_edit(
     ctx: &McpContext,
     actor: &ToolActor,
     page_id: i64,
@@ -311,42 +311,55 @@ async fn run_page_edit(
     )
     .await
     .map_err(|e| McpError::internal(e.to_string()))?;
-    match outcome {
-        Ok(o) => Ok(o),
-        Err(crate::admin::PageEditRefusal::WorkflowReview { task_name }) => Err(McpError::new(
+    outcome.map_err(|r| edit_refusal(r, page_id))
+}
+
+/// A save refused by the edit policy, as a tool error.
+pub(super) fn edit_refusal(r: crate::admin::PageEditRefusal, page_id: i64) -> McpError {
+    match r {
+        crate::admin::PageEditRefusal::WorkflowReview { task_name } => McpError::new(
             FORBIDDEN,
             format!("page is under review on workflow step “{task_name}”"),
-        )),
-        Err(crate::admin::PageEditRefusal::LockedBy { holder }) => Err(McpError::new(
+        ),
+        crate::admin::PageEditRefusal::LockedBy { holder } => McpError::new(
             FORBIDDEN,
             format!("page is locked by “{holder}”"),
-        )),
-        Err(crate::admin::PageEditRefusal::ArchivedUnpublish) => Err(McpError::invalid_params(
+        ),
+        crate::admin::PageEditRefusal::ArchivedUnpublish => McpError::invalid_params(
             "an archived page can't be unpublished in place — set it back to \
              published to unarchive first",
-        )),
-        Err(crate::admin::PageEditRefusal::PublishDenied) => Err(McpError::new(
+        ),
+        crate::admin::PageEditRefusal::PublishDenied => McpError::new(
             FORBIDDEN,
             format!("action `publish` on page {page_id} denied: this change would put it live"),
-        )),
-        Err(crate::admin::PageEditRefusal::ReviewRequired { workflow }) => Err(McpError::new(
+        ),
+        crate::admin::PageEditRefusal::ReviewRequired { workflow } => McpError::new(
             FORBIDDEN,
-            format!("page {page_id} goes live through the review workflow “{workflow}”: save it as a draft and submit it for review"),
-        )),
+            format!("page {page_id} goes live through the review workflow “{workflow}”: save it as a draft and call submit_for_review"),
+        ),
+        crate::admin::PageEditRefusal::ReapprovalRequired { workflow } => McpError::new(
+            FORBIDDEN,
+            format!("changes to live page {page_id} wait for the review workflow “{workflow}”: make them with update_page, which holds them for it"),
+        ),
         // Unreachable today: MCP posts carry no signed `_baseline`.
-        Err(crate::admin::PageEditRefusal::Conflict { conflicts, .. }) => Err(McpError::invalid_params(
+        crate::admin::PageEditRefusal::Conflict { conflicts, .. } => McpError::invalid_params(
             format!(
                 "page {page_id} changed since it was loaded: {}",
                 conflicts.iter().map(|c| c.field).collect::<Vec<_>>().join(", ")
             ),
-        )),
+        ),
     }
 }
 
 /// [`page_result`] for a save through [`run_page_edit`]: a save held for
 /// review says so, since the page it returns is the unchanged live one.
-fn edit_result(outcome: &crate::admin::PageEditOutcome, action: &str) -> Value {
+pub(super) fn edit_result(outcome: &crate::admin::PageEditOutcome, action: &str) -> Value {
     let mut out = page_result(&outcome.page, action);
+    // #979 — a slug change keeps the old address alive with a 301, as in
+    // the admin; say so, so the agent need not add redirects itself.
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("redirects_created".to_owned(), json!(outcome.redirects_created));
+    }
     if outcome.unchanged {
         if let Some(obj) = out.as_object_mut() {
             obj.insert("unchanged".to_owned(), json!(true));
@@ -637,7 +650,7 @@ rustango::register_mcp_tool!(
             crate::page_log::ACTION_EDIT,
             Some(actor.id),
             format!("Created “{}” via MCP.", page.title),
-            Some(json!({ "source": "mcp", "agent_id": ctx.agent.agent_id })),
+            Some(json!({ "source": "mcp", "agent_id": ctx.agent.agent_id.get() })),
         )
         .await;
 
@@ -938,7 +951,7 @@ rustango::register_mcp_tool!(
 );
 
 /// Standard-alphabet base64 decode without a new dependency.
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
+pub(super) fn base64_decode(s: &str) -> Option<Vec<u8>> {
     const ALPHA: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut rev = [255u8; 256];
     for (i, &c) in ALPHA.iter().enumerate() {
@@ -1355,7 +1368,9 @@ rustango::register_mcp_tool!(
     "Write translation overrides for a page in one locale. Field paths \
      come from list_translatable_fields (canonical columns, stream-leaf \
      dotted paths, builder.* paths); an empty value deletes the override \
-     so the canonical text shows through. Atomic per call.",
+     so the canonical text shows through. Atomic per call. On a live page \
+     whose type needs re-approval on edit, the overrides wait for the review \
+     (`held_for_review`).",
     UpsertTranslationsInput,
     |ctx: McpContext, input: UpsertTranslationsInput| async move {
         let actor = require_actor(&ctx).await?;
@@ -1381,12 +1396,21 @@ rustango::register_mcp_tool!(
         }
         let locale_id = locale.id.get().copied().unwrap_or_default();
 
-        let _page: Page = Page::objects()
+        let page: Page = Page::objects()
             .where_(Page::id.eq(input.page_id))
             .first(&ctx.pool)
             .await
             .map_err(McpError::from)?
             .ok_or_else(|| McpError::invalid_params(format!("page {} not found", input.page_id)))?;
+        // Held to the review and the editor lock, like update_page.
+        let editor = actor.as_page_edit_actor();
+        if let Some(refusal) =
+            crate::admin::edit_policy_refusal(&ctx.pool, input.page_id, &editor)
+                .await
+                .map_err(|e| McpError::internal(e.to_string()))?
+        {
+            return Err(edit_refusal(refusal, input.page_id));
+        }
 
         let mut updates: Vec<(String, String)> = Vec::with_capacity(input.updates.len());
         for u in &input.updates {
@@ -1395,9 +1419,25 @@ rustango::register_mcp_tool!(
             updates.push((path, u.value.clone()));
         }
         let count = updates.len();
-        crate::admin::upsert_page_translations(&ctx.pool, input.page_id, locale_id, updates)
+        let saved = crate::admin::save_page_translations(&ctx.pool, &page, locale_id, updates, Some(&editor))
             .await
-            .map_err(McpError::from)?;
+            .map_err(|e| McpError::internal(e.to_string()))?;
+        match saved {
+            crate::admin::TranslationSave::Saved => {}
+            crate::admin::TranslationSave::Held => {
+                return Ok(json!({
+                    "ok": true,
+                    "locale": code,
+                    "applied": 0,
+                    "held_for_review": true,
+                    "note": "the page is live and its type needs re-approval on edit: the translations wait for \
+                             review, visitors see the live ones until they are approved",
+                }));
+            }
+            crate::admin::TranslationSave::Unchanged => {
+                return Ok(json!({ "ok": true, "locale": code, "applied": 0, "unchanged": true }));
+            }
+        }
 
         crate::page_log::record_or_warn(
             &ctx.pool,
@@ -1451,7 +1491,7 @@ impl OpenApiSchema for UpsertSnippetInput {
                 Schema::object().description(
                     "the snippet's structured data JSON. For a `form` this is \
                      the form schema, saved as its draft: the published form \
-                     changes only when it is published in the admin",
+                     changes only when publish_form (or the admin) publishes it",
                 ),
             )
             .required(["type_name"])
@@ -1517,6 +1557,7 @@ rustango::register_mcp_tool!(
                 data: json!({}),
                 created_at: rustango::sql::Auto::Unset,
                 updated_at: rustango::sql::Auto::Unset,
+                deleted_at: None,
             },
         };
 
@@ -1561,36 +1602,23 @@ rustango::register_mcp_tool!(
         let mut form = None;
         if let Some(d) = input.data {
             if snippet.type_name == "form" {
-                let mut parsed = crate::forms::schema::parse(&d)
-                    .map_err(|e| McpError::invalid_params(format!("invalid form schema: {e}")))?;
-                parsed.sanitize_rich_text();
-                snippet.data = crate::forms::schema::save_draft_value(&snippet.data, &parsed);
-                form = Some(parsed);
+                form = Some(
+                    crate::forms::schema::parse(&d)
+                        .map_err(|e| McpError::invalid_params(format!("invalid form schema: {e}")))?,
+                );
             } else {
                 snippet.data = d;
             }
         }
-
-        snippet.save(&ctx.pool).await.map_err(McpError::from)?;
-        let mut warnings = Vec::new();
-        if let Some(parsed) = &form {
-            warnings = crate::forms::schema::validate(parsed);
-            let id = snippet.id.get().copied().unwrap_or_default();
-            if let Err(e) = crate::notify::targets::sync_form_email(
-                &ctx.pool,
-                id,
-                &snippet.title,
-                &parsed.settings.notify_emails,
-            )
-            .await
-            {
-                tracing::warn!(
-                    target: "rustango_cms::notify",
-                    error = %e, form_id = id,
-                    "could not sync the form's email notification target"
-                );
+        let warnings = match form {
+            Some(parsed) => crate::admin::content_ops::save_form_draft(&ctx.pool, &mut snippet, parsed)
+                .await
+                .map_err(|e| McpError::internal(e.to_string()))?,
+            None => {
+                snippet.save(&ctx.pool).await.map_err(McpError::from)?;
+                Vec::new()
             }
-        }
+        };
         if handler.revisions_enabled() {
             crate::snippet::capture_revision(&ctx.pool, &snippet, Some(actor.id))
                 .await

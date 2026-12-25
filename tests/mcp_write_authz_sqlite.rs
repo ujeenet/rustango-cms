@@ -2,19 +2,18 @@
 //! perform, not `.view`.
 #![cfg(feature = "sqlite")]
 
-use chrono::Utc;
 use rustango::core::Model as _;
 use rustango::mcp::{call_tool, CancelToken, McpAgent, McpContext, ProgressReporter};
 use rustango::sql::{Auto, Pool};
 use rustango::tenancy::auth::User;
-use rustango::tenancy::permissions::{Role, RolePermission, UserRole};
+use rustango::auth::permissions::{Role, RolePermission, UserRole};
 use serde_json::{json, Value};
 
 async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new())
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool)
             .await
             .expect("ddl");
     }
@@ -25,6 +24,7 @@ async fn setup() -> Pool {
     for schema in [
         &User::SCHEMA,
         &Role::SCHEMA,
+        &rustango::orm::audit::AuditLog::SCHEMA,
         &RolePermission::SCHEMA,
         &UserRole::SCHEMA,
         &rustango_cms::snippet::Snippet::SCHEMA,
@@ -37,21 +37,13 @@ async fn setup() -> Pool {
 
 /// A non-superuser holding exactly `codenames`.
 async fn user_with(pool: &Pool, name: &str, codenames: &[&str]) -> i64 {
-    let mut u = User {
-        id: Auto::Unset,
-        username: name.to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: false,
-        active: true,
-        created_at: Utc::now(),
-        data: json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut u = {
+        let u = User::new(name.to_owned(), String::new());
+        u
     };
     u.save(pool).await.expect("user");
     let uid = u.id.get().copied().expect("user id");
-    let mut role = Role { id: Auto::Unset, name: name.to_owned(), description: String::new(), data: json!({}) };
+    let mut role = Role { id: Auto::Unset, name: name.to_owned(), description: String::new(), data: json!({}), managed: false };
     role.save(pool).await.expect("role");
     let rid = role.id.get().copied().expect("role id");
     for code in codenames {
@@ -67,12 +59,12 @@ async fn call(pool: &Pool, uid: i64, tool: &str, args: Value) -> Result<Value, S
     let ctx = McpContext {
         pool: pool.clone(),
         agent: McpAgent {
-            agent_id: 1,
+            agent_id: rustango::auth::AgentId::new(1),
             org_id: 1,
             tenant: "t".to_owned(),
             skills: Vec::new(),
             tools: vec![tool.to_owned()],
-            user_id: Some(uid),
+            user_id: Some(rustango::auth::UserId::new(uid)),
             jti: "j".to_owned(),
             secret_prefix: String::new(),
         },
@@ -136,17 +128,10 @@ async fn upload_media_without_a_collection_needs_media_add() {
 #[tokio::test]
 async fn upload_media_refuses_files_a_browser_would_run() {
     let pool = setup().await;
-    let mut admin = User {
-        id: Auto::Unset,
-        username: "admin".to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: true,
-        active: true,
-        created_at: Utc::now(),
-        data: json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut admin = {
+        let mut u = User::new("admin".to_owned(), String::new());
+        u.is_superuser = true;
+        u
     };
     admin.save(&pool).await.expect("user");
     let uid = admin.id.get().copied().expect("uid");

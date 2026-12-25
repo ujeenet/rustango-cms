@@ -55,7 +55,7 @@
                 <td class="rcms-actions">
                     <a href="{{ url(name='rcms-admin:components:edit', id=c.id) }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">{{ "Edit" | translate(locale=LANG) }}</a>
                     <form method="post" action="{{ url(name='rcms-admin:components:delete', id=c.id) }}" class="rcms-inline"
-                          onsubmit="return confirm('{{ "Delete this component?" | translate(locale=LANG) }}');">
+                          onsubmit="return confirm({{ "Delete this component?" | translate(locale=LANG) | json_encode() }});">
                         {{ csrf_token | csrf_input | safe }}
                         <button type="submit" class="rcms-btn rcms-btn-text rcms-btn-small rcms-text-error"
                             {% if c.ref_count > 0 %}disabled title="{{ "In use — remove it from page types first" | translate(locale=LANG) }}"{% endif %}>

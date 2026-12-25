@@ -17,7 +17,7 @@ async fn file_pool(tag: &str) -> Pool {
         }
         let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), entry.schema);
         for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
         }
     }
     let mut pt = PageType {
@@ -102,4 +102,15 @@ async fn the_auto_menu_lists_what_the_resolver_serves() {
     for (id, _, _, _, shown) in rows {
         assert_eq!(listed.contains(&format!("/p{id}")), shown, "page {id}: {listed:?}");
     }
+}
+
+/// A failed lookup leaves nothing in the cache, so the next page has its
+/// menu again.
+#[tokio::test]
+async fn a_failed_menu_is_not_cached() {
+    let cache: rustango::cache::BoxedCache = std::sync::Arc::new(rustango::cache::InMemoryCache::new());
+    let broken = rustango::sql::Pool::connect("sqlite::memory:").await.expect("pool");
+    let rows = rustango_cms::auto_menu::prefetch_cached(&broken, &cache, "menu", None).await;
+    assert!(rows.is_empty());
+    assert_eq!(cache.get("menu").await.expect("cache"), None);
 }

@@ -213,8 +213,8 @@
             <select name="type" aria-label="{{ "Filter by page type" | translate(locale=LANG) }}">
                 <option value="">{{ "All types" | translate(locale=LANG) }}</option>
                 {% for choice in type_choices %}
-                    <option value="{{ choice.0 }}"{% if type_filter == choice.0 %} selected{% endif %}>
-                        {{ choice.1 }}
+                    <option value="{{ choice[0] }}"{% if type_filter == choice[0] %} selected{% endif %}>
+                        {{ choice[1] }}
                     </option>
                 {% endfor %}
             </select>
@@ -376,7 +376,7 @@
         </form>
         <div class="rcms-page-list" id="page-tree">
             <div class="rcms-list-toolbar rcms-flex rcms-items-center rcms-gap-2">
-                <input type="checkbox" id="bulk-select-all" class="rcms-row-select" title="{{ "Select / deselect every visible row" | translate(locale=LANG) }}">
+                <input type="checkbox" id="bulk-select-all" class="rcms-row-select" aria-label="{{ "Select / deselect every visible row" | translate(locale=LANG) }}" title="{{ "Select / deselect every visible row" | translate(locale=LANG) }}">
                 <em>{{ "Tick rows to act on multiple at once. Use the per-row kebab for single-page actions (move, clone, alias, delete)." | translate(locale=LANG) }}</em>
             </div>
             {% for row in rows %}
@@ -406,14 +406,14 @@
                             <span class="rcms-hint rcms-text-2xs">
                                 <span class="material-symbols-rounded sm">schedule</span>
                                 {{ row.go_live_at | naturaltime }}
-                                · <time data-utc="{{ row.go_live_at | date(format='%+') }}">{{ row.go_live_at }}</time>
+                                · <time data-utc="{{ row.go_live_at | format_date(format='%+') }}">{{ row.go_live_at }}</time>
                             </span>
                         {% endif %}
                         {% if row.status == "published" and row.expire_at %}
                             <span class="rcms-hint rcms-text-2xs">
                                 <span class="material-symbols-rounded sm">timer_off</span>
                                 {{ "expires" | translate(locale=LANG) }} {{ row.expire_at | naturaltime }}
-                                · <time data-utc="{{ row.expire_at | date(format='%+') }}">{{ row.expire_at }}</time>
+                                · <time data-utc="{{ row.expire_at | format_date(format='%+') }}">{{ row.expire_at }}</time>
                             </span>
                         {% endif %}
                         {% if row.alias_of %}

@@ -30,7 +30,10 @@
 
     <div class="rcms-field">
         <label>{{ "Descriptions (optional, one per line, aligned with the page-ids order)" | translate(locale=LANG) }}</label>
-        <textarea name="descriptions" rows="4">{% for p in promotions %}{{ p.description }}
+        {# Browsers drop a line break right after the tag: without this one, an
+           empty first line moves every note to the page before it. #}
+        <textarea name="descriptions" rows="4">
+{% for p in promotions %}{{ p.description }}
 {% endfor %}</textarea>
     </div>
 

@@ -14,14 +14,14 @@
 //! * **Logins the framework owns** — the tenant admin `POST /login` and
 //!   its JWT login — are recorded from the framework's auth signals,
 //!   connected by [`install`]. The signals carry no tenant, so the
-//!   receiver takes it from [`rustango::tenant_log`], which the
+//!   receiver takes it from [`rustango::middleware::tenant_log`], which the
 //!   framework's request log fills (on unless `[logging] access_log =
 //!   false`). Without it these events are not stored.
 //!
 //! ## Lockout
 //!
 //! Every password login goes through the framework's shared
-//! [`rustango::login_throttle`] gate in the tenant scope, so the admin
+//! [`rustango::auth::login_throttle`] gate in the tenant scope, so the admin
 //! form, the member form and the API login share one per-account lock
 //! (keyed by the submitted name, so an unknown name locks exactly like a
 //! real one and the lock is no account-enumeration oracle), plus per-IP
@@ -42,10 +42,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rustango::login_throttle::ClientIp;
-use rustango::signals::auth::AuthRequestMeta;
+use rustango::auth::login_throttle::ClientIp;
+use rustango::orm::signals::auth::AuthRequestMeta;
 use rustango::sql::Auto;
-use rustango::tenancy::TenantSlug;
+use rustango::core::tenant::TenantSlug;
 use rustango::Model;
 use serde::{Deserialize, Serialize};
 
@@ -310,7 +310,7 @@ pub async fn prune(pool: &rustango::sql::Pool, days: i64) -> Result<u64, rustang
     let query = SecurityEvent::objects()
         .where_(SecurityEvent::created_at.lt(cutoff))
         .compile_delete()?;
-    rustango::sql::delete_pool(pool, &query).await
+    rustango::sql::delete_pool(&query, pool).await
 }
 
 // ------------------------------------------------------------------ reading
@@ -383,7 +383,7 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for LoginRequest {
     ) -> Result<Self, Self::Rejection> {
         Ok(Self {
             ip: ClientIp::from_parts(&parts.extensions, &parts.headers),
-            meta: rustango::signals::auth::meta_from_parts(
+            meta: rustango::orm::signals::auth::meta_from_parts(
                 &parts.extensions,
                 &parts.headers,
                 Some(parts.uri.path()),
@@ -411,7 +411,7 @@ fn lock_key(site: &TenantSlug, username: &str) -> String {
 
 /// `true` when any of `names` is locked out of `site` right now.
 pub async fn is_locked(site: &TenantSlug, names: &[&str]) -> bool {
-    let lockout = rustango::account_lockout::shared();
+    let lockout = rustango::auth::account_lockout::shared();
     for name in names {
         if lockout.is_locked(&lock_key(site, name)).await {
             return true;
@@ -423,12 +423,12 @@ pub async fn is_locked(site: &TenantSlug, names: &[&str]) -> bool {
 /// Clear the lock and the failure count of `username` in `site`, as a
 /// successful sign-in would.
 pub async fn unlock(site: &TenantSlug, username: &str) {
-    rustango::account_lockout::shared().clear(&lock_key(site, username)).await;
+    rustango::auth::account_lockout::shared().clear(&lock_key(site, username)).await;
 }
 
 /// The lockout policy from `RCMS_LOGIN_LOCKOUT_*`, or `None` when none
 /// is set (the framework default or `[auth] lockout_*` then applies).
-fn lockout_from_env() -> Option<rustango::account_lockout::Lockout> {
+fn lockout_from_env() -> Option<rustango::auth::account_lockout::Lockout> {
     let num = |name: &str| {
         crate::config::var(name).and_then(|v| match v.trim().parse::<u64>() {
             Ok(n) if n > 0 => Some(n),
@@ -444,8 +444,9 @@ fn lockout_from_env() -> Option<rustango::account_lockout::Lockout> {
     if attempts.is_none() && seconds.is_none() && window.is_none() {
         return None;
     }
-    let mut lockout =
-        rustango::account_lockout::Lockout::new(Arc::new(rustango::cache::InMemoryCache::new()));
+    // The cache every server shares, when there is one.
+    let cache = rustango::cache::shared().unwrap_or_else(|| Arc::new(rustango::cache::InMemoryCache::new()));
+    let mut lockout = rustango::auth::account_lockout::Lockout::new(cache);
     if let Some(n) = attempts {
         lockout = lockout.max_attempts(u32::try_from(n).unwrap_or(u32::MAX));
     }
@@ -467,7 +468,7 @@ pub fn install() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         if let Some(lockout) = lockout_from_env() {
-            if !rustango::account_lockout::configure_shared(lockout) {
+            if !rustango::auth::account_lockout::configure_shared(lockout) {
                 tracing::warn!(
                     target: "rustango_cms::security_log",
                     "RCMS_LOGIN_LOCKOUT_* ignored: the application already installed a lockout policy"
@@ -479,7 +480,7 @@ pub fn install() {
 }
 
 fn connect_receivers() {
-    use rustango::signals::auth::{
+    use rustango::orm::signals::auth::{
         connect_user_logged_in, connect_user_logged_out, connect_user_login_failed,
         AuthFailureReason,
     };
@@ -535,7 +536,7 @@ fn signal_source(source: &'static str) -> &'static str {
 /// outside a tenant request (operator console, bare admin) or when the
 /// request log that carries the tenant is off.
 async fn request_tenant() -> Option<(TenantSlug, rustango::sql::Pool)> {
-    let label = rustango::tenant_log::current()?;
+    let label = rustango::middleware::tenant_log::current()?;
     let pool = crate::task_queue::resolve_pool(&label.slug).await?;
     Some((TenantSlug::new(label.id?, label.slug), pool))
 }

@@ -40,7 +40,8 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use tera::{Function, Tera, Value};
+use serde_json::Value;
+use tera::Tera;
 
 /// Composite key for one snippet: `(type name, id)`.
 type Key = (String, i64);
@@ -87,7 +88,7 @@ pub fn record() -> SnippetRecorder {
 /// Register the `snippet_html` Tera function. Wired from
 /// [`crate::urls::register_tera_helpers`].
 pub fn register_tera_function(tera: &mut Tera) {
-    tera.register_function("snippet_html", SnippetHtmlFn);
+    crate::tera_compat::register_function(tera, "snippet_html", SnippetHtmlFn);
 }
 
 /// The placeholder `snippet_html` leaves for [`fill`].
@@ -110,8 +111,8 @@ fn marker_re() -> &'static regex::Regex {
 /// the snippet template's own HTML; autoescaping would mangle both.
 struct SnippetHtmlFn;
 
-impl Function for SnippetHtmlFn {
-    fn call(&self, args: &HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Function for SnippetHtmlFn {
+    fn call(&self, args: &HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let ty = args.get("type").and_then(Value::as_str).unwrap_or("");
         let id = args.get("id").and_then(Value::as_i64).unwrap_or(0);
         if !valid_type_name(ty) || id <= 0 {
@@ -141,7 +142,21 @@ pub async fn fill(
     tera: &Tera,
     locale_id: Option<i64>,
     html: String,
+    keys: BTreeSet<Key>,
+) -> String {
+    fill_for(pool, tera, locale_id, html, keys, "", "").await
+}
+
+/// [`fill`] on a site rooted at `site_prefix` and mounted at `url_prefix`,
+/// so `page_href` in a snippet's template links as it does in the page's.
+pub(crate) async fn fill_for(
+    pool: &rustango::sql::Pool,
+    tera: &Tera,
+    locale_id: Option<i64>,
+    html: String,
     mut keys: BTreeSet<Key>,
+    url_prefix: &str,
+    site_prefix: &str,
 ) -> String {
     let mut rendered: HashMap<Key, String> = HashMap::new();
     for _ in 0..MAX_NESTING {
@@ -152,6 +167,10 @@ pub async fn fill(
         let rows = fetch_rows(pool, locale_id, &keys).await;
         // Render with a recorder on: a snippet template may call
         // `snippet_html` itself. No await until `take`.
+        let prefixes = (
+            crate::page_url::install_url_prefix(url_prefix),
+            crate::page_url::install_site_prefix(site_prefix),
+        );
         let recorder = record();
         for key in std::mem::take(&mut keys) {
             let out = rows
@@ -161,6 +180,7 @@ pub async fn fill(
             rendered.insert(key, out);
         }
         keys = recorder.take();
+        drop(prefixes);
     }
     let mut expanded: HashMap<Key, String> = HashMap::new();
     let mut budget = MAX_FILLED_BYTES;

@@ -17,12 +17,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rustango::core::Column as _;
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use rustango::sql::FetcherPool as _;
 use serde::Deserialize;
 
 use super::query as q;
-use crate::page::{Page, PageStatus};
+use crate::page::Page;
 use crate::page_type::{find_handler, PageTypeHandler};
 use crate::page_type_model::PageType;
 
@@ -108,7 +108,7 @@ pub struct DetailQuery {
 
 /// `GET /api/v2/pages/`
 pub async fn list(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -130,6 +130,9 @@ pub async fn list(
 /// resolved once so the count, the window and the in-memory fallback all
 /// read the same rows.
 struct PageScope {
+    /// One instant for every query of the request, so the count and the
+    /// window agree about which pages are public.
+    now: chrono::DateTime<chrono::Utc>,
     /// `?translation_of=` keeps the legacy locale-variant rows every
     /// other query drops.
     translation_of: Option<i64>,
@@ -157,10 +160,7 @@ impl PageScope {
     /// these but not the tag, locale or translation filters, which is the
     /// order the in-memory listing has always applied them in.
     fn base(&self) -> rustango::query::QuerySet<Page> {
-        let mut qs = Page::objects().where_(Page::status.is_in([
-            PageStatus::Published.as_str().to_owned(),
-            PageStatus::Archived.as_str().to_owned(),
-        ]));
+        let mut qs = Page::objects().where_(crate::page::public_at(self.now));
         if self.translation_of.is_none() {
             qs = qs.where_(Page::locale_variant_of.is_null());
         }
@@ -424,7 +424,7 @@ pub async fn list_inner(
         )
         .into_response());
     }
-    // Public means `published` **or** `archived` (`PageStatus::is_public`),
+    // Public means what the site serves right now (`page::public_at`),
     // matching the renderer, the sitemap, the tree, the child summaries
     // and the menu resolver — so `?id_in=` can re-fetch any page a menu
     // just named.
@@ -434,6 +434,7 @@ pub async fn list_inner(
     // `?translation_of=` exists precisely to list those rows, so it opts
     // out.
     let mut scope = PageScope {
+        now: chrono::Utc::now(),
         translation_of: qs.filters.translation_of,
         type_id: None,
         updated_since,
@@ -525,7 +526,7 @@ pub async fn list_inner(
         sql_order(&orderings)
     };
     let mut fts_ordered = false;
-    let (window, total_count): (Vec<Page>, usize) = if scope.matches_nothing && fast.is_some() {
+    let (mut window, total_count): (Vec<Page>, usize) = if scope.matches_nothing && fast.is_some() {
         (Vec::new(), 0)
     } else if let Some(order) = fast {
         use rustango::sql::CounterPool as _;
@@ -561,6 +562,8 @@ pub async fn list_inner(
         if !access.is_unrestricted() {
             pages.retain(|p| access.can_view(&p.path, p.page_type_id));
         }
+        // Before the search and the title order, which both read it.
+        crate::page::refresh_alias_titles(pool, &access, &mut pages).await?;
 
         // ----- search ---------------------------------------------------
         // #408 — relevance-ranked search. An installed external backend
@@ -670,6 +673,7 @@ pub async fn list_inner(
     };
 
     // ----- serialize ----------------------------------------------------
+    crate::page::refresh_alias_titles(pool, &access, &mut window).await?;
     let type_names = page_type_names(pool).await?;
     let mut items = Vec::with_capacity(window.len());
     for p in &window {
@@ -695,7 +699,7 @@ pub async fn list_inner(
 
 /// `GET /api/v2/pages/{id}/`
 pub async fn detail(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -709,7 +713,7 @@ pub async fn detail(
     let allow_draft = qs
         .preview_token
         .as_deref()
-        .zip(rustango::tenancy::TenantSlug::of(&tenant.org))
+        .zip(rustango::core::tenant::TenantSlug::of(&tenant.org))
         .and_then(|(t, org)| crate::preview_token::verify(&org, t, chrono::Utc::now().timestamp()))
         == Some(id);
     match detail_inner(
@@ -736,7 +740,7 @@ pub async fn detail(
 /// restrictions are enforced by the detail endpoint the client follows
 /// to (`find` itself doesn't pre-check them).
 pub async fn find(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -792,7 +796,7 @@ fn carried_query(raw: Option<&str>) -> String {
 }
 
 async fn find_inner(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     viewer: Option<&rustango::tenancy::auth::User>,
     html_path: &str,
     carry: &str,
@@ -815,15 +819,11 @@ async fn find_inner(
             .fetch(pool)
             .await?;
     }
-    // `is_public()`, not `Published`: `list`, `tree` and `detail` all
-    // serve archived pages, and the tree hands out a `detail_url` for
-    // one. Matching on `Published` alone left `find` as the single
-    // endpoint that 404'd a page the rest of the API was happy to
-    // return — the same contradiction archived pages already caused on
-    // `detail`, one endpoint over.
+    // The rule `list`, `tree` and `detail` use, archived pages included.
+    let now = chrono::Utc::now();
     let hit = rows
         .into_iter()
-        .find(|p| PageStatus::str_is_public(&p.status));
+        .find(|p| crate::resolver::visible_now(p, now));
 
     // #members — a gated page must be indistinguishable from a missing
     // one. Redirecting for one and 404-ing for the other turned this
@@ -866,7 +866,7 @@ async fn find_inner(
 }
 
 async fn detail_inner(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     viewer: Option<&rustango::tenancy::auth::User>,
     headers: &HeaderMap,
     id: i64,
@@ -878,13 +878,14 @@ async fn detail_inner(
     let Some(page) = lookup_page(pool, id).await? else {
         return Ok(crate::api::error::ApiError::not_found("page").into_response());
     };
-    // Public means `published` **or** `archived` — the same
-    // `PageStatus::is_public` test the renderer and sitemap use. Serving
+    // The renderer's own test, dates included: a page past its `expire_at`
+    // is gone here too, whether or not the sweep has run. Serving
     // only `published` here made `detail` 404 pages that `tree` and
     // `children` list *and* hand out a `detail_url` for, so every
     // archived node advertised a dead link. Drafts still 404 unless a
     // valid preview token unlocked them (#430).
-    let is_public = PageStatus::str_is_public(&page.status);
+    // An alias is served only while its source is.
+    let is_public = crate::resolver::served_now(pool, &page, chrono::Utc::now()).await?;
     if !is_public && !allow_draft {
         return Ok(crate::api::error::ApiError::not_found("page").into_response());
     }
@@ -909,8 +910,7 @@ async fn detail_inner(
     }
 
     // #75 — an alias serves the source's content under its own URL. The
-    // gating above ran against the alias row (its own restrictions), and
-    // only the *content* is borrowed. Without this, detail returned the
+    // gating above covered the alias row and its source. Without this, detail returned the
     // stale title copied at creation, no `extension` and no `builder`,
     // while `tree` and the renderer all showed the source's live content.
     let mut alias_owned = None;
@@ -975,7 +975,7 @@ async fn visible_title(
 ) -> Option<String> {
     let matches: Vec<Page> = Page::objects()
         .where_(Page::title.eq(title.to_owned()))
-        .where_(Page::status.eq(PageStatus::Published.as_str().to_owned()))
+        .where_(crate::page::public_at(chrono::Utc::now()))
         .fetch(pool)
         .await
         .ok()?;
@@ -1135,7 +1135,8 @@ pub async fn detail_object_with_type(
     }
 
     if let Some(lid) = locale_id {
-        localize_detail_object(pool, id, type_name, lid, &mut obj, compiled_schema.as_ref()).await;
+        localize_detail_object(pool, id, content_id, type_name, lid, &mut obj, compiled_schema.as_ref())
+            .await;
     }
 
     // Direct children, so a client can walk the site from any page without
@@ -1185,17 +1186,11 @@ async fn child_summaries(
         return Vec::new();
     }
 
-    // Match the public renderer, not `list`: `archived` still resolves to
-    // a real URL (`PageStatus::is_public`), so omitting it would advertise
-    // fewer children than the site actually serves.
-    let statuses = [
-        PageStatus::Published.as_str().to_owned(),
-        PageStatus::Archived.as_str().to_owned(),
-    ];
     let mut rows: Vec<Page> = match Page::objects()
         .where_(Page::path.like(crate::tree::descendants_like(&page.path)))
         .where_(Page::depth.is_in([page.depth + 1, page.depth + 2]))
-        .where_(Page::status.is_in(statuses))
+        // What the site serves now, archived pages included.
+        .where_(crate::page::public_at(chrono::Utc::now()))
         .order_by(&[("path", false)])
         .fetch(pool)
         .await
@@ -1220,21 +1215,14 @@ async fn child_summaries(
 
     // #members — drop what the viewer may not see, before anything is
     // counted, so `has_children` never advertises a gated subtree either.
-    let triples: Vec<(i64, String, i64)> = rows
-        .iter()
-        .map(|p| {
-            (
-                p.id.get().copied().unwrap_or_default(),
-                p.path.clone(),
-                p.page_type_id,
-            )
-        })
-        .collect();
-    let denied = crate::view_restriction::denied_page_ids(pool, viewer, &triples).await;
+    let access = crate::view_restriction::access_context(pool, viewer).await;
+    rows.retain(|p| access.can_view(&p.path, p.page_type_id));
+    let lent = crate::page::refresh_alias_titles(pool, &access, &mut rows)
+        .await
+        .unwrap_or_default();
 
     let visible: Vec<&Page> = rows
         .iter()
-        .filter(|p| !denied.contains(&p.id.get().copied().unwrap_or_default()))
         // Legacy per-locale variant trees are not children of this page in
         // any sense a client cares about (#275) — `feed` and the tree
         // endpoint drop them too.
@@ -1262,7 +1250,11 @@ async fn child_summaries(
     // Localized titles for the whole set in one query, never per child.
     let translations = match locale_id {
         Some(lid) => {
-            let ids: Vec<i64> = children.iter().filter_map(|p| p.id.get().copied()).collect();
+            let ids: Vec<i64> = children
+                .iter()
+                .filter_map(|p| p.id.get().copied())
+                .map(|id| lent.get(&id).copied().unwrap_or(id))
+                .collect();
             crate::translation::fetch_for_pages(pool, &ids, lid)
                 .await
                 .unwrap_or_default()
@@ -1276,7 +1268,7 @@ async fn child_summaries(
         .map(|p| {
             let id = p.id.get().copied().unwrap_or_default();
             let title = translations
-                .get(&id)
+                .get(lent.get(&id).unwrap_or(&id))
                 .and_then(|m| m.get("title"))
                 .filter(|s| !s.is_empty())
                 .cloned()
@@ -1350,23 +1342,33 @@ fn decode_stream_fields(ext: &mut serde_json::Value, names: &[String]) {
 /// * **page-builder leaves** keyed `builder.<path>` —
 ///   [`crate::page_builder::values::apply_builder_translations`].
 ///
+/// `content_id` is `page_id`, or an alias's source: the alias shows the
+/// source's content, so it shows the source's translations of it.
+///
 /// One `fetch_for_pages` query feeds all three. Missing or empty overrides
 /// leave canonical content in place, so a partially-translated page degrades
 /// per field rather than blanking.
 async fn localize_detail_object(
     pool: &rustango::sql::Pool,
     page_id: i64,
+    content_id: i64,
     type_name: &str,
     locale_id: i64,
     obj: &mut serde_json::Map<String, serde_json::Value>,
     compiled: Option<&crate::page_builder::compile::CompiledSchema>,
 ) {
-    let by_page = crate::translation::fetch_for_pages(pool, &[page_id], locale_id)
+    let mut by_page = crate::translation::fetch_for_pages(pool, &[content_id], locale_id)
         .await
         .unwrap_or_default();
-    let Some(here) = by_page.get(&page_id) else {
+    let Some(here) = by_page.get(&content_id).cloned() else {
         return; // nothing translated for this page in this locale
     };
+    let here = &here;
+    // The overlay matches rows by id: the object carries the alias's own,
+    // its `extension` the source's.
+    if page_id != content_id {
+        by_page.insert(page_id, here.clone());
+    }
 
     let mut value = serde_json::Value::Object(std::mem::take(obj));
     crate::translation::overlay_translations(&mut value, &by_page);
@@ -1376,7 +1378,7 @@ async fn localize_detail_object(
     // string happens to parse as a JSON array — that heuristic corrupts a
     // prose field whose text is something like "[1,2]".
     if let Some(h) = find_handler(type_name) {
-        let stream_fields = stream_field_names(h.as_ref(), pool, page_id).await;
+        let stream_fields = stream_field_names(h.as_ref(), pool, content_id).await;
         if let Some(ext) = value.get_mut("extension") {
             // A whole-body translation row puts the stream back as a JSON
             // string; decode it so the per-leaf overrides below can apply.

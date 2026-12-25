@@ -33,7 +33,7 @@ pub use webhook::WebhookChannel;
 /// [`DeliverError::Transient`].
 pub(crate) async fn client_for(
     url: &str,
-) -> Result<rustango::http_client::HttpClient, super::DeliverError> {
+) -> Result<rustango::http::http_client::HttpClient, super::DeliverError> {
     use super::DeliverError;
     let parsed = reqwest::Url::parse(url.trim())
         .map_err(|e| DeliverError::Permanent(format!("invalid URL: {e}")))?;
@@ -48,7 +48,7 @@ pub(crate) async fn client_for(
         .to_owned();
     let port = parsed.port_or_known_default().unwrap_or(443);
     let addrs: Vec<std::net::SocketAddr> =
-        rustango::__private_runtime::tokio::net::lookup_host((host.as_str(), port))
+        tokio::net::lookup_host((host.as_str(), port))
             .await
             .map_err(|e| DeliverError::Transient(format!("resolve {host}: {e}")))?
             .collect();
@@ -64,13 +64,14 @@ pub(crate) async fn client_for(
     let Some(pinned) = addrs.first().copied() else {
         return Err(DeliverError::Transient(format!("{host} resolved to no address")));
     };
-    let client = reqwest::Client::builder()
+    let client = rustango::http::reqwest::client_builder()
         .timeout(std::time::Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .resolve(&host, pinned)
         .build()
         .map_err(|e| DeliverError::Permanent(format!("HTTP client unavailable: {e}")))?;
-    Ok(rustango::http_client::HttpClient::from_reqwest(client))
+    use rustango::http::reqwest::FromReqwest as _;
+    Ok(rustango::http::http_client::HttpClient::from_reqwest(client))
 }
 
 /// Whether `ip` is a public destination: not loopback, private, link-local,

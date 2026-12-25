@@ -4,10 +4,16 @@
 {% block content %}
 <div class="rcms-fb-topbar">
   <div class="rcms-fb-topbar-left">
+    {% if deleted %}
+    <a href="/cms-admin/forms" class="rcms-btn rcms-btn-outlined rcms-btn-small">
+      <span class="material-symbols-rounded sm">arrow_back</span> {{ "Forms" | translate(locale=LANG) }}
+    </a>
+    {% else %}
     <a href="{{ build_url }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">
       <span class="material-symbols-rounded sm">arrow_back</span> {{ "Builder" | translate(locale=LANG) }}
     </a>
-    <h1 class="rcms-fb-form-title">{{ "Submissions:" | translate(locale=LANG) }} {{ form_title }}</h1>
+    {% endif %}
+    <h2 class="rcms-fb-form-title">{{ "Submissions:" | translate(locale=LANG) }} {{ form_title }}</h2>
   </div>
   <div class="rcms-fb-topbar-right">
     <a href="{{ csv_url }}" class="rcms-btn rcms-btn-outlined">
@@ -18,7 +24,7 @@
 
 <p class="rcms-hint rcms-mt-0">
   <strong>{{ total }}</strong> submission{{ total | pluralize }}.
-  {{ "Columns mirror the current form fields; fields removed since a submission show blank." | translate(locale=LANG) }}
+  {{ "Columns are the form's current fields, then any removed since that were answered." | translate(locale=LANG) }}
 </p>
 
 {% if total == 0 %}

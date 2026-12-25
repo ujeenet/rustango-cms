@@ -20,7 +20,7 @@ Register it **explicitly**, and before the public router in your own reading
 order: the public router ends in a catch-all that renders the CMS 404 page, so
 a host that skips this merge answers every `/api/v2/…` request with HTML.
 
-### Authenticating a member
+## Authenticating a member
 
 The member session is an `HttpOnly; SameSite=Lax` cookie, and Lax cookies
 are **not sent on cross-site fetches** — so a SPA on another origin cannot
@@ -39,8 +39,8 @@ Then send `Authorization: Bearer <token>` on any read endpoint.
 
 The token is **not a new credential format**: it is the same signed value
 the cookie carries, so it inherits the same expiry, the same tenant
-binding, and the same rule that changing a password invalidates
-outstanding sessions. Only the transport differs.
+binding, and the same rules that end sessions: a changed password, a
+sign-out everywhere, a deactivated account. Only the transport differs.
 
 An invalid or absent token means *anonymous*, never an error — these
 endpoints serve anonymous callers by design, and a stale token must not
@@ -57,7 +57,7 @@ checking the password.
 Precedence, when more than one is present: member cookie, then bearer
 token, then admin session.
 
-### Cross-origin
+## Cross-origin
 
 **CORS is off unless you turn it on.** Enabling it makes every endpoint
 readable by any page a browser will load, so it stays an explicit act:
@@ -81,7 +81,7 @@ without this a cross-origin SPA could not read the `ETag` it is supposed
 to send back in `If-None-Match` — conditional requests would be dead on
 arrival for browser clients specifically.
 
-### Trailing slash
+## Trailing slash
 
 Both forms work: `/api/v2/pages` and `/api/v2/pages/` are the same route.
 
@@ -89,8 +89,9 @@ Both forms work: `/api/v2/pages` and `/api/v2/pages/` are the same route.
 
 | | Served |
 | --- | --- |
-| Page status | `published` **and** `archived` |
+| Page status | `published` **and** `archived`, by the page's dates: one past its expiry is gone at that moment, one past its go-live time is there, whether or not the schedule sweep has run |
 | Error pages | excluded from `children`, the tree, menus and the sitemap; listed by `pages/` like any page |
+| Aliases | listed under their own URL, with the source page's current title and its translations |
 | Legacy locale variants | excluded (except under `?translation_of=`) |
 | View-restricted pages | excluded unless the caller may see them |
 
@@ -203,7 +204,8 @@ The list item, plus:
 A draft and a missing id both answer `404`. A
 view-restricted page answers `401`, `403` or `password_required` — see
 [Errors](#errors). An alias serves its source page's content under its own
-id and URL; the alias's own restrictions apply.
+id and URL. The restrictions of both apply, and while the source is not public
+the alias is a `404`.
 
 ## `GET /api/v2/images/`
 
@@ -688,7 +690,8 @@ enumerate what the caller may not read.
 ## Polling for changes
 
 `?updated_since=2026-01-02T15:04:05Z` on any list endpoint returns only
-rows touched at or after that instant. RFC 3339; a value that doesn't
+rows touched at or after that instant; saving a page's translation touches
+the page. RFC 3339; a value that doesn't
 parse is a `400` rather than a silent full result, since ignoring it would
 tell a client nothing had changed since a timestamp the server never
 applied.

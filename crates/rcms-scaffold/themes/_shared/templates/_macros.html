@@ -1,5 +1,5 @@
 {#- A card for a child page: cover, kicker line, title and summary. -#}
-{% macro card(p, summary="", kicker="") %}
+{% component ui.card(p, summary="", kicker="") %}
 <a class="card" href="{{ p.url_path }}">
   <div class="card__media">
     {%- if p.builder and p.builder.cover %}
@@ -12,16 +12,16 @@
     {%- if summary %}<p>{{ summary }}</p>{% endif %}
   </div>
 </a>
-{% endmacro card %}
+{% endcomponent ui.card %}
 
 {#- A date field (YYYY-MM-DD) as "November 3, 2026"; nothing when empty. -#}
-{% macro date(value) %}{% if value %}{{ value | date(format="%B %-d, %Y") }}{% endif %}{% endmacro date %}
+{% component ui.date(value) %}{% if value %}{{ value | format_date(format="%B %-d, %Y") }}{% endif %}{% endcomponent ui.date %}
 
 {#- A button link for a content block, shown only with both a label and a
     link the `safe_href` filter accepts: a site path (/contact) or an
     http(s), mailto or tel address; anything else (javascript:, …) is
     dropped. -#}
-{% macro button(label, url, class="button") %}
+{% component ui.button(label, url, class="button") %}
 {%- set href = url | default(value="") | safe_href -%}
 {%- if label and href %}<a class="{{ class }}" href="{{ href }}">{{ label }}</a>{% endif -%}
-{% endmacro button %}
+{% endcomponent ui.button %}

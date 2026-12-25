@@ -15,7 +15,7 @@
 //! tenant numbers its pages from 1, so a token must verify only on the
 //! tenant that minted it, and not on a later tenant reusing its slug.
 
-use rustango::tenancy::TenantSlug;
+use rustango::core::tenant::TenantSlug;
 
 /// Mint a preview token for `page_id` that expires at `expires_unix`
 /// (UNIX seconds).

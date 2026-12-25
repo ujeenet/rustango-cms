@@ -10,7 +10,7 @@ recommended dev / prod patterns.
 | Surface | Behaviour |
 |---|---|
 | `#[rustango::main]` attribute | Calls `tracing_subscriber::fmt().with_env_filter(EnvFilter::try_from_default_env().unwrap_or("info,sqlx=warn")).try_init()` before the tokio runtime starts. `try_init` is no-op if a subscriber is already installed (tests). |
-| `rustango::access_log::AccessLogLayer` | One INFO line per HTTP request — method, path, status, duration. Wired in tang-cms's `main.rs` via `.access_log(AccessLogLayer::default())`. |
+| `rustango::middleware::access_log::AccessLogLayer` | One INFO line per HTTP request — method, path, status, duration. `rustango::manage::Cli` adds it for you; `[logging] access_log = false` turns it off. |
 | `tracing::warn!` / `error!` / `info!` call sites in rustango-cms | Emit through the auto-installed subscriber. Each carries a `target = "rustango_cms::<module>"` so per-module filtering works (catalog below). |
 
 ## Setting the filter
@@ -48,7 +48,7 @@ Every target below corresponds to a Rust module in
 | `rustango_cms::children_filtered` | Tera `children_filtered()` Tera fn — bad arg shapes |
 | `rustango_cms::forms` | `register_form_field_kind!` + form submission failures |
 | `rustango_cms::hooks` | Plugin hooks — registration drift, panicked callbacks |
-| `rustango_cms::migrations` | Per-tenant migration runs |
+| `rustango_cms::migrations` | Writing the CMS migration files at start-up |
 | `rustango_cms::page_log` | Audit-log write failures |
 | `rustango_cms::page_subscription` | Publish-notify email send failures |
 | `rustango_cms::page_url` | URL reverse / build helpers — passed bad ids |
@@ -96,7 +96,7 @@ rustango code runs and the macro's `try_init` becomes a no-op.
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let _ = dotenvy::dotenv();
+    rustango::env::load_dotenv();
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn"));
     if std::env::var("RUSTANGO_LOG_FORMAT").as_deref() == Ok("json") {

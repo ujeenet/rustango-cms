@@ -13,13 +13,13 @@
 //! Live page URLs take precedence — a redirect from `/about` is
 //! ignored if a published page at `/about` exists.
 //!
-//! Per-request rendering uses [`rustango::redirects::build_redirect_response`]
+//! Per-request rendering uses [`rustango::http::redirects::build_redirect_response`]
 //! so the `Location` header preserves any query string the visitor
 //! arrived with (`/old?ref=ad → /new?ref=ad`).
 //!
 //! ## Migration
 //!
-//! Re-run `cargo run --example cms_demo -- makemigrations` after
+//! Re-run `cargo run --example cms_demo -- dbmigrate make` after
 //! pulling this module so the framework generates the JSON file for
 //! `cms_redirect`. The Model derive registers the table via
 //! `inventory`; without the migration file the runtime DB schema
@@ -60,7 +60,7 @@ pub struct Redirect {
     /// framework's [`build_redirect_response`] copies the value
     /// verbatim into the `Location` header.
     ///
-    /// [`build_redirect_response`]: rustango::redirects::build_redirect_response
+    /// [`build_redirect_response`]: rustango::http::redirects::build_redirect_response
     #[rustango(max_length = 1024)]
     pub to_path: String,
 
@@ -157,7 +157,7 @@ pub async fn ensure_columns(pool: &rustango::sql::Pool) -> Result<(), rustango::
         last_hit_at,
     ];
     for stmt in cols {
-        if let Err(e) = rustango::sql::raw_execute_pool(pool, stmt, Vec::new()).await {
+        if let Err(e) = rustango::sql::raw_execute_pool(stmt, Vec::new(), pool).await {
             let msg = e.to_string().to_ascii_lowercase();
             // sqlite: "duplicate column name"; mysql: "Duplicate column
             // name"; postgres: "already exists".
@@ -186,10 +186,10 @@ async fn repair_pg_last_hit_at(pool: &rustango::sql::Pool) -> Result<(), rustang
         .map_err(rustango::sql::ExecError::from)?;
         if data_type.as_deref() == Some("timestamp without time zone") {
             rustango::sql::raw_execute_pool(
-                pool,
                 "ALTER TABLE cms_redirect ALTER COLUMN last_hit_at TYPE TIMESTAMPTZ \
                  USING last_hit_at AT TIME ZONE 'UTC'",
                 Vec::new(),
+                pool,
             )
             .await?;
         }
@@ -204,19 +204,47 @@ async fn repair_pg_last_hit_at(pool: &rustango::sql::Pool) -> Result<(), rustang
 ///
 /// `path` should be the request URI's path component (no query
 /// string, no host). The lookup is exact-match — trailing-slash
-/// variance is intentional.
+/// variance is intentional — on the path as sent or percent-decoded.
 pub async fn find_for_path(
     pool: &rustango::sql::Pool,
     path: &str,
 ) -> Result<Option<Redirect>, rustango::sql::ExecError> {
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
+    let mut forms = vec![path.to_owned()];
+    forms.extend(percent_decoded(path));
     let rows: Vec<Redirect> = Redirect::objects()
-        .where_(Redirect::from_path.eq(path.to_owned()))
+        .where_(Redirect::from_path.is_in(forms))
         .where_(Redirect::is_active.eq(true))
         .fetch(pool)
         .await?;
-    Ok(rows.into_iter().next())
+    let exact = rows.iter().position(|r| r.from_path == path).unwrap_or(0);
+    Ok(rows.into_iter().nth(exact))
+}
+
+/// `path` as an editor types it: browsers send `/café` as `/caf%C3%A9`.
+/// `None` when nothing is encoded, or it doesn't decode to UTF-8.
+fn percent_decoded(path: &str) -> Option<String> {
+    if !path.contains('%') {
+        return None;
+    }
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |at: usize| bytes.get(at).and_then(|b| char::from(*b).to_digit(16));
+        match (bytes[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(hi), Some(lo)) => {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+            }
+            (b, ..) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// The active `overrides_live` rules for this tenant. Consulted by the
@@ -256,7 +284,7 @@ pub async fn override_rules_cached(
     cache: &rustango::cache::BoxedCache,
     ttl: Option<std::time::Duration>,
 ) -> Vec<Redirect> {
-    let json = rustango::cache_fragment::cached_render(
+    let json = rustango::cache::fragment::cached_render(
         cache.as_ref(),
         &rules_key(tenant_slug, "overrides"),
         ttl,
@@ -283,10 +311,11 @@ pub async fn resolve_destination(pool: &rustango::sql::Pool, r: &Redirect) -> St
             .first(pool)
             .await
             .ok()
-            .flatten()
-            .filter(|p| crate::resolver::visible_now(p, chrono::Utc::now()));
+            .flatten();
         if let Some(p) = page {
-            return p.url_path;
+            if crate::resolver::served_now(pool, &p, chrono::Utc::now()).await.unwrap_or(false) {
+                return p.url_path;
+            }
         }
         tracing::warn!(
             redirect_id = r.id.get().copied().unwrap_or_default(),
@@ -360,6 +389,36 @@ pub fn redirect_loops(from: &str, to: &str) -> bool {
     match_wildcard(from, &dest).is_some() || match_wildcard(from, &format!("{}/", norm(&dest))).is_some()
 }
 
+/// A pattern typed with accents or spaces, as browsers send it. Encoding the
+/// pattern rather than decoding the path keeps the capture as it was sent.
+fn percent_encoded(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    for b in pattern.bytes() {
+        if b.is_ascii_graphic() && !matches!(b, b'"' | b'<' | b'>' | b'`' | b'{' | b'}') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    upper_escapes(&out)
+}
+
+/// `path` with its `%c3` escapes written `%C3`: the two are equivalent.
+fn upper_escapes(path: &str) -> String {
+    let mut left = 0;
+    path.chars()
+        .map(|c| {
+            if c == '%' {
+                left = 2;
+            } else if left > 0 {
+                left -= 1;
+                return c.to_ascii_uppercase();
+            }
+            c
+        })
+        .collect()
+}
+
 /// Most-specific wildcard rule matching `path` from a candidate set:
 /// the longest pre-`*` prefix wins (so `/docs/0.44/*` beats `/docs/*`);
 /// ties break to the lowest id for determinism. Returns the rule + its
@@ -370,7 +429,9 @@ fn best_wildcard_match<'a>(rules: &'a [Redirect], path: &str) -> Option<(&'a Red
         if !is_wildcard(&r.from_path) {
             continue;
         }
-        let Some(cap) = match_wildcard(&r.from_path, path) else {
+        let Some(cap) = match_wildcard(&r.from_path, path)
+            .or_else(|| match_wildcard(&percent_encoded(&r.from_path), &upper_escapes(path)))
+        else {
             continue;
         };
         let prefix_len = r.from_path.find('*').unwrap_or(0);
@@ -431,7 +492,7 @@ pub async fn wildcard_rules_cached(
     cache: &rustango::cache::BoxedCache,
     ttl: Option<std::time::Duration>,
 ) -> Vec<Redirect> {
-    let json = rustango::cache_fragment::cached_render(
+    let json = rustango::cache::fragment::cached_render(
         cache.as_ref(),
         &rules_key(tenant_slug, "wildcards"),
         ttl,
@@ -444,58 +505,55 @@ pub async fn wildcard_rules_cached(
     serde_json::from_str(&json).unwrap_or_default()
 }
 
-fn build_response(to: String, permanent: bool, query: Option<&str>) -> axum::response::Response {
-    rustango::redirects::build_redirect_response(
-        &rustango::redirects::RedirectRule { to, permanent },
-        query,
-    )
-}
-
-/// Serve an `overrides_live` rule for `path` if one exists (exact match
-/// first, then most-specific wildcard). Called by the public router
-/// before page resolution; returns `None` on the (overwhelmingly
-/// common) no-rule path. Uses the router's fragment cache when
+/// The site's `overrides_live` rules. Uses the router's fragment cache when
 /// available so cache-warm page views cost zero queries.
-pub(crate) async fn serve_override(
-    tenant: &rustango::extractors::Tenant,
+pub(crate) async fn overrides(
+    tenant: &rustango::tenancy::extractors::TenantScope,
     cache: Option<(&rustango::cache::BoxedCache, std::time::Duration)>,
-    path: &str,
-    query: Option<&str>,
-) -> Option<axum::response::Response> {
-    let rules = match cache {
+) -> Vec<Redirect> {
+    match cache {
         Some((c, ttl)) => override_rules_cached(&tenant.org.slug, tenant.pool(), c, Some(ttl)).await,
         None => override_rules(tenant.pool()).await.unwrap_or_default(),
-    };
+    }
+}
+
+/// The rule of [`overrides`] for `path` and where it leads: an exact match
+/// first, then the most specific wildcard. Called by the public router
+/// before page resolution.
+pub(crate) async fn find_override(
+    pool: &rustango::sql::Pool,
+    rules: &[Redirect],
+    path: &str,
+) -> Option<(Redirect, String)> {
+    if rules.is_empty() {
+        return None;
+    }
+    let decoded = percent_decoded(path);
     // Exact override beats a pattern override at the same path.
     let (rule, capture): (Redirect, Option<String>) = if let Some(r) = rules
         .iter()
-        .find(|r| !is_wildcard(&r.from_path) && r.from_path == path)
+        .find(|r| {
+            !is_wildcard(&r.from_path) && (r.from_path == path || decoded.as_deref() == Some(r.from_path.as_str()))
+        })
     {
         (r.clone(), None)
     } else {
-        let (r, cap) = best_wildcard_match(&rules, path)?;
+        let (r, cap) = best_wildcard_match(rules, path)?;
         (r.clone(), Some(cap))
     };
-    let to = destination_for(tenant.pool(), &rule, capture.as_deref()).await;
-    let resp = build_response(to, rule.is_permanent, query);
-    record_hit(
-        tenant.pool(),
-        &tenant.org.slug,
-        rule.id.get().copied().unwrap_or_default(),
-    );
-    Some(resp)
+    let to = destination_for(pool, &rule, capture.as_deref()).await;
+    Some((rule, to))
 }
 
-/// Serve a wildcard rule for `path` on the 404 fallthrough (no exact
+/// The wildcard rule for `path`, and where it leads, on the 404 fallthrough (no exact
 /// rule, no live page matched). Non-override wildcards behave like
 /// exact non-override rules — they only fill in for URLs with no live
-/// page. Returns the built response on a match.
-pub(crate) async fn serve_wildcard(
-    tenant: &rustango::extractors::Tenant,
+/// page.
+pub(crate) async fn find_wildcard(
+    tenant: &rustango::tenancy::extractors::TenantScope,
     cache: Option<(&rustango::cache::BoxedCache, std::time::Duration)>,
     path: &str,
-    query: Option<&str>,
-) -> Option<axum::response::Response> {
+) -> Option<(Redirect, String)> {
     let rules = match cache {
         Some((c, ttl)) => wildcard_rules_cached(&tenant.org.slug, tenant.pool(), c, Some(ttl)).await,
         None => wildcard_rules(tenant.pool()).await.unwrap_or_default(),
@@ -503,13 +561,7 @@ pub(crate) async fn serve_wildcard(
     let (rule, capture) = best_wildcard_match(&rules, path)?;
     let rule = rule.clone();
     let to = destination_for(tenant.pool(), &rule, Some(&capture)).await;
-    let resp = build_response(to, rule.is_permanent, query);
-    record_hit(
-        tenant.pool(),
-        &tenant.org.slug,
-        rule.id.get().copied().unwrap_or_default(),
-    );
-    Some(resp)
+    Some((rule, to))
 }
 
 /// After a rename (a slug change), keep every old address working: for
@@ -518,9 +570,8 @@ pub(crate) async fn serve_wildcard(
 /// moves). A rule that already starts at the old path is re-pointed and
 /// re-enabled instead of duplicated. Runs in the rename's transaction.
 ///
-/// The paths are the pages' `url_path`s — the public path on a
-/// single-site tenant (a hostname-mapped site strips its root prefix
-/// from public URLs, which these rules don't).
+/// The paths are the pages' `url_path`s; the router translates them for a
+/// hostname-mapped site, whose public URLs leave out its root's prefix.
 ///
 /// # Errors
 /// Driver / query failures.
@@ -534,6 +585,16 @@ pub(crate) async fn record_renames_tx(
         if old.is_empty() || old == new {
             continue;
         }
+        // Renamed back: a rule from the page's own address to itself would
+        // loop with the new one as soon as the page is not served.
+        let own: Vec<Redirect> = Redirect::objects()
+            .where_(Redirect::from_path.eq(new.clone()))
+            .where_(Redirect::to_page_id.eq(Some(*page_id)))
+            .fetch_tx(tx)
+            .await?;
+        for rule in own {
+            rule.delete_tx(tx).await?;
+        }
         let existing = Redirect::objects()
             .where_(Redirect::from_path.eq(old.clone()))
             .fetch_tx(tx)
@@ -545,7 +606,7 @@ pub(crate) async fn record_renames_tx(
             from_path: old.clone(),
             to_path: String::new(),
             is_permanent: true,
-            note: "Automatic: the page was renamed.".to_owned(),
+            note: "Automatic: the page was renamed or moved.".to_owned(),
             hit_count: 0,
             overrides_live: false,
             from_page_id: None,
@@ -622,12 +683,12 @@ pub async fn disable_for_page(
     Ok(disabled)
 }
 
-/// Convert a [`Redirect`] row into the framework's [`RedirectRule`](rustango::redirects::RedirectRule)
-/// shape so [`rustango::redirects::build_redirect_response`] can
+/// Convert a [`Redirect`] row into the framework's [`RedirectRule`](rustango::http::redirects::RedirectRule)
+/// shape so [`rustango::http::redirects::build_redirect_response`] can
 /// produce the 301/302.
 #[must_use]
-pub fn to_rule(r: &Redirect) -> rustango::redirects::RedirectRule {
-    rustango::redirects::RedirectRule {
+pub fn to_rule(r: &Redirect) -> rustango::http::redirects::RedirectRule {
+    rustango::http::redirects::RedirectRule {
         to: r.to_path.clone(),
         permanent: r.is_permanent,
     }
@@ -707,7 +768,7 @@ pub(crate) fn record_hit(pool: &rustango::sql::Pool, tenant_slug: &str, redirect
     if due {
         let pool = pool.clone();
         let slug = tenant_slug.to_owned();
-        rustango::__private_runtime::tokio::spawn(async move {
+        tokio::spawn(async move {
             flush_tenant(&pool, &slug).await;
         });
     }
@@ -762,7 +823,7 @@ pub(crate) async fn flush_tenant(pool: &rustango::sql::Pool, tenant_slug: &str) 
             ts_bind,
             rustango::core::SqlValue::I64(id),
         ];
-        if let Err(e) = rustango::sql::raw_execute_pool(pool, &sql, binds).await {
+        if let Err(e) = rustango::sql::raw_execute_pool(&sql, binds, pool).await {
             tracing::warn!(redirect_id = id, error = %e, "redirect hit flush failed");
         }
     }
@@ -917,7 +978,7 @@ mod tests {
                 schema,
             );
             for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                     .await
                     .expect("ddl");
             }
@@ -1078,7 +1139,6 @@ mod tests {
     async fn ensure_columns_upgrades_old_table() {
         let pool = Pool::connect("sqlite::memory:").await.expect("pool");
         rustango::sql::raw_execute_pool(
-            &pool,
             "CREATE TABLE cms_redirect (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 from_path VARCHAR(510) NOT NULL UNIQUE,
@@ -1090,6 +1150,7 @@ mod tests {
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
             )",
             Vec::new(),
+            &pool,
         )
         .await
         .expect("old-shape table");
@@ -1118,6 +1179,22 @@ mod tests {
                 .is_none(),
             "disabled rules must never serve"
         );
+    }
+
+    #[tokio::test]
+    async fn find_for_path_matches_a_typed_accent_and_prefers_the_path_as_sent() {
+        let pool = mem_pool().await;
+        mk_redirect("/café", "/typed").insert(&pool).await.expect("typed");
+        let hit = |path: &'static str| {
+            let pool = pool.clone();
+            async move { find_for_path(&pool, path).await.expect("q").map(|r| r.to_path) }
+        };
+        assert_eq!(hit("/caf%C3%A9").await.as_deref(), Some("/typed"));
+        mk_redirect("/caf%C3%A9", "/encoded").insert(&pool).await.expect("encoded");
+        assert_eq!(hit("/caf%C3%A9").await.as_deref(), Some("/encoded"));
+        // Not UTF-8, or not an escape: no match and no panic.
+        assert_eq!(percent_decoded("/%FF"), None);
+        assert_eq!(percent_decoded("/100%").as_deref(), Some("/100%"));
     }
 
     #[tokio::test]
@@ -1358,7 +1435,7 @@ mod pg_tests {
             .expect("set RCMS_TEST_PG_URL to a throwaway Postgres database to run this");
         let schema = format!("rcms_test_redirect_{}", std::process::id());
         let admin = sqlx::PgPool::connect(&url).await.expect("connect");
-        sqlx::query(&format!("CREATE SCHEMA {schema}")).execute(&admin).await.expect("schema");
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}"))).execute(&admin).await.expect("schema");
         let sep = if url.contains('?') { '&' } else { '?' };
         let pool = rustango::sql::Pool::connect(&format!(
             "{url}{sep}options=-c%20search_path%3D{schema}"
@@ -1395,7 +1472,7 @@ mod pg_tests {
         .await
         .expect("type");
         let found = super::find_for_path(&pool, "/a").await;
-        sqlx::query(&format!("DROP SCHEMA {schema} CASCADE")).execute(&admin).await.expect("drop");
+        sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE"))).execute(&admin).await.expect("drop");
 
         assert_eq!(data_type, "timestamp with time zone");
         let row = found.expect("a hit row decodes").expect("row");

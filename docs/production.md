@@ -10,7 +10,7 @@
 
 - The site runs on your computer. If not, start with [Getting started](getting-started.md).
 - You have a server with a reverse proxy that can do HTTPS (nginx, Caddy, a cloud load balancer…).
-- You chose a database. **PostgreSQL** is the default and the one to use in production: full-text search and schema-per-tenant mode are PostgreSQL-only. MySQL 8+ and SQLite work too.
+- You chose a database. **PostgreSQL** is the default and the one to use in production: full-text search and schema-per-tenant mode are PostgreSQL-only. MySQL 8.0.16+ and SQLite work too.
 
 ## 1. Build and copy
 
@@ -24,15 +24,16 @@ cargo build --release --no-default-features --features postgres   # PostgreSQL
 
 A project made with `rcms new` 0.3 or later builds SQLite by default; older ones build PostgreSQL by default.
 
-On the server, put three things in one folder:
+On the server, put these in one folder:
 
 | Copy | Why |
 |---|---|
 | the binary from `target/release/` | the site |
 | `templates/` | your public templates (read at start-up) |
-| `migrations/` | the schema history the `migrate` command applies |
+| `cms/` | the CMS migrations `dbmigrate apply` runs |
+| `migrations/` | your own migrations, if you have any |
 
-A project made with `rcms new` finds the last two through `RCMS_SITE_DIR`. Set it to that folder; without it the binary looks in the folder it was **built** in.
+A project made with `rcms new` finds the last three through `RCMS_SITE_DIR`. Set it to that folder; without it the binary looks in the folder it was **built** in.
 
 ## 2. Secrets
 
@@ -40,9 +41,10 @@ Set these on the server, never in the repository. Each one must stay the same ac
 
 | Variable | What it protects | Without it |
 |---|---|---|
-| `RUSTANGO_ENV=prod` | turns on secure cookies, and makes a missing session secret stop the boot | cookies work over plain http, which is wrong in production |
+| `RUSTANGO_ENV=prod` | makes a missing session secret stop the start, and picks the `prod` settings files. Cookies are `Secure` on every value but `dev` and `test` | the site starts with no session secret, and reads `config/dev_settings.toml` if you have one. Never use `dev` on a server: its cookies work over plain HTTP |
 | `RUSTANGO_SESSION_SECRET` | the login sessions of editors and members. Base64 of 32 bytes or more: `openssl rand -base64 32` | with `RUSTANGO_ENV=prod` the site does not start; otherwise a key file in `./var/` is used |
-| `RUSTANGO_SECRET_KEY` | encrypts secrets stored in the database (form email recipients, single sign-on client secrets) | email notifications can't be saved; the admin says so |
+| `RUSTANGO_SECRET_KEY` | encrypts secrets stored in the database (form email recipients, single sign-on client secrets) | with `RUSTANGO_ENV=prod` the site does not start; otherwise email notifications can't be saved, and the admin says so. 32 random bytes or more: `openssl rand -base64 48` |
+| `RUSTANGO_TENANT_ROLE_SECRET` | PostgreSQL only: the database login of each site. Base64 of 32 bytes: `openssl rand -base64 32` | with `RUSTANGO_ENV=prod`, sites with a schema of their own can't be created or opened |
 | `RCMS_SECRET_KEY` | preview links, password-reset links, private-page grants, the admin's messages | the CMS generates a key once into `./var/.rustango_cms_signing.key` |
 | `RCMS_RENDITION_SIGNING_KEY` | requires a signature (`?s=…`) on every image URL, so nobody can ask the server for sizes the site didn't render | image URLs the site renders are still signed (with a key derived from `RCMS_SECRET_KEY`) and always served; unsigned ones — the ones API clients build — are served, but a visitor who isn't signed in can create at most 128 sizes of one image that way (`RCMS_RENDITION_MAX_UNSIGNED`) |
 
@@ -61,10 +63,18 @@ Point `DATABASE_URL` at the **registry** database — the one that lists your te
 On **every** deploy, before the new binary serves traffic:
 
 ```sh
-./yoursite migrate          # the registry first, then every tenant
+./yoursite dbmigrate apply   # the registry first, then every tenant
 ```
 
-The CMS adds its own new migration files to `migrations/` at start-up, but it never **applies** migrations by itself. Run `makemigrations` on your computer when you change a page type made in code, and commit the files it writes.
+The CMS writes its own migration files to `cms/migrations/` at start-up. Commit them, and do not edit them. Run `dbmigrate make` on your computer when you change a page type made in code, and commit the files it writes to `migrations/`.
+
+A site made before Rustango-CMS 0.6 still runs migrations engine v1: use `migrate` and `makemigrations` there until you switch it, as [UPGRADING](https://github.com/ujeenet/rustango-cms/blob/main/UPGRADING.md) shows. MariaDB sites stay on engine v1.
+
+**Connections.** On PostgreSQL with one schema per site, each site gets 3 connections by default. A busy site then waits for the database while most of the CPU is idle. Set `RCMS_DB_CONNECTIONS_PER_SITE=16` to change that; in our test on 12 cores, pages that are not cached were served about twice as fast.
+
+The server keeps pools for up to 16 sites at once, each with one more connection than you set, plus about 10 for the registry. Keep that total under PostgreSQL's `max_connections` (100 by default): with 16 connections, that is room for 5 busy sites on one server. The server warns at start-up when the total could go over. A site with a database of its own gets 16 connections by default, and the same variable changes it.
+
+In a project not made with `rcms new`, or made before this version, add `.with_tenant_pools(rustango_cms::tenant_pools::from_env())` to `Cli::new()` in `main.rs`; without it the variable does nothing.
 
 **Backups.** There is no backup command. Back up:
 
@@ -103,7 +113,7 @@ rustango::manage::Cli::new()
 
 Under a prefix, a site has no `robots.txt` of its own: crawlers only read the one at the domain root.
 
-Let the site listen on `127.0.0.1` and put the proxy in front. A minimal nginx site:
+The proxy must serve the site over HTTPS: browsers drop the login cookies on plain HTTP. Let the site listen on `127.0.0.1` and put the proxy in front. A minimal nginx site:
 
 ```nginx
 server {
@@ -127,7 +137,16 @@ server {
 }
 ```
 
-`Host` must reach the site unchanged: it is how a request finds its tenant. Don't add `X-Frame-Options: DENY` at the proxy: the editor shows its preview in a frame of the same site, and the CMS already sends `SAMEORIGIN` on those pages.
+`Host` must reach the site unchanged: it is how a request finds its tenant.
+
+Name your proxy to the site as well:
+
+```sh
+RCMS_TRUSTED_PROXIES=127.0.0.1     # addresses or networks, separated by commas
+```
+
+The site then reads the visitor's address from the proxy's `X-Forwarded-For`. Without it every visitor seems to have the address of the proxy, and one person's wrong passwords keep everybody from signing in.
+ Don't add `X-Frame-Options: DENY` at the proxy: the editor shows its preview in a frame of the same site, and the CMS already sends `SAMEORIGIN` on those pages.
 
 ## 5. Media
 
@@ -156,7 +175,7 @@ let cache: rustango::cache::BoxedCache = /* a shared cache, e.g. rustango's Redi
 let public = rustango_cms::PublicRouter::new(tera).cached(cache.clone(), std::time::Duration::from_secs(300));
 ```
 
-Signed-in visitors are never served from the cache. When an editor publishes, the CMS removes the page — give the admin and the scheduler the **same** cache:
+Signed-in visitors are never served from the cache. When an editor publishes, or changes who can see a page, the CMS removes the page — give the admin and the scheduler the **same** cache:
 
 ```rust
 let purge = std::sync::Arc::new(
@@ -198,7 +217,7 @@ After the first fill, every save updates the index. The admin's own search stays
 
 ## 8. The scheduler
 
-Scheduled publishing and taking pages down need `spawn_schedule_sweeper` (see section 6; projects made with `rcms new` call it every 60 seconds). Without it, visitors still see the right pages, but listings, feeds, the cache and the search index only catch up when an editor opens the page list. It is safe to run on every server: each change is made once.
+Scheduled publishing and taking pages down need `spawn_schedule_sweeper` (see section 6; projects made with `rcms new` call it every 60 seconds). Without it, visitors still see the right pages, but listings, the cache and the search index only catch up when an editor opens the page list. It is safe to run on every server: each change is made once.
 
 ## 9. Email
 
@@ -217,16 +236,16 @@ Everything above works with more than one server if:
 - every server has the **same** secrets (section 2) — or shares `./var/.rustango_cms_signing.key`,
 - media is on S3 (section 5), not on one server's disk,
 - the page cache is shared (Redis, …), not in memory,
-- `migrate` runs once per deploy, not once per server,
-- login rate limits are counted per server: limit logins at the proxy too, or give the framework a shared store (`check --deploy` explains how).
+- `dbmigrate apply` runs once per deploy, not once per server,
+- failed sign-ins are counted in the registry database, so every server knows them. `rustango_cms::shared_cache::install()` in `main.rs` does this; to count them in Redis, call `rustango::cache::configure_shared` before it.
 
 ## All settings
 
 | Variable | Section |
 |---|---|
-| `DATABASE_URL` | 3 |
-| `RUSTANGO_ENV`, `RUSTANGO_SESSION_SECRET`, `RUSTANGO_SECRET_KEY`, `RCMS_SECRET_KEY`, `RCMS_RENDITION_SIGNING_KEY` | 2 |
-| `RUSTANGO_BIND`, `RUSTANGO_APEX_DOMAIN`, `RCMS_SITE_HOST_SUFFIXES` | 4 |
+| `DATABASE_URL`, `RCMS_DB_CONNECTIONS_PER_SITE` | 3 |
+| `RUSTANGO_ENV`, `RUSTANGO_SESSION_SECRET`, `RUSTANGO_SECRET_KEY`, `RUSTANGO_TENANT_ROLE_SECRET`, `RCMS_SECRET_KEY`, `RCMS_RENDITION_SIGNING_KEY` | 2 |
+| `RUSTANGO_BIND`, `RUSTANGO_APEX_DOMAIN`, `RCMS_SITE_HOST_SUFFIXES`, `RCMS_TRUSTED_PROXIES` | 4 |
 | `RCMS_MEDIA_BACKEND`, `RCMS_S3_*`, `RCMS_MEDIA_TENANT_BUCKETS`, `RCMS_MEDIA_TENANT_CDNS`, `RCMS_MEDIA_CDN_BASE` | 5 |
 | `RCMS_API_CORS_ORIGINS` | [Headless JSON API](api.md) |
 | `RCMS_DEFAULT_TIMEZONE`, `RCMS_DEFAULT_ADMIN_LOCALE` | the admin's time zone and language for users who chose none |

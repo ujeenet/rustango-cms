@@ -84,7 +84,7 @@ The shop wants to sell the white bowl as a salad bowl. Changing its address is s
 
 Now open the old address, `/shop/white-serving-bowl`. The browser goes to `/shop/white-salad-bowl` by itself.
 
-Go to **Redirects** in the menu on the left. The CMS added a rule: from the old address to the page, **301 PERMANENT**, with the note *Automatic: the page was renamed.* The chain icon means the rule follows the page — if you rename it again, the rule still points to the right place.
+Go to **Redirects** in the menu on the left. The CMS added a rule: from the old address to the page, **301 PERMANENT**, with the note *Automatic: the page was renamed or moved.* The chain icon means the rule follows the page — if you rename it again, the rule still points to the right place. Moving a page under another page adds the same kind of rule, for the page and for each public page below it.
 
 ![The Redirects list with the automatic rule from /shop/white-serving-bowl to /shop/white-salad-bowl](img/shop/seo-06.png)
 

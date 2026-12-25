@@ -26,9 +26,11 @@
 use std::sync::Arc;
 
 use rustango::core::Column as _;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::{Tenant, TenantScope};
 use rustango::sql::Pool;
-use rustango::tenancy::{Org, TenantPools, TenantPoolsConfig};
+use rustango::core::tenant::Org;
+use rustango::sql::sqlx::Postgres;
+use rustango::tenancy::{TenantPools, TenantPoolsConfig};
 
 use rustango_cms::tree_ops::NewPage;
 use rustango_cms::{Page, PageType};
@@ -50,8 +52,8 @@ struct Harness {
 impl Harness {
     /// A fresh tenant bound to its own acquired connection — one per
     /// concurrent task (each task needs an independent `&Tenant`).
-    async fn tenant(&self) -> Tenant {
-        Tenant::for_test_pools(self.org.clone(), &self.pools).await.expect("tenant")
+    async fn tenant(&self) -> TenantScope {
+        Tenant::<Postgres>::for_test_pools(self.org.clone(), &self.pools).await.expect("tenant").into()
     }
 }
 
@@ -67,7 +69,7 @@ async fn setup() -> Harness {
     };
 
     let registry = Pool::connect(&registry_url).await.expect("registry pool");
-    let pg_tenant = rustango::sql::sqlx::postgres::PgPoolOptions::new()
+    let pg_tenant = rustango::sql::PgPoolOptions::new()
         .max_connections(N as u32 + 8)
         .connect(&tenant_url)
         .await
@@ -86,7 +88,7 @@ async fn setup() -> Harness {
         "RCMS_TEST_TENANT_URL points at `{db}`; this test deletes every page, so it only runs \
          against a database whose name contains `test`"
     );
-    rustango::sql::raw_execute_pool(&tenant_pool, "DELETE FROM cms_page", vec![])
+    rustango::sql::raw_execute_pool("DELETE FROM cms_page", vec![], &tenant_pool)
         .await
         .expect("clear cms_page");
 
@@ -106,10 +108,9 @@ async fn setup() -> Harness {
         .expect("the `demo` tenant must exist in the registry");
 
     let pg = registry.as_postgres().expect("PG registry pool").clone();
-    let pools = Arc::new(TenantPools::new(pg).config(TenantPoolsConfig {
-        database_pool_max_connections: N as u32 + 8,
-        ..Default::default()
-    }));
+    let mut config = TenantPoolsConfig::default();
+    config.database_pool_max_connections = N as u32 + 8;
+    let pools = Arc::new(TenantPools::new(pg).config(config));
 
     Harness {
         pools,
@@ -153,7 +154,7 @@ async fn concurrent_create_child_assigns_distinct_sort_orders() {
         let org = h.org.clone();
         let type_id = h.type_id;
         handles.push(tokio::spawn(async move {
-            let t = Tenant::for_test_pools(org, &pools).await.expect("tenant");
+            let t: TenantScope = Tenant::<Postgres>::for_test_pools(org, &pools).await.expect("tenant").into();
             barrier.wait().await;
             Page::create_child(
                 &t,
@@ -196,7 +197,7 @@ async fn concurrent_create_root_assigns_distinct_sort_orders() {
         let type_id = h.type_id;
         let barrier = Arc::clone(&barrier);
         handles.push(tokio::spawn(async move {
-            let t = Tenant::for_test_pools(org, &pools).await.expect("tenant");
+            let t: TenantScope = Tenant::<Postgres>::for_test_pools(org, &pools).await.expect("tenant").into();
             barrier.wait().await;
             Page::create_root(&t, NewPage::new(type_id, format!("r{i}"), format!("r{i}")))
                 .await
@@ -246,7 +247,7 @@ async fn concurrent_move_to_same_parent_assigns_distinct_sort_orders() {
         let parent = parent.clone();
         let barrier = Arc::clone(&barrier);
         handles.push(tokio::spawn(async move {
-            let t = Tenant::for_test_pools(org, &pools).await.expect("tenant");
+            let t: TenantScope = Tenant::<Postgres>::for_test_pools(org, &pools).await.expect("tenant").into();
             barrier.wait().await;
             src.move_to(&t, Some(&parent)).await.expect("move_to");
             src.sort_order

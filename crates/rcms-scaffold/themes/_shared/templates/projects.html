@@ -1,5 +1,4 @@
 {% extends "_base.html" %}
-{% import "_macros.html" as m %}
 {% block content %}
 <div class="wrap">
   <header class="page-head">
@@ -8,7 +7,7 @@
   </header>
   <div class="cards">
     {%- for project in children %}
-    {{ m::card(p=project, summary=project.builder.summary | default(value=""), kicker=project.builder.client | default(value="")) }}
+    {{ <ui.card p={project} summary={project.builder.summary | default(value="")} kicker={project.builder.client | default(value="")} /> }}
     {%- endfor %}
   </div>
 </div>

@@ -30,6 +30,7 @@
 use chrono::{DateTime, Utc};
 use rustango::sql::Auto;
 use rustango::Model;
+use rustango::prelude::*;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------
@@ -673,7 +674,7 @@ async fn claim_task(
         .set("decided_by", SqlValue::from(decided_by))
         .set("decided_at", SqlValue::from(Utc::now()))
         .set("comment", SqlValue::from(comment.to_owned()))
-        .execute_pool(pool)
+        .execute(pool)
         .await?;
     Ok(changed > 0)
 }

@@ -8,7 +8,7 @@
 //! → Themes. The templates are yours in `templates/`.
 
 use rustango::sql::Pool;
-use rustango::tenancy::Org;
+use rustango::core::tenant::Org;
 use rustango_cms::seed::{SeedError, SeedFuture};
 use rustango_cms::widget::{Widget, WidgetKind};
 

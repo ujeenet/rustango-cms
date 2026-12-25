@@ -434,6 +434,16 @@ pub async fn editor_groups(
     Ok((groups, json))
 }
 
+/// Every category id of a page, whatever its taxonomy, in chooser order.
+pub(crate) async fn ids_for_page(pool: &Pool, page_id: i64) -> Result<Vec<i64>, rustango::sql::ExecError> {
+    let rows = PageCategory::objects()
+        .where_(PageCategory::page_id.eq(page_id))
+        .order_by(&[("taxonomy_id", false), ("sort_order", false), ("id", false)])
+        .fetch(pool)
+        .await?;
+    Ok(rows.into_iter().map(|r| r.category_id).collect())
+}
+
 /// The page editor's category field name.
 pub const FORM_KEY: &str = "categories";
 
@@ -486,14 +496,14 @@ mod prefetch_tests {
         ] {
             let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
             for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
             }
         }
         for sql in [
             "INSERT INTO cms_page_type (id, app_label, type_name, verbose_name, default_template, is_creatable, allowed_parent_types) VALUES (1, 'cms', 'P', 'P', 'p.html', 1, '[]')",
             "INSERT INTO cms_page (id, page_type_id, title, slug, path, depth, sort_order, status, seo_title, seo_description) VALUES (1, 1, 'A', 'a', '0001/', 1, 0, 'published', '', ''), (2, 1, 'B', 'b', '0002/', 1, 0, 'published', '', '')",
         ] {
-            rustango::sql::raw_execute_pool(&pool, sql, Vec::new()).await.expect("row");
+            rustango::sql::raw_execute_pool(sql, Vec::new(), &pool).await.expect("row");
         }
         crate::category::upsert_taxonomy(&pool, &crate::category::CategoryTaxonomy).await.expect("taxonomy");
         let tax = crate::category::find_taxonomy(&pool, "category").await.expect("q").expect("row");
@@ -529,19 +539,19 @@ mod prefetch_tests {
         // #862 — in another language, a translated name replaces the
         // original; an untranslated one keeps it.
         rustango::sql::raw_execute_pool(
-            &pool,
             "INSERT INTO cms_locale (id, code, name, is_default, active, sort_order) VALUES (2, 'fr', 'Français', 0, 1, 1)",
             Vec::new(),
+            &pool,
         )
         .await
         .expect("locale");
         rustango::sql::raw_execute_pool(
-            &pool,
             &format!(
                 "INSERT INTO cms_category_translation (category_id, locale_id, field_path, value, updated_at) VALUES ({}, 2, 'name', 'Assiettes', '2026-01-01T00:00:00Z')",
                 ids[1]
             ),
             Vec::new(),
+            &pool,
         )
         .await
         .expect("translation");

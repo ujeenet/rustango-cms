@@ -17,7 +17,7 @@ async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new())
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool)
             .await
             .expect("ddl");
     }
@@ -69,7 +69,7 @@ async fn pages_can_be_created_after_ids_pass_65535() {
 
     // Stand in for a long-lived tenant: move the root to id 69 999 so the
     // next insert is handed 70 000, past the old 4-hex-digit ceiling.
-    rustango::sql::raw_execute_pool(&pool, "UPDATE cms_page SET id = 69999 WHERE id = 1", Vec::new())
+    rustango::sql::raw_execute_pool("UPDATE cms_page SET id = 69999 WHERE id = 1", Vec::new(), &pool)
         .await
         .expect("advance id");
     let root = Page::objects()

@@ -1,0 +1,68 @@
+# Table des matières de la documentation (français).
+#
+# Mirrors docs/index.toml: same sections in the same order, same file
+# names, so the site maps pages 1:1. Change both together.
+
+version = "0.1"
+
+[[section]]
+title = "Premiers pas"
+slug = "premiers-pas"
+pages = ["cms-overview.md", "getting-started.md"]
+
+[[section]]
+title = "Pour les éditeurs"
+slug = "editeurs"
+pages = [
+    "admin-find-your-way.md",
+    "admin-first-page.md",
+    "admin-live-preview.md",
+]
+
+[[section]]
+title = "Thèmes"
+slug = "themes"
+pages = ["themes.md"]
+
+[[section]]
+title = "Construire une boutique de céramique"
+slug = "boutique"
+pages = [
+    "shop-overview.md",
+    "shop-brand.md",
+    "shop-photos.md",
+    "shop-home-page.md",
+    "shop-product-type.md",
+    "shop-categories.md",
+    "shop-shop-page.md",
+    "shop-products.md",
+    "shop-menu.md",
+    "shop-reusable-text.md",
+    "shop-order-form.md",
+    "shop-seo.md",
+    "shop-second-language.md",
+    "shop-members-area.md",
+    "shop-team.md",
+    "shop-sale.md",
+    "shop-ai-agent.md",
+    "shop-dev-templates.md",
+    "shop-dev-helper-traits.md",
+    "shop-dev-admin-screens.md",
+    "shop-dev-headless.md",
+    "shop-dev-headless-preview.md",
+]
+
+[[section]]
+title = "Mise en production"
+slug = "production"
+pages = ["production.md"]
+
+[[section]]
+title = "API headless"
+slug = "api"
+pages = ["api.md"]
+
+[[section]]
+title = "Modèles par locataire"
+slug = "modeles-par-locataire"
+pages = ["tenant-templates.md"]

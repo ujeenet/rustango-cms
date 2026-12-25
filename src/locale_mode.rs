@@ -8,6 +8,9 @@
 //! - `/es/about`       → recognized only when mode includes Path
 //! - `/about?lang=es`  → recognized only when mode includes Query
 //!
+//! In `Path` mode `?lang=` is still read when it names the default
+//! locale: that is how the language switcher leaves a remembered one.
+//!
 //! In `PathOrQuery` mode, an explicit `?lang=` wins over the path
 //! prefix — the query parameter is read as an explicit override
 //! (handy for testing) and the path prefix becomes the default
@@ -19,9 +22,6 @@
 //! precedence is: explicit query > explicit path > Accept-Language >
 //! default.
 
-use rustango::core::Column as _;
-
-use crate::locale::Locale;
 
 /// Locale-resolution strategy for [`crate::router`](mod@crate::router) builders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -114,10 +114,9 @@ pub fn locale_cookie_value(cookie_header: Option<&str>) -> Option<String> {
 /// explicit choice always wins; the header is a fallback for
 /// first-visit/unlinked requests.
 ///
-/// At most two DB queries, both conditional: the path-segment lookup
-/// (only in path mode when the first segment looks like a code) and the
-/// active-locale list for `Accept-Language` matching (only when no
-/// explicit locale was given AND a header is present).
+/// A code from the query or the cookie that no active locale has is
+/// ignored. The active locales are read once per page view, and only when
+/// one of the four sources names something to look up.
 pub async fn resolve_request_locale(
     pool: &rustango::sql::Pool,
     mode: LocaleMode,
@@ -126,10 +125,17 @@ pub async fn resolve_request_locale(
     cookie_code: Option<&str>,
     accept_language: Option<&str>,
 ) -> RequestLocale {
-    let query_code = if mode.reads_query() {
-        query.and_then(parse_lang_param)
-    } else {
-        None
+    // A code no active locale has is no choice at all: honouring it used
+    // to blank the path prefix and be remembered in the cookie for a year.
+    let query_code = match query.and_then(parse_lang_param) {
+        Some(asked) => active_locale(pool, &asked)
+            .await
+            // The language switcher links the default language as
+            // `?lang=<default>` in every mode: a bare path would leave the
+            // cookie's language in place.
+            .filter(|l| mode.reads_query() || l.is_default)
+            .map(|l| l.code),
+        None => None,
     };
 
     let (path_code, stripped_path) = if mode.reads_path() {
@@ -146,12 +152,13 @@ pub async fn resolve_request_locale(
     // choice always overrides it.
     let explicit_code = query_code.or(path_code);
     let explicit = explicit_code.is_some();
-    let code = if let Some(c) = explicit_code {
-        Some(c)
-    } else if let Some(c) = cookie_code.filter(|c| code_shaped(c)) {
-        Some(c.to_owned())
-    } else {
-        negotiate_accept_language(pool, accept_language).await
+    let remembered = match cookie_code.filter(|c| code_shaped(c)) {
+        Some(c) if !explicit => active_locale(pool, c).await.map(|l| l.code),
+        _ => None,
+    };
+    let code = match explicit_code.or(remembered) {
+        Some(c) => Some(c),
+        None => negotiate_accept_language(pool, accept_language).await,
     };
 
     RequestLocale {
@@ -159,6 +166,15 @@ pub async fn resolve_request_locale(
         stripped_path,
         explicit,
     }
+}
+
+/// The active locale `code` names, ignoring case (`?lang=FR`).
+async fn active_locale(pool: &rustango::sql::Pool, code: &str) -> Option<crate::locale::Locale> {
+    crate::request_memo::locales(pool)
+        .await
+        .ok()?
+        .into_iter()
+        .find(|l| l.active && l.code.eq_ignore_ascii_case(code))
 }
 
 /// Negotiate `Accept-Language` against the active `cms_locale.code`s.
@@ -169,17 +185,15 @@ async fn negotiate_accept_language(
     pool: &rustango::sql::Pool,
     header: Option<&str>,
 ) -> Option<String> {
-    use rustango::sql::FetcherPool as _;
     let prefs = parse_accept_language(header?);
     if prefs.is_empty() {
         return None;
     }
-    let active: Vec<String> = Locale::objects()
-        .where_(Locale::active.eq(true))
-        .fetch(pool)
+    let active: Vec<String> = crate::request_memo::locales(pool)
         .await
         .ok()?
         .into_iter()
+        .filter(|l| l.active)
         .map(|l| l.code)
         .collect();
     if active.is_empty() {
@@ -247,7 +261,6 @@ async fn try_strip_locale_segment(
     pool: &rustango::sql::Pool,
     path: &str,
 ) -> (Option<String>, String) {
-    use rustango::sql::FetcherPool as _;
     let trimmed = path.trim_start_matches('/');
     let mut iter = trimmed.splitn(2, '/');
     let head = iter.next().unwrap_or("");
@@ -257,14 +270,9 @@ async fn try_strip_locale_segment(
     {
         return (None, path.to_owned());
     }
-    let exists = Locale::objects()
-        .where_(Locale::code.eq(head.to_owned()))
-        .where_(Locale::active.eq(true))
-        .fetch(pool)
+    let exists = crate::request_memo::locales(pool)
         .await
-        .ok()
-        .and_then(|mut v| v.pop())
-        .is_some();
+        .is_ok_and(|all| all.iter().any(|l| l.active && l.code == head));
     if !exists {
         return (None, path.to_owned());
     }
@@ -344,6 +352,61 @@ mod tests {
         );
         assert!(parse_accept_language("").is_empty());
         assert!(parse_accept_language("*").is_empty());
+    }
+
+    /// `en` (default), `fr`, and `de` switched off.
+    #[cfg(feature = "sqlite")]
+    async fn pool_with_locales() -> rustango::sql::Pool {
+        use rustango::core::Model as _;
+        let pool = rustango::sql::Pool::connect("sqlite::memory:").await.expect("sqlite");
+        let ddl = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(
+            pool.dialect(),
+            &crate::locale::Locale::SCHEMA,
+        );
+        for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
+        }
+        for (i, code) in ["en", "fr", "de"].into_iter().enumerate() {
+            let mut row = crate::locale::Locale {
+                id: rustango::sql::Auto::Unset,
+                code: code.to_owned(),
+                name: code.to_owned(),
+                is_default: code == "en",
+                active: code != "de",
+                sort_order: i as i32,
+                created_at: rustango::sql::Auto::Unset,
+            };
+            row.insert(&pool).await.expect("insert");
+        }
+        pool
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn a_code_no_active_locale_has_is_no_choice() {
+        let pool = pool_with_locales().await;
+        for bad in ["lang=zz", "lang=de"] {
+            let r = resolve_request_locale(&pool, LocaleMode::PathOrQuery, "/fr/a", Some(bad), None, None).await;
+            assert_eq!(r.code.as_deref(), Some("fr"), "{bad}: the path still counts");
+            let r = resolve_request_locale(&pool, LocaleMode::Query, "/a", Some(bad), Some("zz"), Some("fr")).await;
+            assert_eq!((r.code.as_deref(), r.explicit), (Some("fr"), false), "{bad}");
+        }
+        let r = resolve_request_locale(&pool, LocaleMode::Query, "/a", Some("lang=FR"), None, None).await;
+        assert_eq!((r.code.as_deref(), r.explicit), (Some("fr"), true));
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn path_mode_reads_the_switchers_link_back_to_the_default() {
+        let pool = pool_with_locales().await;
+        let ask = |q: &'static str| {
+            let pool = pool.clone();
+            async move { resolve_request_locale(&pool, LocaleMode::Path, "/a", Some(q), Some("fr"), None).await }
+        };
+        let back = ask("lang=en").await;
+        assert_eq!((back.code.as_deref(), back.explicit), (Some("en"), true));
+        // Any other language keeps its own address in this mode.
+        assert_eq!(resolve_request_locale(&pool, LocaleMode::Path, "/a", Some("lang=fr"), None, None).await.code, None);
     }
 
     #[test]

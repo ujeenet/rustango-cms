@@ -31,7 +31,8 @@
      https://acme.example.com/login/sso/callback
      ```
      For local testing (HTTP is allowed on localhost):
-     `http://demo.localhost:PORT/login/sso/callback`
+     `http://demo.localhost:PORT/login/sso/callback`. Run the app with
+     `RUSTANGO_ENV=dev`, or the browser drops the login cookie.
    - Authorized JavaScript origins: not required (this is a server-side redirect
      flow).
 4. Click **Create** and copy the **Client ID** and **Client secret**.
@@ -70,8 +71,18 @@ The Google preset already knows the endpoints
 `prompt=consent`.
 
 > The `sso_*` columns are behind the `admin-sso` cargo feature. Make sure the
-> CMS binary is built with that feature on, and the AddColumn migration has been
-> applied, or the fields won't exist.
+> CMS binary is built with that feature on, and the migrations have been applied
+> (`dbmigrate apply`, or `migrate` on engine v1), or the fields won't exist.
+
+### Roles
+
+Single sign-on gives people only roles marked as *managed*. A role the CMS makes
+on a new site is marked. Mark a role from before the Rustango 0.95 upgrade once per
+site, if a provider's default role, role map or invitation names it:
+
+```bash
+./yoursite adopt-role demo Editor
+```
 
 ## 4. Test
 

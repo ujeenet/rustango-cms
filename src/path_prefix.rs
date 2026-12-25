@@ -1,21 +1,14 @@
 //! Sites served under a path on the main domain (`example.com/acme/`)
 //! rather than on a host of their own.
 //!
-//! The framework sends a path-prefix tenant's requests to the host app
-//! with the prefix still on the path (`/acme/about`), but every CMS route,
-//! page path and link is written from the site's root. [`serve`] wraps the
-//! host's router so a site works the same under a prefix:
-//!
-//! - on the way in, the prefix comes off the path (`/acme/about` is served
-//!   as `/about`). The framework finds the tenant again in every handler
-//!   from the request, which no longer shows the prefix, so the site is
-//!   named in a header the host's resolver reads ([`tenant_header`]);
-//!   a copy sent by the client is always dropped first;
-//! - on the way out, it goes back on: redirects, cookie paths, and the
-//!   root-relative addresses in HTML, CSS, JavaScript and JSON (links,
-//!   pictures, forms, and the admin's own `/cms-admin/…` calls). Absolute
-//!   addresses (sitemap, feeds, robots.txt) carry it through
-//!   [`PREFIX_HEADER`].
+//! The framework finds the site from the path and takes the prefix off
+//! before the host's routes run (`/acme/about` arrives as `/about`), but
+//! every CMS link, redirect and cookie is written from the site's root.
+//! [`serve`] wraps the host's router and puts the prefix back on the way
+//! out: redirects, cookie paths, and the root-relative addresses in HTML,
+//! CSS, JavaScript and JSON (links, pictures, forms, and the admin's own
+//! `/cms-admin/…` calls). Absolute addresses (sitemap, feeds, robots.txt)
+//! carry it through [`PREFIX_HEADER`].
 //!
 //! A host wires both halves:
 //!
@@ -28,18 +21,15 @@
 //!
 //! Sites on their own host pass through untouched.
 
-use std::convert::Infallible;
 use std::sync::LazyLock;
 
 use axum::body::Body;
-use axum::extract::FromRequestParts as _;
 use axum::http::{header, HeaderName, HeaderValue, Request, Response};
 use axum::Router;
 use regex::{Captures, Regex};
-use tower::ServiceExt as _;
+use rustango::core::tenant::TenantPathPrefix;
 
-/// Names the site a stripped request belongs to, for the framework's
-/// resolver. Set only by [`serve`].
+/// The header [`tenant_header`] reads. A copy sent by a client is dropped.
 pub const TENANT_HEADER: &str = "x-rcms-path-tenant";
 
 /// The prefix taken off the request (`/acme`). Set only by [`serve`];
@@ -49,11 +39,12 @@ pub const PREFIX_HEADER: &str = "x-rcms-path-prefix";
 /// Largest response body rewritten; a bigger one is sent as it is.
 const MAX_REWRITE: usize = 32 * 1024 * 1024;
 
-/// The resolver that finds a stripped request's site, for
-/// `Cli::tenant_header`.
+/// For `Cli::tenant_header`. It accepts no site: the framework finds a
+/// path's site by itself, and a client must not be able to name one. Kept so
+/// that a `main.rs` that calls it goes on working.
 #[must_use]
 pub fn tenant_header() -> rustango::tenancy::HeaderResolver {
-    rustango::tenancy::HeaderResolver::new(HeaderName::from_static(TENANT_HEADER))
+    rustango::tenancy::HeaderResolver::new(HeaderName::from_static(TENANT_HEADER)).allow_only(Vec::<String>::new())
 }
 
 /// The prefix [`serve`] took off this request, if any.
@@ -63,7 +54,8 @@ pub fn of(headers: &axum::http::HeaderMap) -> Option<&str> {
 }
 
 /// `path` as the site sees it: without the prefix [`serve`] took off this
-/// request. For addresses the browser reports (`location.pathname`).
+/// request. For addresses the browser reports (`location.pathname`, a
+/// `Referer`) and a `?next=`, which [`serve`] prefixed on the way out.
 #[must_use]
 pub fn site_path<'a>(headers: &axum::http::HeaderMap, path: &'a str) -> &'a str {
     match of(headers).and_then(|p| path.strip_prefix(p)) {
@@ -73,91 +65,31 @@ pub fn site_path<'a>(headers: &axum::http::HeaderMap, path: &'a str) -> &'a str 
     }
 }
 
-/// `router`, serving path-prefix sites from their prefix.
-///
-/// Its routes stay as they are, so merging other routes into it (the
-/// framework's admin and sign-in) works as before. A prefixed path matches
-/// none of them and reaches the fallback, which strips the prefix and asks
-/// `router` again.
+/// `router`, answering with the prefix on its addresses when the site is
+/// served under one.
 pub fn serve(router: Router) -> Router {
-    let inner = router.layer(axum::middleware::from_fn(drop_client_headers));
-    let again = inner.clone();
-    inner.fallback_service(tower::service_fn(move |req: Request<Body>| {
-        let router = again.clone();
-        async move { Ok::<_, Infallible>(handle(router, req).await) }
+    router.layer(axum::middleware::from_fn(|req: Request<Body>, next: axum::middleware::Next| {
+        let prefix = TenantPathPrefix::get(req.extensions()).map(|p| p.as_str().to_owned());
+        under(prefix, req, next)
     }))
 }
 
-/// Set on a request [`under_prefix`] stripped; a client can't send it.
-#[derive(Clone, Copy)]
-struct Stripped;
-
-/// Drop the private headers unless [`under_prefix`] set them.
-async fn drop_client_headers(mut req: Request<Body>, next: axum::middleware::Next) -> Response<Body> {
-    if req.extensions().get::<Stripped>().is_none() {
-        req.headers_mut().remove(TENANT_HEADER);
-        req.headers_mut().remove(PREFIX_HEADER);
-    }
-    next.run(req).await
-}
-
-async fn handle(router: Router, req: Request<Body>) -> Response<Body> {
-    let (mut parts, body) = req.into_parts();
-    // Only `serve` may name the site or the prefix.
-    parts.headers.remove(TENANT_HEADER);
-    parts.headers.remove(PREFIX_HEADER);
-    let prefix = match <rustango::extractors::Tenant>::from_request_parts(&mut parts, &()).await {
-        Ok(tenant) => tenant
-            .org
-            .path_prefix
-            .as_deref()
-            .map(|p| p.trim_end_matches('/'))
-            .filter(|p| !p.is_empty() && is_under(parts.uri.path(), p))
-            .map(|p| (p.to_owned(), tenant.org.slug.clone())),
-        Err(_) => None,
+/// Run `req`, whose path no longer shows `prefix`.
+async fn under(prefix: Option<String>, mut req: Request<Body>, next: axum::middleware::Next) -> Response<Body> {
+    // Only this function may name the prefix.
+    req.headers_mut().remove(TENANT_HEADER);
+    req.headers_mut().remove(PREFIX_HEADER);
+    let Some(prefix) = prefix.filter(|p| !p.is_empty()) else {
+        return next.run(req).await;
     };
-    let req = Request::from_parts(parts, body);
-    match prefix {
-        Some((prefix, slug)) => under_prefix(router, req, &prefix, &slug).await,
-        None => into_response(router.oneshot(req).await),
-    }
-}
-
-/// Serve `req` from the site's root, as site `slug` at `prefix`.
-async fn under_prefix(router: Router, req: Request<Body>, prefix: &str, slug: &str) -> Response<Body> {
-    let (mut parts, body) = req.into_parts();
-    let (Ok(slug), Ok(value)) = (HeaderValue::from_str(slug), HeaderValue::from_str(prefix)) else {
-        return into_response(router.oneshot(Request::from_parts(parts, body)).await);
+    let Ok(value) = HeaderValue::from_str(&prefix) else {
+        return next.run(req).await;
     };
-    parts.uri = strip(&parts.uri, prefix);
-    parts.headers.insert(TENANT_HEADER, slug);
-    parts.headers.insert(PREFIX_HEADER, value);
-    parts.extensions.insert(Stripped);
-    let resp = into_response(router.oneshot(Request::from_parts(parts, body)).await);
-    restore(resp, prefix).await
-}
-
-fn into_response(r: Result<Response<Body>, Infallible>) -> Response<Body> {
-    match r {
-        Ok(r) => r,
-        Err(e) => match e {},
-    }
-}
-
-/// Is `path` the prefix itself or below it?
-fn is_under(path: &str, prefix: &str) -> bool {
-    path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
-/// `uri` without `prefix` (`/acme/about?x` → `/about?x`, `/acme` → `/`).
-fn strip(uri: &axum::http::Uri, prefix: &str) -> axum::http::Uri {
-    let rest = uri.path().strip_prefix(prefix).unwrap_or(uri.path());
-    let path = if rest.is_empty() { "/" } else { rest };
-    let pq = match uri.query() {
-        Some(q) => format!("{path}?{q}"),
-        None => path.to_owned(),
-    };
-    pq.parse().unwrap_or_else(|_| uri.clone())
+    req.headers_mut().insert(PREFIX_HEADER, value);
+    // The page cache keys on this; a purge names the address without prefix.
+    let uri = req.uri().clone();
+    req.extensions_mut().insert(axum::extract::OriginalUri(uri));
+    restore(next.run(req).await, &prefix).await
 }
 
 /// The response with `prefix` put back on its addresses.
@@ -214,9 +146,9 @@ fn location(to: &str, prefix: &str) -> String {
         q.split('&')
             .map(|pair| match pair.split_once('=') {
                 Some(("next", v)) => {
-                    let decoded = rustango::url_codec::url_decode(v);
+                    let decoded = rustango::http::url_codec::url_decode(v);
                     if is_root_relative(&decoded) {
-                        format!("next={}", rustango::url_codec::url_encode(&format!("{prefix}{decoded}")))
+                        format!("next={}", rustango::http::url_codec::url_encode(&format!("{prefix}{decoded}")))
                     } else {
                         pair.to_owned()
                     }
@@ -323,17 +255,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_prefix_comes_off_the_request_path() {
-        let s = |u: &str| strip(&u.parse().unwrap(), "/acme").to_string();
-        assert_eq!(s("/acme"), "/");
-        assert_eq!(s("/acme/"), "/");
-        assert_eq!(s("/acme/about?x=1"), "/about?x=1");
-        assert!(is_under("/acme/x", "/acme"));
-        assert!(is_under("/acme", "/acme"));
-        assert!(!is_under("/acmeco/x", "/acme"));
-    }
-
-    #[test]
     fn html_addresses_get_the_prefix_once() {
         let html = r#"<a href="/">Home</a><a href='/about'>A</a><a href="//cdn.x/y">C</a><a href="https://x/y">X</a>
 <img src="/__media__/raw/5" srcset="/__media__/r/5-w400.webp 400w, /__media__/r/5-w800.webp 800w">
@@ -390,13 +311,25 @@ mod tests {
     /// What the host's router saw, as a page linking to its root.
     fn site() -> Router {
         use axum::routing::get;
-        let seen = |headers: axum::http::HeaderMap, uri: axum::http::Uri| async move {
-            let named = headers.get(TENANT_HEADER).map(|v| v.to_str().unwrap_or("").to_owned()).unwrap_or_default();
-            axum::response::Html(format!(r#"<p>{uri} {named}</p><a href="/about">About</a>"#))
+        let seen = |headers: axum::http::HeaderMap, original: axum::extract::OriginalUri, uri: axum::http::Uri| async move {
+            let named = [TENANT_HEADER, PREFIX_HEADER].map(|h| headers.get(h).map_or("-", |v| v.to_str().unwrap_or("?")).to_owned());
+            axum::response::Html(format!(r#"<p>{uri} {} {}</p><a href="/about">About</a>"#, original.0, named.join(" ")))
         };
         Router::new()
             .route("/about", get(seen))
             .route("/go", get(|| async { axum::response::Redirect::to("/login?next=%2Fcms-admin%2F") }))
+    }
+
+    /// `site` as the framework calls it for a site at `/acme`.
+    fn prefixed() -> Router {
+        site().layer(axum::middleware::from_fn(|req: Request<Body>, next: axum::middleware::Next| {
+            under(Some("/acme".to_owned()), req, next)
+        }))
+    }
+
+    async fn get_from(router: Router, req: axum::http::request::Builder) -> Response<Body> {
+        use tower::ServiceExt as _;
+        router.oneshot(req.body(Body::empty()).unwrap()).await.unwrap()
     }
 
     async fn body_of(resp: Response<Body>) -> String {
@@ -404,36 +337,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_prefixed_request_is_served_from_the_site_root() {
-        let req = Request::get("/acme/about?x=1").body(Body::empty()).unwrap();
-        let out = body_of(under_prefix(site(), req, "/acme", "acme").await).await;
-        assert!(out.contains("<p>/about?x=1 acme</p>"), "{out}");
+    async fn a_prefixed_site_answers_with_its_prefix() {
+        let req = Request::get("/about?x=1").extension(axum::extract::OriginalUri("/acme/about?x=1".parse().unwrap()));
+        let out = body_of(get_from(prefixed(), req).await).await;
+        // The page cache keys on the original address: it is the site's own.
+        assert!(out.contains("<p>/about?x=1 /about?x=1 - /acme</p>"), "{out}");
         assert!(out.contains(r#"href="/acme/about""#), "{out}");
 
-        let req = Request::get("/acme/go").body(Body::empty()).unwrap();
-        let resp = under_prefix(site(), req, "/acme", "acme").await;
+        let resp = get_from(prefixed(), Request::get("/go")).await;
         assert_eq!(resp.headers()[header::LOCATION], "/acme/login?next=%2Facme%2Fcms-admin%2F");
     }
 
     #[tokio::test]
-    async fn a_client_cannot_name_the_site() {
-        // No tenant here: the request passes through, minus the header.
-        let req = Request::get("/about").header(TENANT_HEADER, "other").body(Body::empty()).unwrap();
-        let out = body_of(handle(site(), req).await).await;
-        assert!(out.contains("<p>/about </p>"), "{out}");
+    async fn a_client_can_name_neither_site_nor_prefix() {
+        let req = Request::get("/about").header(TENANT_HEADER, "other").header(PREFIX_HEADER, "/x");
+        let out = body_of(get_from(serve(site()), req).await).await;
+        assert!(out.contains("<p>/about /about - -</p>"), "{out}");
         assert!(out.contains(r#"href="/about""#), "untouched: {out}");
-    }
-
-    #[tokio::test]
-    async fn the_host_routes_stay_and_ignore_a_client_header() {
-        // Matched directly, not through the fallback: still no header.
-        let req = Request::get("/about").header(TENANT_HEADER, "other").header(PREFIX_HEADER, "/x").body(Body::empty()).unwrap();
-        let out = body_of(into_response(serve(site()).oneshot(req).await)).await;
-        assert!(out.contains("<p>/about </p>"), "{out}");
-        // Routes merged in later don't collide with a catch-all.
+        // Routes merged in later work as before.
         let merged = serve(site()).merge(Router::new().route("/login", axum::routing::get(|| async { "login" })));
-        let req = Request::get("/login").body(Body::empty()).unwrap();
-        assert_eq!(body_of(into_response(merged.oneshot(req).await)).await, "login");
+        assert_eq!(body_of(get_from(merged, Request::get("/login")).await).await, "login");
     }
 
     #[test]

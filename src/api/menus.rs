@@ -18,7 +18,7 @@ use crate::api::query::{Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rustango::core::Column as _;
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use rustango::sql::FetcherPool as _;
 use rustango::tenancy::member_auth::CurrentMember;
 use serde::Deserialize;
@@ -57,7 +57,7 @@ pub struct MenuQuery {
 /// One query. It used to call `resolve_all_menus` and throw away every
 /// resolved tree, which made listing N menus cost `1 + 3N` queries to
 /// return `2N` strings.
-pub async fn list(tenant: Tenant, Query(q): Query<MenuQuery>) -> Response {
+pub async fn list(tenant: TenantScope, Query(q): Query<MenuQuery>) -> Response {
     match list_inner(tenant.pool(), &q).await {
         Ok(resp) => resp,
         Err(e) => {
@@ -107,7 +107,7 @@ pub async fn list_inner(
 /// `GET /api/v2/menus/{slug}/` — the resolved nested tree for one menu.
 /// Viewer-aware (#members): items the caller can't access are hidden.
 pub async fn detail(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     CurrentMember(member): CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -147,10 +147,7 @@ pub async fn detail_inner(
         Some(id) => {
             let found = crate::page::Page::objects()
                 .where_(crate::page::Page::id.eq(id))
-                .where_(crate::page::Page::status.is_in([
-                    crate::page::PageStatus::Published.as_str().to_owned(),
-                    crate::page::PageStatus::Archived.as_str().to_owned(),
-                ]))
+                .where_(crate::page::public_at(chrono::Utc::now()))
                 .first(pool)
                 .await?;
             match found {

@@ -94,7 +94,7 @@
                 </div>
             </div>
             <form method="post" action="{{ delete_url }}"
-                  onsubmit="return confirm('{{ "Delete this page type? This can't be undone." | translate(locale=LANG) }}');">
+                  onsubmit="return confirm({{ "Delete this page type? This can't be undone." | translate(locale=LANG) | json_encode() }});">
                 {{ csrf_token | csrf_input | safe }}
                 <button type="submit" class="rcms-btn rcms-btn-outlined rcms-text-error"
                     {% if not deletable %}disabled{% endif %}>

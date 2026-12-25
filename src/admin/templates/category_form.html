@@ -1,5 +1,4 @@
 {% extends "rcms_admin/_base.html" %}
-{% import "rcms_admin/_widget.html" as widget %}
 {% block title %}{% if mode == "new" %}{{ "New category" | translate(locale=LANG) }}{% else %}{{ "Edit category" | translate(locale=LANG) }}{% endif %} — {{ site_name | default(value="CMS Admin") }}{% endblock %}
 {% block heading %}{% if mode == "new" %}{{ "Add category" | translate(locale=LANG) }}{% else %}{{ "Edit category" | translate(locale=LANG) }}{% endif %}{% endblock %}
 
@@ -65,7 +64,7 @@
       class="rcms-card rcms-maxw-760">
     {{ csrf_token | csrf_input | safe }}
     {% for w in fields %}
-        {{ widget::render(w=w) }}
+        {{ <widget.render w={w} /> }}
     {% endfor %}
     <div class="rcms-form-actions">
         <a href="{{ url(name='rcms-admin:taxonomies:tree', slug=taxonomy_slug) }}" class="rcms-btn rcms-btn-text">{{ "Cancel" | translate(locale=LANG) }}</a>

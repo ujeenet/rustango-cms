@@ -1,5 +1,4 @@
 {% extends "_base.html" %}
-{% import "_macros.html" as m %}
 {% block content %}
 <article class="wrap">
   <header class="page-head measure">
@@ -7,7 +6,7 @@
     {%- if builder.excerpt %}<p class="page-head__intro">{{ builder.excerpt }}</p>{% endif %}
   </header>
   <div class="meta">
-    {%- if builder.published %}<span>{{ m::date(value=builder.published) }}</span>{% endif %}
+    {%- if builder.published %}<span>{{ <ui.date value={builder.published} /> }}</span>{% endif %}
     {%- if builder.author %}<span>by {{ builder.author }}</span>{% endif %}
   </div>
   {%- if builder.cover %}

@@ -82,10 +82,10 @@ pub struct PageType {
 
     /// JSON array of `type_name`s allowed as direct children.
     /// Symmetric with [`Self::allowed_parent_types`] — both lists
-    /// are checked at create / move time. Default `'[]'::jsonb`
+    /// are checked at create / move time. Default `'[]'`
     /// ("no restriction") so existing rows pre-dating slice 0003
     /// keep working.
-    #[rustango(default = "'[]'::jsonb")]
+    #[rustango(default = "'[]'")]
     pub allowed_child_types: serde_json::Value,
 
     /// Slug of the workflow pages of this type go through, chosen on the

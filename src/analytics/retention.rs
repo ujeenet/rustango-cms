@@ -40,7 +40,7 @@ pub async fn prune(pool: &rustango::sql::Pool, days: i64) -> Result<(), rustango
     // A typed bind on every dialect (#654): `created_at` is written by the
     // ORM, which SQLite stores as RFC3339 text, so a space-separated
     // cutoff compared lexically kept rows from the cutoff's own day.
-    rustango::sql::raw_execute_pool(pool, &sql, vec![SqlValue::DateTime(cutoff)]).await?;
+    rustango::sql::raw_execute_pool(&sql, vec![SqlValue::DateTime(cutoff)], pool).await?;
     Ok(())
 }
 

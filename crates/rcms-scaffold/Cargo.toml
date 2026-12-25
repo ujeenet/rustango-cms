@@ -1,6 +1,6 @@
 [package]
 name = "rcms-scaffold"
-version = "0.5.0"
+version = "0.6.0"
 description = "Create a new Rustango-CMS site: `rcms new <name>`"
 edition.workspace = true
 license.workspace = true
@@ -19,7 +19,7 @@ readme = "README.md"
 [package.metadata.rcms-scaffold]
 # The framework requirement generated projects use. Must match what
 # rustango-cms requires (a test compares it with the workspace manifest).
-rustango = "0.71"
+rustango = "0.99"
 
 [dependencies]
 # Expands a starter theme's `theme.json` (page-type names → definitions).

@@ -142,8 +142,8 @@
 
     {% for pair in extra_translations %}
     <div class="rcms-field">
-        <label>{{ pair.0 }} ({{ editing_locale.code }})</label>
-        <textarea name="tr__{{ pair.0 }}" rows="3">{{ pair.1 }}</textarea>
+        <label>{{ pair[0] }} ({{ editing_locale.code }})</label>
+        <textarea name="tr__{{ pair[0] }}" rows="3">{{ pair[1] }}</textarea>
     </div>
     {% endfor %}
 
@@ -194,7 +194,7 @@
                 <td><strong>#{{ rev.sequence }}</strong></td>
                 <td>
                     {% if rev.captured_at %}
-                        <time data-utc="{{ rev.captured_at | date(format='%+') }}">{{ rev.captured_at | naturaltime }}</time>
+                        <time data-utc="{{ rev.captured_at | format_date(format='%+') }}">{{ rev.captured_at | naturaltime }}</time>
                     {% else %}
                         <span class="rcms-hint">—</span>
                     {% endif %}

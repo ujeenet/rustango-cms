@@ -2,7 +2,7 @@
 #![cfg(feature = "sqlite")]
 
 use chrono::{Duration, Utc};
-use rustango::casts::Cast;
+use rustango::orm::casts::Cast;
 use rustango::core::{Column as _, Model as _};
 use rustango::sql::{Auto, FetcherPool as _, Pool};
 
@@ -15,7 +15,7 @@ async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new())
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool)
             .await
             .expect("ddl");
     }

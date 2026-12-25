@@ -20,12 +20,17 @@
 
   // ---- state -----------------------------------------------------------
   var state = [];
+  // Nodes whose key no longer follows their label.
+  var keep = new WeakSet();
   try {
     var doc = JSON.parse(root.dataset.schema || '{"nodes":[]}');
     // The server omits empty arrays on round-trip — normalize every node so
     // the rest of the builder can rely on the shapes existing.
     (function normalize(nodes) {
       (nodes || []).forEach(function (n) {
+        // Pages store their values under the key: a new label must not
+        // change the key of a field that is already saved.
+        if (n.key) keep.add(n);
         if (n.kind === "flex") { n.allowed = n.allowed || []; n.groups = n.groups || []; n.groups.forEach(function (g) { g.children = g.children || []; normalize(g.children); }); }
         if (n.kind === "group" || n.kind === "row") { n.children = n.children || []; normalize(n.children); }
         if (n.kind === "repeater") { n.item = n.item || { key: "item", label: "Item", children: [] }; n.item.children = n.item.children || []; normalize(n.item.children); }
@@ -64,7 +69,7 @@
     return "n" + Math.random().toString(36).slice(2, 10);
   }
   function slugify(s) {
-    return (s || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || "field";
+    return (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "field";
   }
   // Human label from a key: "hero_image" → "Hero Image", "field_2" → "Field 2".
   function titleize(s) {
@@ -276,8 +281,13 @@
         class: "rcms-btn rcms-btn-outlined rcms-btn-small rcms-mt-2", type: "button",
         html: '<span class="material-symbols-rounded sm">add</span> Zone group',
         onclick: function () {
-          var k = "group" + (node.groups.length + 1);
-          node.groups.push({ key: k, label: "Group " + (node.groups.length + 1), children: [] });
+          // Zones share one set of block types, so the key is free in all.
+          var used = {};
+          state.forEach(function (n) { (n.groups || []).forEach(function (g) { used[g.key] = true; }); });
+          var num = node.groups.length + 1;
+          while (used["group" + num]) num++;
+          var k = "group" + num;
+          node.groups.push({ key: k, label: "Group " + num, children: [] });
           node.allowed.push(k);
           rerender();
         },
@@ -347,9 +357,9 @@
 
     if (node.kind === "field") {
       inspector.appendChild(textField("Label", node.label, function (v) {
-        node.label = v; if (!node._keyTouched) node.key = slugify(v); rerenderCanvasOnly();
+        node.label = v; if (!keep.has(node)) node.key = slugify(v); rerenderCanvasOnly();
       }));
-      inspector.appendChild(textField("Key", node.key, function (v) { node.key = slugify(v); node._keyTouched = true; save(); }));
+      inspector.appendChild(textField("Key", node.key, function (v) { node.key = slugify(v); keep.add(node); save(); }));
       var wsel = el("select");
       WIDGETS.forEach(function (grp) {
         var og = el("optgroup", { label: grp.g });
@@ -373,8 +383,8 @@
         inspector.appendChild(labeled((f.label || f.key) + " width", inp));
       });
     } else if (node.kind === "group" || node.kind === "repeater") {
-      inspector.appendChild(textField("Label", node.label, function (v) { node.label = v; if (!node._kt) node.key = slugify(v); rerenderCanvasOnly(); }));
-      inspector.appendChild(textField("Key", node.key, function (v) { node.key = slugify(v); node._kt = true; save(); }));
+      inspector.appendChild(textField("Label", node.label, function (v) { node.label = v; if (!keep.has(node)) node.key = slugify(v); rerenderCanvasOnly(); }));
+      inspector.appendChild(textField("Key", node.key, function (v) { node.key = slugify(v); keep.add(node); save(); }));
       if (node.kind === "repeater") {
         var mn = el("input", { type: "number", min: "0", value: node.min != null ? String(node.min) : "" });
         mn.addEventListener("input", function () { node.min = mn.value === "" ? undefined : parseInt(mn.value, 10); save(); });
@@ -384,8 +394,8 @@
         inspector.appendChild(labeled("Max items", mx));
       }
     } else if (node.kind === "flex") {
-      inspector.appendChild(textField("Label", node.label, function (v) { node.label = v; if (!node._kt) node.key = slugify(v); rerenderCanvasOnly(); }));
-      inspector.appendChild(textField("Key", node.key, function (v) { node.key = slugify(v); node._kt = true; save(); }));
+      inspector.appendChild(textField("Label", node.label, function (v) { node.label = v; if (!keep.has(node)) node.key = slugify(v); rerenderCanvasOnly(); }));
+      inspector.appendChild(textField("Key", node.key, function (v) { node.key = slugify(v); keep.add(node); save(); }));
       inspector.appendChild(el("label", { text: "Allowed blocks" }));
       // Zone-local groups.
       node.groups.forEach(function (g) {

@@ -131,7 +131,7 @@ pub fn render_stream_editor_with(
                 );
                 out.push_str(&format!(
                     r#"<template data-block-template="{}">{}</template>"#,
-                    tera::escape_html(ref_name),
+                    rustango::text::html_escape(ref_name),
                     empty_body,
                 ));
             }
@@ -156,7 +156,7 @@ pub fn render_stream_editor_with(
             );
             let rendered = format!(
                 r#"<template data-block-template="{}">{}</template>"#,
-                tera::escape_html(ref_name),
+                rustango::text::html_escape(ref_name),
                 empty_body,
             );
             if let Ok(mut c) = template_cache().lock() {
@@ -212,7 +212,7 @@ fn render_block_inline(
 ) -> String {
     let mut html = String::new();
     let id_attr = match id {
-        Some(s) => format!(r#" data-id="{}""#, tera::escape_html(s)),
+        Some(s) => format!(r#" data-id="{}""#, rustango::text::html_escape(s)),
         None => String::new(),
     };
     // Block::label_format() — sprintf-like template ({field}
@@ -222,12 +222,12 @@ fn render_block_inline(
     // server-side so the first paint shows the right label without a
     // JS round-trip.
     let label_format_attr = match block.label_format() {
-        Some(fmt) => format!(r#" data-label-format="{}""#, tera::escape_html(fmt),),
+        Some(fmt) => format!(r#" data-label-format="{}""#, rustango::text::html_escape(fmt)),
         None => String::new(),
     };
     html.push_str(&format!(
         r#"<div class="rcms-stream-block" data-stream-block data-type="{type}"{id} data-version="{version}"{label_format}>"#,
-        type = tera::escape_html(block.type_name()),
+        type = rustango::text::html_escape(block.type_name()),
         id = id_attr,
         version = block.version(),
         label_format = label_format_attr,
@@ -253,12 +253,12 @@ fn render_block_inline(
     if let Some(icon) = block.icon() {
         html.push_str(&format!(
             r#"<span class="material-symbols-rounded sm rcms-stream-block-icon">{}</span>"#,
-            tera::escape_html(icon),
+            rustango::text::html_escape(icon),
         ));
     }
     html.push_str(&format!(
         r#"<strong class="rcms-stream-block-title" data-stream-block-title>{}</strong>"#,
-        tera::escape_html(&initial_label),
+        rustango::text::html_escape(&initial_label),
     ));
     html.push_str(concat!(
         r#"<span class="rcms-stream-block-actions">"#,
@@ -340,7 +340,7 @@ fn render_block_inline(
                 let widget_html = render_widget_via_macro(&w, tera);
                 html.push_str(&format!(
                     r#"<div class="rcms-stream-field" data-stream-field="{}">{}</div>"#,
-                    tera::escape_html(&name),
+                    rustango::text::html_escape(&name),
                     widget_html,
                 ));
             }
@@ -358,12 +358,12 @@ fn render_block_inline(
                 let allowed_csv = allowed.join(",");
                 html.push_str(&format!(
                     r#"<fieldset class="rcms-stream-nested" data-stream-field="{name}"><legend>{label}</legend>"#,
-                    name = tera::escape_html(&name),
-                    label = tera::escape_html(&label),
+                    name = rustango::text::html_escape(&name),
+                    label = rustango::text::html_escape(&label),
                 ));
                 html.push_str(&format!(
                     r#"<div class="rcms-stream-list" data-stream-list data-allowed="{}">"#,
-                    tera::escape_html(&allowed_csv),
+                    rustango::text::html_escape(&allowed_csv),
                 ));
                 for entry in &nested_arr {
                     if let Some(inner) = render_block_entry(entry, tera, dyn_set) {
@@ -392,12 +392,12 @@ fn render_block_inline(
                 let nested_arr = nested_value.as_array().cloned().unwrap_or_default();
                 html.push_str(&format!(
                     r#"<fieldset class="rcms-stream-nested" data-stream-field="{name}"><legend>{label}</legend>"#,
-                    name = tera::escape_html(&name),
-                    label = tera::escape_html(&label),
+                    name = rustango::text::html_escape(&name),
+                    label = rustango::text::html_escape(&label),
                 ));
                 html.push_str(&format!(
                     r#"<div class="rcms-stream-list" data-stream-list data-allowed="{}" data-repeat="1">"#,
-                    tera::escape_html(&item_type),
+                    rustango::text::html_escape(&item_type),
                 ));
                 for entry in &nested_arr {
                     if let Some(inner) = render_block_entry(entry, tera, dyn_set) {
@@ -414,7 +414,7 @@ fn render_block_inline(
                     .map_or_else(|| item_type.replace('_', " "), |b| b.verbose_name().to_lowercase());
                 html.push_str(&format!(
                     r#"<div class="rcms-stream-picker"><button type="button" class="rcms-btn" data-action="open-picker" data-insert-at="end"><span class="material-symbols-rounded sm">add</span> Add {}</button></div>"#,
-                    tera::escape_html(&item_label),
+                    rustango::text::html_escape(&item_label),
                 ));
                 html.push_str("</fieldset>");
             }
@@ -427,8 +427,8 @@ fn render_block_inline(
                 let value_html = render(value, &block::BlockRenderCtx::new(tera));
                 html.push_str(&format!(
                     r#"<div class="rcms-stream-field rcms-stream-field-computed" data-stream-field="{name}"><label>{label}</label><div class="rcms-computed-value">{value_html}</div></div>"#,
-                    name = tera::escape_html(&name),
-                    label = tera::escape_html(&label),
+                    name = rustango::text::html_escape(&name),
+                    label = rustango::text::html_escape(&label),
                     value_html = value_html,
                 ));
             }
@@ -516,8 +516,7 @@ pub fn render_widget_via_macro_with(
 /// [`crate::admin::register_templates`].
 const SHARED_WRAPPER: &str = "rcms_admin/_stream_widget.html";
 /// Source for [`SHARED_WRAPPER`], used only by the un-registered fallback.
-const WRAPPER_SRC: &str =
-    "{% import \"rcms_admin/_widget.html\" as widget %}{{ widget::render(w=w) }}";
+const WRAPPER_SRC: &str = "{{ <widget.render w={w} /> }}";
 
 /// Picker option metadata stamped into the page-edit Tera context.
 /// The block-picker dialog reads from `picker_options` and filters

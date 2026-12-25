@@ -1,11 +1,11 @@
 //! Long content columns on MySQL.
 //!
-//! The framework renders an unbounded `String` as `TEXT` on MySQL, which
-//! holds 65,535 bytes; Postgres `text` and SQLite `TEXT` are unbounded. A
-//! long StreamField body, translation blob or snippet overflows it: strict
-//! mode refuses the save (ERROR 1406) and non-strict mode truncates the
-//! JSON. Until the framework maps these to a long type,
-//! [`widen_long_text`] converts them in place.
+//! Before 0.99 the framework rendered an unbounded `String` as `TEXT` on
+//! MySQL, which holds 65,535 bytes; Postgres `text` and SQLite `TEXT` are
+//! unbounded. A long StreamField body, translation blob or snippet overflows
+//! it: strict mode refuses the save (ERROR 1406) and non-strict mode
+//! truncates the JSON. [`widen_long_text`] converts the columns of such a
+//! database in place.
 //!
 //! Its text columns also inherit MySQL's default collation, which is
 //! case- and accent-insensitive, so `/ABOUT` served `/about` and slugs
@@ -53,7 +53,7 @@ pub async fn widen_long_text(pool: &Pool) -> Result<usize, ExecError> {
                 quote(&table),
                 quote(&column),
             );
-            rustango::sql::raw_execute_pool(pool, &sql, Vec::new()).await?;
+            rustango::sql::raw_execute_pool(&sql, Vec::new(), pool).await?;
             changed += 1;
         }
         return Ok(changed);
@@ -154,10 +154,10 @@ pub async fn exact_identity_columns(pool: &Pool) -> Result<usize, ExecError> {
     #[cfg(feature = "mysql")]
     if let Some(my) = pool.as_mysql() {
         let listed = EXACT_COLLATIONS.iter().map(|c| format!("'{c}'")).collect::<Vec<_>>().join(", ");
-        let available: Vec<String> = rustango::sql::sqlx::query_scalar(&format!(
+        let available: Vec<String> = rustango::sql::sqlx::query_scalar(rustango::sql::sqlx::AssertSqlSafe(format!(
             "SELECT CAST(COLLATION_NAME AS CHAR) FROM information_schema.COLLATIONS \
              WHERE COLLATION_NAME IN ({listed})"
-        ))
+        )))
         .fetch_all(my)
         .await
         .map_err(ExecError::from)?;
@@ -206,7 +206,7 @@ pub async fn exact_identity_columns(pool: &Pool) -> Result<usize, ExecError> {
                 quote(&column),
                 target.name(),
             );
-            rustango::sql::raw_execute_pool(pool, &sql, Vec::new()).await?;
+            rustango::sql::raw_execute_pool(&sql, Vec::new(), pool).await?;
             changed += 1;
         }
         return Ok(changed);

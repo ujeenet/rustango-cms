@@ -35,9 +35,18 @@ async fn json(res: axum::response::Response) -> serde_json::Value {
     serde_json::from_slice(&bytes).expect("the refusal must be JSON")
 }
 
+/// The router as a host serves it. Rustango's error format, on by default,
+/// sets a `405` handler of its own on every route that has none; it must
+/// not take the API's place.
+fn hosted() -> axum::Router {
+    rustango_cms::api::router().method_not_allowed_fallback(|| async {
+        (StatusCode::METHOD_NOT_ALLOWED, axum::Json(serde_json::json!({ "error": "the host's" })))
+    })
+}
+
 #[tokio::test]
 async fn a_write_to_a_read_endpoint_is_refused_in_json() {
-    let res = rustango_cms::api::router()
+    let res = hosted()
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -60,10 +69,9 @@ async fn a_write_to_a_read_endpoint_is_refused_in_json() {
         "application/json",
         "a JSON API must not refuse in a format its clients cannot parse",
     );
-    // axum computes this *outside* `Router::layer`, so the middleware
-    // never sees it and cannot repeat it in the message — which is why
-    // the body says only "method not allowed" and this header is the
-    // thing a client reads to learn what would work.
+    // axum adds this to whatever the handler returns, so the body says only
+    // "method not allowed" and this header is the thing a client reads to
+    // learn what would work.
     let allow = res
         .headers()
         .get(axum::http::header::ALLOW)
@@ -83,7 +91,7 @@ async fn a_write_to_a_read_endpoint_is_refused_in_json() {
 #[tokio::test]
 async fn the_allow_header_reflects_the_route_not_a_constant() {
     // `/api/v2/auth/login` is the one POST on the surface. If the
-    // middleware hard-coded "GET, HEAD, OPTIONS" this would say so.
+    // handler hard-coded "GET, HEAD, OPTIONS" this would say so.
     let res = rustango_cms::api::router()
         .oneshot(
             Request::builder()
@@ -113,10 +121,10 @@ async fn the_allow_header_reflects_the_route_not_a_constant() {
 }
 
 #[tokio::test]
-async fn a_successful_read_is_untouched_by_the_middleware() {
+async fn a_successful_read_is_untouched() {
     // The 405 branch must not intercept anything else. `/locales/` needs
     // no database for the router to route it; a 405 here would mean the
-    // middleware is rewriting responses it should pass through.
+    // router refuses what it serves.
     let res = rustango_cms::api::router()
         .oneshot(
             Request::builder()

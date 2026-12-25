@@ -28,7 +28,7 @@ use crate::api::query::Query;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rustango::core::Column as _;
-use rustango::extractors::{SessionUser, Tenant};
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
 use rustango::sql::FetcherPool as _;
 use serde::Deserialize;
 
@@ -61,7 +61,7 @@ pub struct TreeQuery {
 
 /// `GET /api/v2/pages/tree/`
 pub async fn tree(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(session_user): SessionUser,
     rustango::tenancy::member_auth::CurrentMember(member): rustango::tenancy::member_auth::CurrentMember,
     crate::api::auth::BearerMember(bearer): crate::api::auth::BearerMember,
@@ -90,16 +90,11 @@ pub async fn tree_inner(
 ) -> Result<Response, rustango::sql::ExecError> {
     let depth = q.depth.unwrap_or(DEFAULT_DEPTH).clamp(1, MAX_DEPTH);
 
-    // Serve what the public site serves. The list endpoint filters to
-    // `published` alone, but the renderer and sitemap both treat
-    // `archived` as public (`PageStatus::is_public`), and a tree that
-    // omitted archived pages would disagree with the URLs that resolve.
-    let statuses = [
-        crate::page::PageStatus::Published.as_str().to_owned(),
-        crate::page::PageStatus::Archived.as_str().to_owned(),
-    ];
+    // Serve what the public site serves now, archived pages included: a
+    // tree that differed would disagree with the URLs that resolve.
+    let now = chrono::Utc::now();
     let mut rows: Vec<Page> = Page::objects()
-        .where_(Page::status.is_in(statuses))
+        .where_(crate::page::public_at(now))
         // Fetched by `path` because that column is indexed; re-sorted
         // below into the order the site actually renders.
         .order_by(&[("path", false)])
@@ -198,10 +193,7 @@ pub async fn tree_inner(
             crate::view_restriction::denied_page_ids(pool, viewer, &src_triples).await;
         sources
             .into_iter()
-            .filter(|p| {
-                p.status == crate::page::PageStatus::Published.as_str()
-                    || p.status == crate::page::PageStatus::Archived.as_str()
-            })
+            .filter(|p| crate::resolver::visible_now(p, now))
             .filter_map(|p| p.id.get().copied().map(|id| (id, p.title)))
             .filter(|(id, _)| !src_denied.contains(id))
             .collect()

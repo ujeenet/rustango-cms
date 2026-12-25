@@ -140,9 +140,9 @@ A theme package is one `.zip` file. It holds a site's templates and a `theme.jso
   - each page type it brings: **New**, **Uses the theme's template**, or **Kept as defined in code**;
   - each template it brings: **New** or **Replaces**;
   - any page type in use whose template would be missing afterwards.
-- **Restore previous look** swaps back to the templates and colours from before the last install. Click it again to swap forward.
+- **Restore previous look** swaps back to the templates and colours from before the last install, and points page types at the templates they used then. Click it again to swap forward.
 
-The admin installs the templates into **this site's own** template folder (`templates_tenants/<site>/`). They take effect within a few seconds, with no restart, and other sites on the same server keep their look.
+The admin installs the templates into **this site's own** template folder (`templates_tenants/<site>/`). They take effect at once, with no restart, and other sites on the same server keep their look.
 
 ### From the command line
 

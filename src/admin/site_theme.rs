@@ -27,8 +27,8 @@ use axum::http::{header, HeaderMap};
 use axum::response::{IntoResponse, Response};
 use axum::Form;
 use rustango::core::Column as _;
-use rustango::extractors::{SessionUser, Tenant};
-use rustango::messages::Level as MsgLevel;
+use rustango::tenancy::extractors::{SessionUser, TenantScope};
+use rustango::http::messages::Level as MsgLevel;
 use rustango::sql::FetcherPool as _;
 use serde::Deserialize;
 use serde_json::json;
@@ -42,9 +42,10 @@ use crate::starter::{self, package, Outcome};
 use crate::tenant_templates::{self, TenantTemplates};
 use crate::theme::Theme;
 
-/// Site setting recording the theme that was the default before the last
-/// install, so "Restore previous look" can bring its colours back too.
-const PREVIOUS_SCOPE: &str = "starter_previous";
+/// Site setting recording the look before the last install, so "Restore
+/// previous look" can bring it back: the default theme (`theme_id`) and the
+/// template of each page type made in the admin (`templates`).
+pub(super) const PREVIOUS_SCOPE: &str = "starter_previous";
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct DownloadQuery {
@@ -81,7 +82,7 @@ fn store() -> Option<std::sync::Arc<TenantTemplates>> {
 /// `GET /cms-admin/site-theme`
 pub(crate) async fn index(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     SessionUser(user): SessionUser,
 ) -> Result<Response, AdminError> {
@@ -115,7 +116,7 @@ pub(crate) async fn index(
 
 /// `GET /cms-admin/site-theme/download?pages=1` — this site as a package.
 pub(crate) async fn download(
-    tenant: Tenant,
+    tenant: TenantScope,
     SessionUser(user): SessionUser,
     Query(q): Query<DownloadQuery>,
 ) -> Result<Response, AdminError> {
@@ -154,7 +155,7 @@ pub(crate) async fn download(
 /// `POST /cms-admin/site-theme/upload` — keep the uploaded package and
 /// go to its preview. Nothing changes yet.
 pub(crate) async fn upload(
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     SessionUser(user): SessionUser,
     mut multipart: axum::extract::Multipart,
@@ -191,7 +192,7 @@ pub(crate) async fn upload(
     std::fs::write(upload_path(&tenant.org.slug, &token), &bytes).map_err(|e| AdminError::Upload(e.to_string()))?;
     let url = format!(
         "{}?token={token}",
-        rustango::urls::reverse_owned("rcms-admin:site-theme:preview", &std::collections::HashMap::new())
+        rustango::http::urls::reverse_owned("rcms-admin:site-theme:preview", &std::collections::HashMap::new())
             .map_err(|e| AdminError::Validation(e.to_string()))?
     );
     Ok(axum::response::Redirect::to(&url).into_response())
@@ -201,7 +202,7 @@ pub(crate) async fn upload(
 /// uploaded package would do.
 pub(crate) async fn preview_page(
     State(state): State<super::AdminState>,
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     SessionUser(user): SessionUser,
     Query(q): Query<TokenQuery>,
@@ -240,7 +241,7 @@ pub(crate) async fn preview_page(
 
 /// `POST /cms-admin/site-theme/install` — install the previewed package.
 pub(crate) async fn install(
-    tenant: Tenant,
+    tenant: TenantScope,
     headers: HeaderMap,
     SessionUser(user): SessionUser,
     Form(form): Form<TokenForm>,
@@ -264,15 +265,16 @@ pub(crate) async fn install(
         );
     };
     let pkg = package::read_bytes(&bytes).map_err(|e| AdminError::Validation(e.to_string()))?;
-    starter::parse(&pkg.seed).map_err(|e| AdminError::Validation(e.to_string()))?;
+    let pool = tenant.pool();
+    package::parse(pool, &pkg.seed).await.map_err(|e| AdminError::Validation(e.to_string()))?;
+    // Before the current look is kept: a refused package must not replace
+    // the look "Restore previous look" goes back to.
+    tt.validate_set(&slug, &pkg.templates)
+        .map_err(|e| AdminError::Validation(format!("The package's templates were not installed: {e}")))?;
 
     // Remember the current look first: templates and colours.
-    let pool = tenant.pool();
     tt.snapshot(&slug).map_err(|e| AdminError::Validation(e.to_string()))?;
-    let previous = Theme::objects().where_(Theme::is_default.eq(true)).first(pool).await?;
-    if let Some(prev) = previous.and_then(|t| t.id.get().copied()) {
-        crate::site_setting::upsert(pool, PREVIOUS_SCOPE, json!({ "theme_id": prev })).await?;
-    }
+    crate::site_setting::upsert(pool, PREVIOUS_SCOPE, current_look(pool).await?).await?;
 
     tt.write_set(&slug, &pkg.templates)
         .map_err(|e| AdminError::Validation(format!("The package's templates were not installed: {e}")))?;
@@ -293,26 +295,37 @@ pub(crate) async fn install(
 
 /// `POST /cms-admin/site-theme/restore` — swap back to the templates and
 /// colours from before the last install.
-pub(crate) async fn restore(tenant: Tenant, headers: HeaderMap, SessionUser(user): SessionUser) -> Result<Response, AdminError> {
+pub(crate) async fn restore(tenant: TenantScope, headers: HeaderMap, SessionUser(user): SessionUser) -> Result<Response, AdminError> {
     if let Some(r) = ensure_superuser(user.as_ref()) {
         return Ok(r);
     }
     let tt = store().ok_or_else(|| AdminError::Validation("Per-site templates are not configured.".into()))?;
     let slug = tenant.org.slug.clone();
+    let pool = tenant.pool();
+    let current = current_look(pool).await?;
+    let previous = crate::site_setting::get(pool, PREVIOUS_SCOPE).await?.map(|s| s.value_json).unwrap_or_default();
     tt.restore_snapshot(&slug).map_err(|e| AdminError::Validation(e.to_string()))?;
 
-    let pool = tenant.pool();
-    let current = Theme::objects().where_(Theme::is_default.eq(true)).first(pool).await?;
-    if let Some(prev_id) = crate::site_setting::get(pool, PREVIOUS_SCOPE)
-        .await?
-        .and_then(|s| s.value_json["theme_id"].as_i64())
-    {
-        set_default_theme(pool, prev_id).await?;
-        // Restoring again swaps back, colours included.
-        if let Some(cur) = current.and_then(|t| t.id.get().copied()) {
-            crate::site_setting::upsert(pool, PREVIOUS_SCOPE, json!({ "theme_id": cur })).await?;
+    if let Some(prev_id) = previous["theme_id"].as_i64() {
+        if Theme::objects().where_(Theme::id.eq(prev_id)).first(pool).await?.is_some() {
+            set_default_theme(pool, prev_id).await?;
         }
     }
+    // The page types' templates too: the package pointed them at files that
+    // are gone again. One with nothing to go back to gets the plain template.
+    let tera = tt.for_tenant(&slug);
+    for mut pt in PageType::objects().where_(PageType::app_label.eq("cms_ui".to_owned())).fetch(pool).await? {
+        let mut template = previous["templates"][&pt.type_name].as_str().unwrap_or(&pt.default_template).to_owned();
+        if !template.is_empty() && !tera.get_template_names().any(|n| n == template) {
+            template = crate::page_builder::DEFAULT_SCHEMA_TEMPLATE.to_owned();
+        }
+        if pt.default_template != template {
+            pt.default_template = template;
+            pt.save(pool).await?;
+        }
+    }
+    // Restoring again swaps back, colours included.
+    crate::site_setting::upsert(pool, PREVIOUS_SCOPE, current).await?;
     redirect_named_with_params_and_message(
         "rcms-admin:site-theme",
         &[],
@@ -324,10 +337,13 @@ pub(crate) async fn restore(tenant: Tenant, headers: HeaderMap, SessionUser(user
 
 /// What installing `bytes` would do, for the preview page; a sentence
 /// describing the problem when the package can't be installed.
-async fn preview(tenant: &Tenant, bytes: &[u8]) -> Result<serde_json::Value, String> {
+async fn preview(tenant: &TenantScope, bytes: &[u8]) -> Result<serde_json::Value, String> {
     let pkg = package::read_bytes(bytes).map_err(|e| e.to_string())?;
-    let seed = starter::parse(&pkg.seed).map_err(|e| e.to_string())?;
     let pool = tenant.pool();
+    let seed = package::parse(pool, &pkg.seed).await.map_err(|e| e.to_string())?;
+    if let Some(tt) = store() {
+        tt.validate_set(&tenant.org.slug, &pkg.templates).map_err(|e| e.to_string())?;
+    }
     let site_is_empty = crate::site_setting::get(pool, starter::MARKER_SCOPE)
         .await
         .map_err(|e| e.to_string())?
@@ -394,6 +410,19 @@ async fn preview(tenant: &Tenant, bytes: &[u8]) -> Result<serde_json::Value, Str
 
 fn count_pages(pages: &[starter::PageSeed]) -> usize {
     pages.iter().map(|p| 1 + count_pages(&p.children)).sum()
+}
+
+/// What [`PREVIOUS_SCOPE`] records of the look the site has now.
+async fn current_look(pool: &rustango::sql::Pool) -> Result<serde_json::Value, AdminError> {
+    let theme = Theme::objects().where_(Theme::is_default.eq(true)).first(pool).await?;
+    let templates: serde_json::Map<String, serde_json::Value> = PageType::objects()
+        .where_(PageType::app_label.eq("cms_ui".to_owned()))
+        .fetch(pool)
+        .await?
+        .into_iter()
+        .map(|t| (t.type_name, json!(t.default_template)))
+        .collect();
+    Ok(json!({ "theme_id": theme.and_then(|t| t.id.get().copied()), "templates": templates }))
 }
 
 async fn set_default_theme(pool: &rustango::sql::Pool, id: i64) -> Result<(), AdminError> {

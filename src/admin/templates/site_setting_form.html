@@ -1,5 +1,4 @@
 {% extends "rcms_admin/_base.html" %}
-{% import "rcms_admin/_widget.html" as widget %}
 {% block title %}{% if typed %}{{ schema_label }}{% elif is_new %}{{ "New site setting" | translate(locale=LANG) }}{% else %}{{ "Edit" | translate(locale=LANG) }} {{ scope }}{% endif %} — {{ site_name | default(value="CMS Admin") }}{% endblock %}
 {% block heading %}{% if typed %}{{ schema_label }}{% elif is_new %}{{ "New site setting" | translate(locale=LANG) }}{% else %}{{ "Edit" | translate(locale=LANG) }} “{{ scope }}”{% endif %}{% endblock %}
 
@@ -81,7 +80,7 @@
            of a raw-JSON textarea. The server coerces each value back
            into value_json by widget kind on submit. #}
         {% for w in widgets %}
-            {{ widget::render(w=w) }}
+            {{ <widget.render w={w} /> }}
         {% endfor %}
     {% else %}
         <div class="rcms-field">

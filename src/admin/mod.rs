@@ -58,6 +58,12 @@ pub use handlers::issue_password_reset_link;
 
 pub mod chooser;
 mod handlers;
+pub(crate) mod page_lifecycle;
+pub(crate) mod content_ops;
+pub(crate) mod page_ops;
+pub(crate) mod media_ops;
+pub(crate) mod redirect_ops;
+pub(crate) mod workflow_actions;
 mod i18n;
 
 /// An admin-interface string in the request's admin language, for screens
@@ -95,9 +101,11 @@ pub use sites::CODENAME as SITE_MANAGE_CODENAME;
 pub(crate) use template_editor::offerable as template_offerable;
 pub use handlers::ListQuery;
 // #587 — the crate's MCP tools reuse the admin write/read paths.
+pub(crate) use handlers::edit_policy_refusal;
+pub(crate) use handlers::user_email;
 pub(crate) use handlers::{
     allowed_children_for, allowed_root_types, apply_page_edit, dedup_slug_under_parent,
-    media_picker_payload, slugify, store_media, upsert_page_translations, MediaPickerQuery,
+    media_picker_payload, slugify, store_media, save_page_translations, MediaPickerQuery, TranslationSave,
     PageEditActor, PageEditOutcome, PageEditRefusal,
 };
 
@@ -110,7 +118,7 @@ pub(crate) use handlers::{
 pub(crate) struct AdminState {
     pub(crate) tera: Arc<Tera>,
     /// HMAC secret used to sign password-reset URLs. Loaded once at
-    /// boot via [`rustango::session::SessionSecret::from_env_or_disk`]
+    /// boot via [`rustango::auth::signed_cookie::SessionSecret::from_env_or_disk`]
     /// so reset links stay valid across server restarts. Keep
     /// `Arc<Vec<u8>>` (not `&[u8]`) so the state is `Clone` for
     /// axum's per-request state cloning.
@@ -420,9 +428,13 @@ async fn serve_third_party_notices() -> impl axum::response::IntoResponse {
 
 /// Purpose label for the key that signs password-reset links (derived
 /// from [`crate::signing::secret`]).
+/// The largest media file accepted. Axum's 2 MiB default refuses most
+/// photos.
+const MAX_MEDIA_UPLOAD: usize = 50 * 1024 * 1024;
+
 const PASSWORD_RESET_KEY_PURPOSE: &str = "rcms:password-reset";
 
-/// Layer [`rustango::auth_decorators::login_required`] on top of the
+/// Layer [`rustango::auth::decorators::login_required`] on top of the
 /// supplied router. Every protected route 302s anonymous visitors to
 /// `login_url` with `?next=<original_url>` so the framework's login
 /// handler can resume them after auth.
@@ -442,7 +454,7 @@ const PASSWORD_RESET_KEY_PURPOSE: &str = "rcms:password-reset";
 /// ```
 ///
 /// Tri-dialect on every backend. Built on
-/// [`rustango::extractors::SessionUser`], which became tri-dialect
+/// [`rustango::tenancy::extractors::SessionUser`], which became tri-dialect
 /// in the framework — anonymous requests get 302'd to `login_url`
 /// with the original path preserved in `?next=` exactly like the
 /// framework's PG-only `auth_decorators::login_required` decorator.
@@ -459,9 +471,9 @@ pub fn with_login_required(router: Router, login_url: impl Into<String> + 'stati
             async move {
                 use axum::extract::FromRequestParts as _;
                 let (mut parts, body) = req.into_parts();
-                let user = rustango::extractors::SessionUser::from_request_parts(&mut parts, &())
+                let user = rustango::tenancy::extractors::SessionUser::from_request_parts(&mut parts, &())
                     .await
-                    .unwrap_or(rustango::extractors::SessionUser(None));
+                    .unwrap_or(rustango::tenancy::extractors::SessionUser(None));
                 if let Some(user) = user.0 {
                     // A session alone is not admin access (#671): members sign
                     // up publicly and hold an ordinary user row, so the admin
@@ -490,7 +502,7 @@ pub fn with_login_required(router: Router, login_url: impl Into<String> + 'stati
                     .path_and_query()
                     .map(|p| p.as_str().to_owned())
                     .unwrap_or_else(|| "/".to_owned());
-                rustango::auth_decorators::redirect_to_login(&login_url, "next", &original)
+                rustango::auth::decorators::redirect_to_login(&login_url, "next", &original)
             }
         },
     ))
@@ -569,7 +581,7 @@ enum AccessResult {
 /// form that wouldn't help. Superusers pass. One copy of the policy for
 /// the template editor, sites, notifications and the page-type builder.
 pub(crate) async fn codename_gate(
-    tenant: &rustango::extractors::Tenant,
+    tenant: &rustango::tenancy::extractors::TenantScope,
     user: Option<&rustango::tenancy::auth::User>,
     codename: &str,
 ) -> Option<axum::response::Response> {
@@ -619,28 +631,20 @@ pub(crate) async fn request_user_and_pool(
     parts: &mut axum::http::request::Parts,
 ) -> Result<Option<(rustango::tenancy::auth::User, rustango::sql::Pool)>, ()> {
     use axum::extract::FromRequestParts as _;
-    use rustango::tenancy::OrgResolver as _;
-    use std::sync::Arc;
 
-    let Some(ctx) = parts
-        .extensions
-        .get::<Arc<rustango::extractors::TenantContext>>()
-        .cloned()
-    else {
-        return Ok(None);
-    };
     // SessionUser is `Infallible`, so `from_request_parts` always
     // returns `Ok` — the `Result` here is only the awaitable shape.
-    let Ok(rustango::extractors::SessionUser(Some(user))) =
-        rustango::extractors::SessionUser::from_request_parts(parts, &()).await
+    let Ok(rustango::tenancy::extractors::SessionUser(Some(user))) =
+        rustango::tenancy::extractors::SessionUser::from_request_parts(parts, &()).await
     else {
         return Ok(None);
     };
-    let Ok(Some(org)) = ctx.resolver.resolve(parts, &ctx.pools.registry_pool()).await else {
-        return Ok(None);
-    };
-    let pool = ctx.pools.scoped_pool_dyn(&org).await.map_err(|_| ())?;
-    Ok(Some((user, pool)))
+    match rustango::tenancy::extractors::TenantScope::from_request_parts(parts, &()).await {
+        Ok(scope) => Ok(Some((user, scope.pool().clone()))),
+        Err(rustango::tenancy::extractors::TenantRejection::MissingContext
+            | rustango::tenancy::extractors::TenantRejection::NotFound) => Ok(None),
+        Err(_) => Err(()),
+    }
 }
 
 fn router_with_state(state: AdminState) -> Router {
@@ -821,6 +825,7 @@ fn router_with_state(state: AdminState) -> Router {
             "/cms-admin/forms/{id}/publish",
             post(handlers::form_publish_submit),
         )
+        .route("/cms-admin/forms/{id}/restore", post(handlers::form_restore_submit))
         // #545 FB-12 — per-form submission history + CSV export.
         .route(
             "/cms-admin/forms/{id}/submissions",
@@ -884,7 +889,8 @@ fn router_with_state(state: AdminState) -> Router {
         // Replace image bytes in place — keeps id, alt, focal point (#190).
         .route(
             "/cms-admin/media/{id}/replace",
-            post(handlers::media_replace_submit),
+            post(handlers::media_replace_submit)
+                .route_layer(axum::extract::DefaultBodyLimit::max(MAX_MEDIA_UPLOAD)),
         )
         // Collection management (#5 V2).
         .route(
@@ -951,15 +957,15 @@ fn router_with_state(state: AdminState) -> Router {
         )
         .route(
             "/cms-admin/media/upload",
-            get(handlers::media_upload_form).post(handlers::media_upload_submit),
+            get(handlers::media_upload_form)
+                .post(handlers::media_upload_submit)
+                .route_layer(axum::extract::DefaultBodyLimit::max(MAX_MEDIA_UPLOAD)),
         )
-        // #142 — staged-upload scratch storage. The per-route body-limit
-        // override lifts axum's 2 MiB default: photos dragged into the
-        // media picker (and the upload page) routinely exceed it.
+        // #142 — staged-upload scratch storage.
         .route(
             "/cms-admin/media/upload-staged",
             post(handlers::media_upload_staged)
-                .route_layer(axum::extract::DefaultBodyLimit::max(50 * 1024 * 1024)),
+                .route_layer(axum::extract::DefaultBodyLimit::max(MAX_MEDIA_UPLOAD)),
         )
         .route(
             "/cms-admin/media/upload-staged/{id}/cancel",
@@ -1153,7 +1159,7 @@ fn router_with_state(state: AdminState) -> Router {
         )
         // Redirects — editor-managed 301/302 maps. Backed by the
         // public router's fallthrough on slug-misses (see
-        // crate::router) + the framework's `rustango::redirects`.
+        // crate::router) + the framework's `rustango::http::redirects`.
         // Notification destinations + the delivery log.
         .route("/cms-admin/notifications", get(notifications::list))
         .route("/cms-admin/notifications/new", post(notifications::create))
@@ -1786,12 +1792,12 @@ pub(crate) fn cms_asset_version() -> String {
 /// Tera glue for [`cms_asset_version`]: `{{ cms_asset_version() }}`.
 struct CmsAssetVersionFn;
 
-impl tera::Function for CmsAssetVersionFn {
+impl crate::tera_compat::Function for CmsAssetVersionFn {
     fn call(
         &self,
-        _args: &std::collections::HashMap<String, tera::Value>,
-    ) -> tera::Result<tera::Value> {
-        Ok(tera::Value::String(cms_asset_version()))
+        _args: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> rustango::templates::extensions::Result<serde_json::Value> {
+        Ok(serde_json::Value::String(cms_asset_version()))
     }
 }
 
@@ -1805,13 +1811,13 @@ impl tera::Function for CmsAssetVersionFn {
 /// templates use it without `| safe`.
 struct JsonScriptFilter;
 
-impl tera::Filter for JsonScriptFilter {
+impl crate::tera_compat::Filter for JsonScriptFilter {
     fn filter(
         &self,
-        value: &tera::Value,
-        _args: &std::collections::HashMap<String, tera::Value>,
-    ) -> tera::Result<tera::Value> {
-        Ok(tera::Value::String(json_script(value)))
+        value: &serde_json::Value,
+        _args: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> rustango::templates::extensions::Result<serde_json::Value> {
+        Ok(serde_json::Value::String(json_script(value)))
     }
 
     fn is_safe(&self) -> bool {
@@ -1819,7 +1825,7 @@ impl tera::Filter for JsonScriptFilter {
     }
 }
 
-fn json_script(value: &tera::Value) -> String {
+fn json_script(value: &serde_json::Value) -> String {
     serde_json::to_string(value)
         .unwrap_or_else(|_| "null".to_owned())
         .replace('<', "\\u003c")
@@ -1875,8 +1881,8 @@ pub fn register_templates(tera: &mut Tera) -> Result<(), tera::Error> {
     crate::urls::register_tera_helpers(tera);
     // `{{ cms_asset_version() }}` cache-bust token for the admin chrome's
     // own static assets (cms.css + editor JS), used in `_base.html`.
-    tera.register_function("cms_asset_version", CmsAssetVersionFn);
-    tera.register_filter("json_script", JsonScriptFilter);
+    crate::tera_compat::register_function(tera, "cms_asset_version", CmsAssetVersionFn);
+    crate::tera_compat::register_filter(tera, "json_script", JsonScriptFilter);
     // #524 — admin UI i18n. The framework registers the locale helpers;
     // `translate`/`translate_plural` are then replaced with bindings that
     // layer the request tenant's DB overrides (#532) over the shipped
@@ -1894,10 +1900,10 @@ pub fn register_templates(tera: &mut Tera) -> Result<(), tera::Error> {
     // stored DSN. `register_function` overrides the builtin (Tera has no
     // `unregister`), and per-tenant overlays are `base.clone()` so they
     // inherit this neutered version.
-    tera.register_function(
+    crate::tera_compat::register_function(tera, 
         "get_env",
-        |_args: &std::collections::HashMap<String, tera::Value>| -> tera::Result<tera::Value> {
-            Err(tera::Error::msg(
+        |_args: &std::collections::HashMap<String, serde_json::Value>| -> rustango::templates::extensions::Result<serde_json::Value> {
+            Err(rustango::templates::extensions::Error::msg(
                 "get_env is disabled in CMS templates for security reasons",
             ))
         },
@@ -1924,14 +1930,14 @@ pub fn register_templates(tera: &mut Tera) -> Result<(), tera::Error> {
             include_str!("templates/_list_base.html"),
         ),
         // One-shot wrapper used to render a single widget through the
-        // `_widget.html` macro (block/stream editors). Registered here so
+        // `widget.render` component (block/stream editors). Registered here so
         // `render_widget_via_macro_with` can render it on the SHARED Tera:
         // it used to `tera.clone()` + `add_raw_template` on every call,
         // deep-copying every compiled admin template ~173x per page-edit
         // load (~2.4ms each, 423ms total).
         (
             "rcms_admin/_stream_widget.html",
-            "{% import \"rcms_admin/_widget.html\" as widget %}{{ widget::render(w=w) }}",
+            "{{ <widget.render w={w} /> }}",
         ),
         (
             "rcms_admin/member_login.html",
@@ -2480,10 +2486,10 @@ fn load_template_overrides(
 ) -> Result<usize, tera::Error> {
     let mut count = 0;
     let entries = std::fs::read_dir(dir)
-        .map_err(|e| tera::Error::msg(format!("read_dir {}: {e}", dir.display())))?;
+        .map_err(|e| tera::Error::message(format!("read_dir {}: {e}", dir.display())))?;
     for entry in entries {
         let entry = entry
-            .map_err(|e| tera::Error::msg(format!("read_dir entry in {}: {e}", dir.display())))?;
+            .map_err(|e| tera::Error::message(format!("read_dir entry in {}: {e}", dir.display())))?;
         let path = entry.path();
         let name = match entry.file_name().into_string() {
             Ok(n) => n,
@@ -2499,7 +2505,7 @@ fn load_template_overrides(
         } else if path.extension().and_then(|e| e.to_str()) == Some("html") {
             let template_name = derive_override_template_name(prefix, &name);
             let source = std::fs::read_to_string(&path)
-                .map_err(|e| tera::Error::msg(format!("read {}: {e}", path.display())))?;
+                .map_err(|e| tera::Error::message(format!("read {}: {e}", path.display())))?;
             tera.add_raw_template(&template_name, &source)?;
             tracing::info!(
                 target: "rustango_cms::admin",
@@ -2558,9 +2564,14 @@ impl IntoResponse for AdminError {
             AdminError::NotFound(_) => StatusCode::NOT_FOUND,
             AdminError::Tree(TreeError::DisallowedChildType { .. })
             | AdminError::Tree(TreeError::DisallowedParentType { .. })
+            | AdminError::Tree(TreeError::SlugTaken(_))
             | AdminError::Tree(TreeError::CycleAttempt) => StatusCode::BAD_REQUEST,
             AdminError::Upload(_) => StatusCode::BAD_REQUEST,
             AdminError::Validation(_) => StatusCode::BAD_REQUEST,
+            // A value longer than its column: the author's to shorten.
+            AdminError::Exec(rustango::sql::ExecError::Query(rustango::core::QueryError::MaxLengthExceeded { .. })) => {
+                StatusCode::BAD_REQUEST
+            }
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
         let mut chain = self.to_string();

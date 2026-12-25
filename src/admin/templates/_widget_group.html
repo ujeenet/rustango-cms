@@ -5,5 +5,4 @@
    page-editor handler routes that variant through this template
    so widget visuals + behavior stay identical wherever they appear.
    Context: `widgets` — list of Widget JSON values. #}
-{% import "rcms_admin/_widget.html" as widget %}
-{% for w in widgets %}{{ widget::render(w=w) }}{% endfor %}
+{% for w in widgets %}{{ <widget.render w={w} /> }}{% endfor %}

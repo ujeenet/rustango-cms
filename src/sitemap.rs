@@ -1,4 +1,4 @@
-//! `/sitemap.xml` for the public CMS — adopts [`rustango::sitemaps`].
+//! `/sitemap.xml` for the public CMS — adopts [`rustango::templates::sitemaps`].
 //!
 //! Walks every published, indexable [`Page`] in the current tenant,
 //! turns each row into a [`SitemapEntry`] (using the row's
@@ -25,7 +25,7 @@
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use rustango::core::Column as _;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::FetcherPool as _;
 
 use crate::locale_mode::LocaleMode;
@@ -187,13 +187,13 @@ fn shard_window(total: usize, shard_one_based: usize) -> Option<(usize, usize)> 
     Some((start, (start + SHARD_SIZE).min(total)))
 }
 
-/// The part of the tree a host's sitemap covers.
+/// The part of the tree a host's sitemap and feeds cover.
 ///
 /// A host mapped to a page (Sites screen) serves only that page's
 /// subtree, at paths relative to it, so its sitemap lists the same. A
 /// host on the default root lists everything, as before.
 #[derive(Default)]
-struct SiteScope {
+pub(crate) struct SiteScope {
     /// The root's `url_path` without a trailing slash, `""` for the default root.
     prefix: String,
     /// The root's materialized tree path, `None` for the default root.
@@ -201,7 +201,7 @@ struct SiteScope {
 }
 
 impl SiteScope {
-    async fn for_host(pool: &rustango::sql::Pool, headers: &HeaderMap) -> Self {
+    pub(crate) async fn for_host(pool: &rustango::sql::Pool, headers: &HeaderMap) -> Self {
         // A failed lookup lists the whole tenant, like the page router's fallback.
         match crate::site::root_for_host(pool, crate::router::host_header(headers)).await {
             Ok(Some(root)) => {
@@ -217,7 +217,7 @@ impl SiteScope {
     }
 
     /// Narrow a page query to this site's subtree.
-    fn narrow(
+    pub(crate) fn narrow(
         &self,
         qs: rustango::query::QuerySet<Page>,
     ) -> rustango::query::QuerySet<Page> {
@@ -228,7 +228,7 @@ impl SiteScope {
     }
 
     /// Rewrite fetched rows to the paths this host serves them at.
-    fn to_public(&self, rows: &mut [Page]) {
+    pub(crate) fn to_public(&self, rows: &mut [Page]) {
         if self.prefix.is_empty() {
             return;
         }
@@ -255,7 +255,7 @@ impl SiteScope {
 #[allow(private_interfaces)]
 pub async fn handle_sitemap(
     axum::extract::State(state): axum::extract::State<crate::router::PublicState>,
-    t: Tenant,
+    t: TenantScope,
     headers: HeaderMap,
 ) -> Response {
     let base = base_url(&headers);
@@ -269,7 +269,7 @@ pub async fn handle_sitemap(
     let scope = SiteScope::for_host(t.pool(), &headers).await;
     let listed = scope.narrow(
         Page::objects()
-            .where_(Page::status.is_in(crate::page::PageStatus::public_strings()))
+            .where_(crate::page::public_at(chrono::Utc::now()))
             .where_(Page::robots_index.eq(true)),
     );
     // #644 — a view-restricted page is not listed: crawlers are anonymous.
@@ -319,7 +319,7 @@ pub async fn handle_sitemap(
 #[allow(private_interfaces)]
 pub async fn handle_sitemap_shard(
     axum::extract::State(state): axum::extract::State<crate::router::PublicState>,
-    t: Tenant,
+    t: TenantScope,
     headers: HeaderMap,
     axum::extract::Path(shard_one_based): axum::extract::Path<usize>,
 ) -> Response {
@@ -334,7 +334,7 @@ pub async fn handle_sitemap_shard(
     let listed = || async {
         let qs = scope.narrow(
             Page::objects()
-                .where_(Page::status.is_in(crate::page::PageStatus::public_strings()))
+                .where_(crate::page::public_at(chrono::Utc::now()))
                 .where_(Page::robots_index.eq(true)),
         );
         let qs = match error_tid {
@@ -437,7 +437,9 @@ async fn build_urlset(
         let Some(pid) = p.id.get().copied() else {
             continue;
         };
-        let key = p.locale_variant_of.or(p.alias_of).unwrap_or(pid);
+        // An alias is not a translation: its page names the source as
+        // canonical, so it takes no part in the hreflang links.
+        let key = p.locale_variant_of.unwrap_or(pid);
         group_key.insert(pid, key);
     }
     let mut groups: std::collections::HashMap<i64, Vec<&Page>> = std::collections::HashMap::new();
@@ -756,8 +758,8 @@ async fn collect_images_for_pages(
     // of media ids for a single bulk fetch below.
     let mut heroes: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
     {
-        let permits = std::sync::Arc::new(rustango::__private_runtime::tokio::sync::Semaphore::new(HERO_LOADS));
-        let mut loads = rustango::__private_runtime::tokio::task::JoinSet::new();
+        let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(HERO_LOADS));
+        let mut loads = tokio::task::JoinSet::new();
         for p in pages {
             let Some(pid) = p.id.get().copied().filter(|&id| id != 0) else {
                 continue;
@@ -1065,7 +1067,7 @@ mod site_scope_tests {
                 schema,
             );
             for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
             }
         }
         for sql in [
@@ -1077,7 +1079,7 @@ mod site_scope_tests {
              (3, 1, 'Blog', 'blog', '0002/', '/blog', 1, 0, 'published', '', '')",
             "INSERT INTO cms_site (hostname, root_page_id) VALUES ('shop.example', 1)",
         ] {
-            rustango::sql::raw_execute_pool(&pool, sql, Vec::new()).await.expect("row");
+            rustango::sql::raw_execute_pool(sql, Vec::new(), &pool).await.expect("row");
         }
         pool
     }

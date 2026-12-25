@@ -10,7 +10,7 @@ This is chapter 14 of [Build a ceramics shop, step by step](shop-overview.md).
 
 ## Before you start
 
-- You did chapters [1](shop-brand.md) to [8](shop-menu.md). The **Product** page type is from [chapter 5](shop-product-type.md).
+- You did chapters [1](shop-brand.md) to [8](shop-menu.md). The **Product** page type is from [chapter 4](shop-product-type.md).
 - You can see **Management → Users** and **Utilities → Workflows** in the menu on the left. If you cannot, ask the person who manages your site.
 
 ## Words you will see
@@ -149,6 +149,7 @@ When you open the product, a banner says whose changes wait. The form shows the 
 | Nobody sees **Approve**. | Only people with the step's role (here **Administrator**) and superusers can approve. Give the role to the reviewer under **Management → Users**. |
 | **Reject** does nothing. | Write a note first: the reviewer must say what should change. |
 | You cannot delete a workflow. | A page type still uses it. Choose another workflow (or none) in the page type's **Settings** first. |
+| You cannot delete a role. | A step of a workflow still uses it. Remove that step from the workflow first; the message names it. |
 
 ## For developers
 

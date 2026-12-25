@@ -251,11 +251,11 @@ pub fn reverse_pattern(pattern: &str, captures: &HashMap<String, String>) -> Opt
 /// Returns the full URL (`{path}/{suffix}`), or null when the route /
 /// pattern can't be reversed.
 pub fn register_tera_function(tera: &mut tera::Tera) {
-    tera.register_function("routable_url", routable_url_fn);
+    crate::tera_compat::register_function(tera, "routable_url", routable_url_fn);
 }
 
-fn routable_url_fn(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Value> {
-    let path = args.get("path").and_then(tera::Value::as_str).unwrap_or("");
+fn routable_url_fn(args: &HashMap<String, serde_json::Value>) -> rustango::templates::extensions::Result<serde_json::Value> {
+    let path = args.get("path").and_then(serde_json::Value::as_str).unwrap_or("");
     // Captures = every kwarg except the reserved control keys.
     let reserved = ["path", "type", "route", "pattern"];
     let mut captures: HashMap<String, String> = HashMap::new();
@@ -266,21 +266,21 @@ fn routable_url_fn(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Va
         // Strings unwrap to their text; numbers/bools to their literal
         // (Value::to_string would JSON-quote a string).
         let s = match v {
-            tera::Value::String(s) => s.clone(),
+            serde_json::Value::String(s) => s.clone(),
             other => other.to_string(),
         };
         captures.insert(k.clone(), s);
     }
-    let suffix = if let Some(pattern) = args.get("pattern").and_then(tera::Value::as_str) {
+    let suffix = if let Some(pattern) = args.get("pattern").and_then(serde_json::Value::as_str) {
         reverse_pattern(pattern, &captures)
     } else {
-        let type_name = args.get("type").and_then(tera::Value::as_str).unwrap_or("");
+        let type_name = args.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
         let route = args
             .get("route")
-            .and_then(tera::Value::as_str)
+            .and_then(serde_json::Value::as_str)
             .unwrap_or("");
         if type_name.is_empty() || route.is_empty() {
-            return Ok(tera::Value::Null);
+            return Ok(serde_json::Value::Null);
         }
         match crate::page_type::find_handler(type_name) {
             Some(h) => reverse(&h.routes(), route, &captures),
@@ -288,8 +288,8 @@ fn routable_url_fn(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Va
         }
     };
     Ok(match suffix {
-        Some(s) => tera::Value::String(format!("{}/{s}", path.trim_end_matches('/'))),
-        None => tera::Value::Null,
+        Some(s) => serde_json::Value::String(format!("{}/{s}", path.trim_end_matches('/'))),
+        None => serde_json::Value::Null,
     })
 }
 

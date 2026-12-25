@@ -195,15 +195,13 @@ pub async fn denied_collection_ids(
         match CollectionViewRestriction::objects().fetch(pool).await {
             Ok(r) => r,
             Err(e) => {
-                // Fail *closed* would break every gallery on a transient
-                // error; fail open matches `access_context`, which logs
-                // and allows. The bytes stay gated either way.
+                // Like `access_context`: unknown rules hide the names.
                 tracing::warn!(
                     target: "rustango_cms::collection_view_restriction",
                     error = %e,
-                    "collection restriction lookup failed; treating collections as public",
+                    "collection restriction lookup failed; hiding every collection",
                 );
-                return denied;
+                return collection_ids.iter().copied().collect();
             }
         };
     if restrictions.is_empty() {
@@ -214,10 +212,14 @@ pub async fn denied_collection_ids(
         .map(|r| (r.collection_id, r))
         .collect();
 
-    let parents: HashMap<i64, Option<i64>> = crate::media::MediaCollection::objects()
-        .fetch(pool)
-        .await
-        .unwrap_or_default()
+    let collections = match crate::media::MediaCollection::objects().fetch(pool).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!(target: "rustango_cms::collection_view_restriction", error = %e, "collection lookup failed; hiding every collection");
+            return collection_ids.iter().copied().collect();
+        }
+    };
+    let parents: HashMap<i64, Option<i64>> = collections
         .into_iter()
         .filter_map(|c| c.id.get().copied().map(|id| (id, c.parent_id)))
         .collect();

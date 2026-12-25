@@ -221,26 +221,16 @@ pub async fn resolve_locale(
     pool: &rustango::sql::Pool,
     explicit_code: Option<&str>,
 ) -> Result<Option<crate::locale::Locale>, rustango::sql::ExecError> {
-    use rustango::core::Column as _;
-    use rustango::sql::FetcherPool as _;
+    let locales = crate::request_memo::locales(pool).await?;
     if let Some(code) = explicit_code {
-        let mut hits: Vec<crate::locale::Locale> = crate::locale::Locale::objects()
-            .where_(crate::locale::Locale::code.eq(code.to_owned()))
-            .where_(crate::locale::Locale::active.eq(true))
-            .fetch(pool)
-            .await?;
-        if let Some(l) = hits.pop() {
-            return Ok(Some(l));
+        if let Some(l) = locales.iter().rfind(|l| l.active && l.code == code) {
+            return Ok(Some(l.clone()));
         }
         // Unknown code → silently fall through to default. The
         // alternative (404) would surprise users following a stale
         // link.
     }
-    let mut defaults: Vec<crate::locale::Locale> = crate::locale::Locale::objects()
-        .where_(crate::locale::Locale::is_default.eq(true))
-        .fetch(pool)
-        .await?;
-    Ok(defaults.pop())
+    Ok(locales.into_iter().rfind(|l| l.is_default))
 }
 
 // ---------- Tera filter ----------
@@ -254,25 +244,25 @@ pub async fn resolve_locale(
 /// <h1>{{ page.title | t(field="title", translations=translations) }}</h1>
 /// ```
 pub fn register_tera_filter(tera: &mut tera::Tera) {
-    tera.register_filter("t", t_filter);
+    crate::tera_compat::register_filter(tera, "t", t_filter);
 }
 
 fn t_filter(
-    value: &tera::Value,
-    args: &std::collections::HashMap<String, tera::Value>,
-) -> tera::Result<tera::Value> {
+    value: &serde_json::Value,
+    args: &std::collections::HashMap<String, serde_json::Value>,
+) -> rustango::templates::extensions::Result<serde_json::Value> {
     let field = args
         .get("field")
-        .and_then(tera::Value::as_str)
-        .ok_or_else(|| tera::Error::msg("t filter: `field` (string) is required"))?;
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| rustango::templates::extensions::Error::msg("t filter: `field` (string) is required"))?;
 
     // Primary form: `translations` is a flat field→value map for the
     // current page. Used everywhere the rendered page itself owns the
     // text (titles, body, lead, etc.).
-    if let Some(map) = args.get("translations").and_then(tera::Value::as_object) {
-        if let Some(v) = map.get(field).and_then(tera::Value::as_str) {
+    if let Some(map) = args.get("translations").and_then(serde_json::Value::as_object) {
+        if let Some(v) = map.get(field).and_then(serde_json::Value::as_str) {
             if !v.is_empty() {
-                return Ok(tera::Value::String(v.to_owned()));
+                return Ok(serde_json::Value::String(v.to_owned()));
             }
         }
     }
@@ -282,18 +272,18 @@ fn t_filter(
     // translates against the child's own row.
     if let (Some(by_page), Some(page_id)) = (args.get("by_page"), args.get("page_id")) {
         let key = match page_id {
-            tera::Value::Number(n) => n.to_string(),
-            tera::Value::String(s) => s.clone(),
+            serde_json::Value::Number(n) => n.to_string(),
+            serde_json::Value::String(s) => s.clone(),
             _ => String::new(),
         };
         if let Some(per_page) = by_page.as_object().and_then(|m| m.get(&key)) {
             if let Some(v) = per_page
                 .as_object()
                 .and_then(|m| m.get(field))
-                .and_then(tera::Value::as_str)
+                .and_then(serde_json::Value::as_str)
             {
                 if !v.is_empty() {
-                    return Ok(tera::Value::String(v.to_owned()));
+                    return Ok(serde_json::Value::String(v.to_owned()));
                 }
             }
         }

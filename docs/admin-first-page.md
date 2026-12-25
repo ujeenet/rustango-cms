@@ -19,7 +19,7 @@
 | **Title** | The name of the page. Visitors see it at the top of the page. |
 | **Slug** | The last part of the page address. For the page `www.example.com/about-us`, the slug is `about-us`. |
 | **Root page** | A page at the top of your site, not inside another page. |
-| **Status** | Tells if visitors can see the page. **Draft** = only you can see it. **Published** = everybody can see it. |
+| **Status** | Tells if visitors can see the page. **Draft** = only people in the admin can see it. **Published** = everybody can see it. |
 
 ## Steps
 

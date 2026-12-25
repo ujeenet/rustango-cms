@@ -51,7 +51,7 @@ pub struct PageTypeSchema {
     pub version: i32,
 
     /// The authored node tree ([`crate::page_builder::schema::Document`]).
-    #[rustango(default = "'{}'::jsonb")]
+    #[rustango(default = "'{}'")]
     pub document: Value,
 
     pub created_by: Option<i64>,
@@ -96,7 +96,7 @@ pub struct Component {
     pub version: i32,
 
     /// [`crate::page_builder::schema::ComponentDoc`].
-    #[rustango(default = "'{}'::jsonb")]
+    #[rustango(default = "'{}'")]
     pub document: Value,
 
     #[rustango(auto_now_add)]
@@ -129,12 +129,12 @@ pub struct PageBuilderData {
     pub schema_version: i32,
 
     /// `{ "<component_slug>": <version> }` snapshot for lazy upgrade.
-    #[rustango(default = "'{}'::jsonb")]
+    #[rustango(default = "'{}'")]
     pub component_versions: Value,
 
     /// The filled values (scalars + nested groups + stream arrays +
     /// `_orphaned`).
-    #[rustango(default = "'{}'::jsonb")]
+    #[rustango(default = "'{}'")]
     pub data: Value,
 
     #[rustango(auto_now)]
@@ -189,6 +189,31 @@ pub async fn list_versions(
     rows.retain(|r| r.status != STATUS_DRAFT);
     rows.sort_by(|a, b| b.version.cmp(&a.version));
     Ok(rows)
+}
+
+/// Delete a page type with every schema row it has, the draft included,
+/// or nothing.
+///
+/// # Errors
+/// Propagates query / write failures.
+pub(crate) async fn delete_type(
+    pool: &Pool,
+    page_type: crate::page_type_model::PageType,
+) -> Result<(), rustango::sql::ExecError> {
+    use rustango::sql::FetcherTx as _;
+    let id = page_type.id.get().copied().unwrap_or_default();
+    rustango::atomic!(pool, |tx| {
+        let mut guard = tx.lock().await?;
+        let tx = &mut *guard;
+        let rows: Vec<PageTypeSchema> =
+            PageTypeSchema::objects().where_(PageTypeSchema::page_type_id.eq(id)).fetch_tx(tx).await?;
+        for row in rows {
+            row.delete_tx(tx).await?;
+        }
+        page_type.delete_tx(tx).await?;
+        Ok::<_, rustango::sql::ExecError>(())
+    })
+    .await
 }
 
 /// Upsert the single draft for a page type with `document`. Creates the
@@ -488,7 +513,7 @@ mod tests {
         ] {
             let ddl = create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
             for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                rustango::sql::raw_execute_pool(&pool, stmt, Vec::new())
+                rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool)
                     .await
                     .expect("ddl");
             }

@@ -196,7 +196,7 @@ fn generic_render(def: &DynBlockDef, value: &Value, ctx: &BlockRenderCtx<'_>) ->
     let obj = value.as_object();
     let mut out = format!(
         "<section class=\"pb-group pb-group--{}\">",
-        tera::escape_html(def.type_name)
+        rustango::text::html_escape(def.type_name)
     );
     for field in &def.fields {
         let BlockField::Widget { name, label, widget, options, .. } = field else {
@@ -223,7 +223,7 @@ fn generic_render(def: &DynBlockDef, value: &Value, ctx: &BlockRenderCtx<'_>) ->
         };
         out.push_str(&format!(
             "<div class=\"pb-field pb-field--{}\">{inner}</div>",
-            tera::escape_html(name)
+            rustango::text::html_escape(name)
         ));
     }
     out.push_str("</section>");

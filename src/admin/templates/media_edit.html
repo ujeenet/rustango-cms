@@ -133,7 +133,7 @@
         </div>
         <div class="rcms-flex rcms-gap-2 rcms-flex-wrap rcms-items-center">
             <button type="button" class="rcms-btn rcms-btn-small" id="crop-apply" disabled
-                    onclick="return confirm('{{ "Apply destructive crop? Original bytes are replaced and renditions purged." | translate(locale=LANG) }}');">
+                    onclick="return confirm({{ "Apply destructive crop? Original bytes are replaced and renditions purged." | translate(locale=LANG) | json_encode() }});">
                 <span class="material-symbols-rounded sm">crop</span> {{ "Apply crop" | translate(locale=LANG) }}
             </button>
             <button type="button" class="rcms-btn rcms-btn-tonal rcms-btn-small" id="crop-clone" disabled>
@@ -201,7 +201,7 @@
       action="{{ url(name='rcms-admin:media:replace', id=media.id) }}"
       enctype="multipart/form-data"
       class="rcms-card rcms-mt-6 rcms-maxw-900"
-      onsubmit="return confirm('{{ "Replace bytes for media #{id}? Every page that uses this image will serve the new file, and cached renditions of the old bytes are purged." | translate(locale=LANG, id=media.id) }}');">
+      onsubmit="return confirm({{ "Replace bytes for media #{id}? Every page that uses this image will serve the new file, and cached renditions of the old bytes are purged." | translate(locale=LANG, id=media.id) | json_encode() }});">
     {{ csrf_token | csrf_input | safe }}
     <h2 class="rcms-m-0 rcms-mb-3">{{ "Replace image" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-mt-0">

@@ -87,12 +87,12 @@
        clears `collection`, so search + date selections survive a
        collection switch (media has no page param to reset). #}
     <aside class="rcms-collection-rail" aria-label="{{ "Media collections" | translate(locale=LANG) }}">
-        <h3 class="rcms-flex rcms-items-center rcms-justify-between">
+        <h2 class="rcms-text-base rcms-flex rcms-items-center rcms-justify-between">
             <span>{{ "Collections" | translate(locale=LANG) }}</span>
             <a href="{{ url(name='rcms-admin:media:collections') }}" title="{{ "Manage collections" | translate(locale=LANG) }}" class="rcms-text-primary">
                 <span class="material-symbols-rounded sm">tune</span>
             </a>
-        </h3>
+        </h2>
         <a href="{{ self_url }}{{ query_string | querystring(collection=qs_none) | safe }}" class="rcms-collection-link{% if not collection_filter %} active{% endif %}">
             <span class="material-symbols-rounded">folder_open</span>
             <span>{{ "All" | translate(locale=LANG) }}</span>
@@ -307,10 +307,10 @@
                             <td class="rcms-text-muted rcms-text-xs">
                                 {{ m.uploaded_at | naturaltime }}
                                 <br>
-                                <time class="rcms-hint rcms-text-2xs" data-utc="{{ m.uploaded_at | date(format='%+') }}">{{ m.uploaded_at }}</time>
+                                <time class="rcms-hint rcms-text-2xs" data-utc="{{ m.uploaded_at | format_date(format='%+') }}">{{ m.uploaded_at }}</time>
                             </td>
                             <td class="rcms-actions">
-                                <form method="post" action="{{ url(name='rcms-admin:media:delete', id=m.id) }}" onsubmit="return confirm('Delete {{ m.filename }}?');">
+                                <form method="post" action="{{ url(name='rcms-admin:media:delete', id=m.id) }}" onsubmit="return confirm({{ ("Delete " ~ m.filename ~ "?") | json_encode() }});">
                                     {{ csrf_token | csrf_input | safe }}
                                     <button type="submit" class="rcms-btn rcms-btn-danger rcms-btn-small">{{ "Delete" | translate(locale=LANG) }}</button>
                                 </form>

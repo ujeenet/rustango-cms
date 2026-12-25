@@ -1,0 +1,4468 @@
+{
+  "app": "cms",
+  "engine": 2,
+  "format": 1,
+  "id": "0001_initial",
+  "operations": [
+    {
+      "columns": [
+        {
+          "name": "id",
+          "ty": "i64",
+          "unique": true
+        }
+      ],
+      "op": "extern_table",
+      "owner": "system",
+      "table": "rustango_roles",
+      "v": 1
+    },
+    {
+      "columns": [
+        {
+          "name": "id",
+          "ty": "i64",
+          "unique": true
+        }
+      ],
+      "op": "extern_table",
+      "owner": "system",
+      "table": "rustango_users",
+      "v": 1
+    },
+    {
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "browser",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "country",
+            "max_length": 2,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "ty": "datetime"
+          },
+          {
+            "column": "device",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "duration_ms",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "event_type",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "is_bounce",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "locale",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "max_scroll_pct",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "os",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "path",
+            "max_length": 512,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "referrer_host",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "screen_h",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "screen_w",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "session_id",
+            "max_length": 36,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "visitor_id",
+            "max_length": 36,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_analytics_event",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "slug"
+          ],
+          "constraint": true,
+          "name": "cms_component_slug_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "description",
+            "default": "''",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "document",
+            "nullable": false,
+            "portable_default": "empty_object",
+            "ty": "json"
+          },
+          {
+            "column": "icon",
+            "default": "''",
+            "max_length": 80,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "label",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "slug",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "version",
+            "default": "1",
+            "nullable": false,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_component",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "key"
+          ],
+          "name": "cms_dismissible_key_idx"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "name": "cms_dismissible_user_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "dismissed_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "key",
+            "max_length": 128,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "user_id",
+            "fk": {
+              "name": "cms_dismissible_user_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_dismissible",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "form_snippet_id"
+          ],
+          "name": "cms_form_entry_form_snippet_id_idx"
+        },
+        {
+          "columns": [
+            "source_page_id"
+          ],
+          "name": "cms_form_entry_source_page_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "data_json",
+            "nullable": false,
+            "ty": "json"
+          },
+          {
+            "column": "form_snippet_id",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "form_version",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "ip",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "locale",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "source_page_id",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "source_url",
+            "max_length": 512,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "submitted_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_form_entry",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "app_label"
+          ],
+          "name": "cms_library_type_app_label_idx"
+        },
+        {
+          "columns": [
+            "type_name"
+          ],
+          "name": "cms_library_type_type_name_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "app_label",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "extension_table",
+            "max_length": 128,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "type_name",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "verbose_name",
+            "max_length": 128,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_library_type",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "code"
+          ],
+          "name": "cms_locale_code_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "active",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "code",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "is_default",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "name",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_locale",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "parent_id"
+          ],
+          "name": "cms_media_collection_parent_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "name",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "parent_id",
+            "fk": {
+              "name": "cms_media_collection_parent_id_fkey",
+              "on": "id",
+              "to": "cms_media_collection"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_media_collection",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "collection_id"
+          ],
+          "name": "cms_collection_permission_collection_id_idx"
+        },
+        {
+          "columns": [
+            "role_id"
+          ],
+          "name": "cms_collection_permission_role_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "collection_id",
+            "fk": {
+              "name": "cms_collection_permission_collection_id_fkey",
+              "on": "id",
+              "to": "cms_media_collection"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "permission",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "role_id",
+            "fk": {
+              "name": "cms_collection_permission_role_id_fkey",
+              "on": "id",
+              "to": "rustango_roles"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_collection_permission",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "collection_id"
+          ],
+          "name": "cms_collection_view_restriction_collection_id_idx"
+        },
+        {
+          "columns": [
+            "kind"
+          ],
+          "name": "cms_collection_view_restriction_kind_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "codenames",
+            "nullable": false,
+            "portable_default": "empty_array",
+            "ty": "json"
+          },
+          {
+            "column": "collection_id",
+            "fk": {
+              "name": "cms_collection_view_restriction_collection_id_fkey",
+              "on": "id",
+              "to": "cms_media_collection"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "group_ids",
+            "nullable": false,
+            "ty": "json"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "kind",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "password_hash",
+            "default": "''",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_collection_view_restriction",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "collection_id"
+          ],
+          "name": "cms_media_collection_id_idx"
+        },
+        {
+          "columns": [
+            "content_hash"
+          ],
+          "name": "cms_media_content_hash_idx"
+        },
+        {
+          "columns": [
+            "kind"
+          ],
+          "name": "cms_media_kind_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "alt_text",
+            "max_length": 1024,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "collection_id",
+            "fk": {
+              "name": "cms_media_collection_id_fkey",
+              "on": "id",
+              "to": "cms_media_collection"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "content_hash",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "description",
+            "default": "''",
+            "max_length": 1024,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "filename",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "focal_point_x",
+            "nullable": true,
+            "ty": "f32"
+          },
+          {
+            "column": "focal_point_y",
+            "nullable": true,
+            "ty": "f32"
+          },
+          {
+            "column": "height",
+            "nullable": true,
+            "ty": "i32"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "kind",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "mime",
+            "max_length": 128,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "size",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "storage_key",
+            "max_length": 512,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "title",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "uploaded_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "uploaded_by",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "width",
+            "nullable": true,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_media",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "content_hash"
+          ],
+          "name": "cms_media_rendition_content_hash_idx"
+        },
+        {
+          "columns": [
+            "filter_spec"
+          ],
+          "name": "cms_media_rendition_filter_spec_idx"
+        },
+        {
+          "columns": [
+            "media_id"
+          ],
+          "name": "cms_media_rendition_media_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "content_hash",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "filter_spec",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "height",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "last_used_at",
+            "nullable": false,
+            "ty": "datetime"
+          },
+          {
+            "column": "media_id",
+            "fk": {
+              "name": "cms_media_rendition_media_id_fkey",
+              "on": "id",
+              "to": "cms_media"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "mime",
+            "max_length": 128,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "size",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "storage_key",
+            "max_length": 512,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "width",
+            "nullable": false,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_media_rendition",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "slug"
+          ],
+          "constraint": true,
+          "name": "cms_menu_slug_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "name",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "slug",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_menu",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "kind"
+          ],
+          "name": "cms_notification_pref_kind_idx"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "name": "cms_notification_pref_user_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "enabled",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "kind",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "user_id",
+            "fk": {
+              "name": "cms_notification_pref_user_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_notification_pref",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "kind"
+          ],
+          "name": "cms_notification_target_kind_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "config",
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "enabled",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "events",
+            "max_length": 512,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "kind",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "label",
+            "max_length": 150,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "secret",
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "source_id",
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_notification_target",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "event"
+          ],
+          "name": "cms_notification_delivery_event_idx"
+        },
+        {
+          "columns": [
+            "status"
+          ],
+          "name": "cms_notification_delivery_status_idx"
+        },
+        {
+          "columns": [
+            "target_id"
+          ],
+          "name": "cms_notification_delivery_target_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "attempts",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "event",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "last_error",
+            "max_length": 512,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "next_attempt_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "payload",
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "sent_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "status",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "target_id",
+            "fk": {
+              "name": "cms_notification_delivery_target_id_fkey",
+              "on": "id",
+              "to": "cms_notification_target"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_notification_delivery",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "app_label"
+          ],
+          "name": "cms_page_type_app_label_idx"
+        },
+        {
+          "columns": [
+            "type_name"
+          ],
+          "constraint": true,
+          "name": "cms_page_type_type_name_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "allowed_child_types",
+            "nullable": false,
+            "portable_default": "empty_array",
+            "ty": "json"
+          },
+          {
+            "column": "allowed_parent_types",
+            "nullable": false,
+            "ty": "json"
+          },
+          {
+            "column": "app_label",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "default_template",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "is_creatable",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "type_name",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "verbose_name",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "view_mode",
+            "default": "'auto'",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "workflow",
+            "default": "''",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_page_type",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_type_id"
+          ],
+          "name": "cms_page_type_schema_page_type_id_idx"
+        },
+        {
+          "columns": [
+            "status"
+          ],
+          "name": "cms_page_type_schema_status_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "created_by",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "document",
+            "nullable": false,
+            "portable_default": "empty_object",
+            "ty": "json"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_type_id",
+            "fk": {
+              "name": "cms_page_type_schema_page_type_id_fkey",
+              "on": "id",
+              "to": "cms_page_type"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "status",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "version",
+            "default": "1",
+            "nullable": false,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_page_type_schema",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "from_path"
+          ],
+          "name": "cms_redirect_from_path_idx"
+        },
+        {
+          "columns": [
+            "from_path"
+          ],
+          "constraint": true,
+          "name": "cms_redirect_from_path_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "disabled_reason",
+            "default": "''",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "from_page_id",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "from_path",
+            "max_length": 510,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "hit_count",
+            "default": "0",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "is_active",
+            "nullable": false,
+            "portable_default": "true",
+            "ty": "bool"
+          },
+          {
+            "column": "is_permanent",
+            "nullable": false,
+            "portable_default": "true",
+            "ty": "bool"
+          },
+          {
+            "column": "last_hit_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "note",
+            "default": "''",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "overrides_live",
+            "nullable": false,
+            "portable_default": "false",
+            "ty": "bool"
+          },
+          {
+            "column": "to_page_id",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "to_path",
+            "max_length": 1024,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_redirect",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "from_kind"
+          ],
+          "name": "cms_reference_index_from_kind_idx"
+        },
+        {
+          "columns": [
+            "to_kind"
+          ],
+          "name": "cms_reference_index_to_kind_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "field_path",
+            "max_length": 128,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "from_id",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "from_kind",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "to_id",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "to_kind",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_reference_index",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "normalized"
+          ],
+          "name": "cms_search_query_normalized_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "first_seen_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "hits",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "last_seen_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "normalized",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "raw",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_search_query",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "created_at"
+          ],
+          "name": "cms_security_event_created_at_idx"
+        },
+        {
+          "columns": [
+            "event"
+          ],
+          "name": "cms_security_event_event_idx"
+        },
+        {
+          "columns": [
+            "username"
+          ],
+          "name": "cms_security_event_username_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "actor",
+            "default": "''",
+            "max_length": 150,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "detail",
+            "default": "''",
+            "max_length": 1000,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "event",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "ip_address",
+            "default": "''",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "reason",
+            "default": "''",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "source",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "user_agent",
+            "default": "''",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "user_id",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "username",
+            "max_length": 150,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_security_event",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "scope"
+          ],
+          "name": "cms_site_setting_scope_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "scope",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "value_json",
+            "nullable": false,
+            "ty": "json"
+          }
+        ],
+        "name": "cms_site_setting",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "folder_path"
+          ],
+          "name": "cms_snippet_folder_path_idx"
+        },
+        {
+          "columns": [
+            "slug"
+          ],
+          "constraint": true,
+          "name": "cms_snippet_slug_key",
+          "unique": true
+        },
+        {
+          "columns": [
+            "type_name"
+          ],
+          "name": "cms_snippet_type_name_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "body_markdown",
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "data",
+            "nullable": false,
+            "portable_default": "empty_object",
+            "ty": "json"
+          },
+          {
+            "column": "deleted_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "folder_path",
+            "default": "''",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "slug",
+            "max_length": 128,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "title",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "type_name",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_snippet",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "snippet_id"
+          ],
+          "name": "cms_snippet_revision_snippet_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "captured_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "captured_by",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "sequence",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "snapshot",
+            "nullable": false,
+            "ty": "json"
+          },
+          {
+            "column": "snippet_id",
+            "fk": {
+              "name": "cms_snippet_revision_snippet_id_fkey",
+              "on": "id",
+              "to": "cms_snippet"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_snippet_revision",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "field_path"
+          ],
+          "name": "cms_snippet_translation_field_path_idx"
+        },
+        {
+          "columns": [
+            "locale_id"
+          ],
+          "name": "cms_snippet_translation_locale_id_idx"
+        },
+        {
+          "columns": [
+            "snippet_id"
+          ],
+          "name": "cms_snippet_translation_snippet_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "field_path",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "locale_id",
+            "fk": {
+              "name": "cms_snippet_translation_locale_id_fkey",
+              "on": "id",
+              "to": "cms_locale"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "snippet_id",
+            "fk": {
+              "name": "cms_snippet_translation_snippet_id_fkey",
+              "on": "id",
+              "to": "cms_snippet"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "value",
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_snippet_translation",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "slug"
+          ],
+          "constraint": true,
+          "name": "cms_taxonomy_slug_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "description",
+            "default": "''",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "ext_table",
+            "default": "''",
+            "max_length": 120,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "hierarchical",
+            "nullable": false,
+            "portable_default": "true",
+            "ty": "bool"
+          },
+          {
+            "column": "icon",
+            "default": "''",
+            "max_length": 80,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "max_depth",
+            "default": "10",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "slug",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "verbose_name",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_taxonomy",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "parent_id"
+          ],
+          "name": "cms_category_parent_id_idx"
+        },
+        {
+          "columns": [
+            "path"
+          ],
+          "name": "cms_category_path_idx"
+        },
+        {
+          "columns": [
+            "slug"
+          ],
+          "name": "cms_category_slug_idx"
+        },
+        {
+          "columns": [
+            "taxonomy_id"
+          ],
+          "name": "cms_category_taxonomy_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "depth",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "description",
+            "default": "''",
+            "max_length": 1024,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "featured_image_id",
+            "fk": {
+              "name": "cms_category_featured_image_id_fkey",
+              "on": "id",
+              "to": "cms_media"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "name",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "parent_id",
+            "fk": {
+              "name": "cms_category_parent_id_fkey",
+              "on": "id",
+              "to": "cms_category"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "path",
+            "max_length": 510,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "slug",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "taxonomy_id",
+            "fk": {
+              "name": "cms_category_taxonomy_id_fkey",
+              "on": "id",
+              "to": "cms_taxonomy"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "thumbnail_id",
+            "fk": {
+              "name": "cms_category_thumbnail_id_fkey",
+              "on": "id",
+              "to": "cms_media"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_category",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "category_id"
+          ],
+          "name": "cms_category_translation_category_id_idx"
+        },
+        {
+          "columns": [
+            "field_path"
+          ],
+          "name": "cms_category_translation_field_path_idx"
+        },
+        {
+          "columns": [
+            "locale_id"
+          ],
+          "name": "cms_category_translation_locale_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "category_id",
+            "fk": {
+              "name": "cms_category_translation_category_id_fkey",
+              "on": "id",
+              "to": "cms_category"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "field_path",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "locale_id",
+            "fk": {
+              "name": "cms_category_translation_locale_id_fkey",
+              "on": "id",
+              "to": "cms_locale"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "value",
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_category_translation",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "slug"
+          ],
+          "constraint": true,
+          "name": "cms_theme_slug_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "color_bg",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_bg_dark",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_border",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_border_dark",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_error",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_focus_ring",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_info",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_link",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_success",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_surface",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_surface_dark",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_text_muted",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_text_muted_dark",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_text_primary",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_text_primary_dark",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_text_secondary",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_text_secondary_dark",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_warning",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "default_mode",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "font_body",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "font_heading",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "font_url",
+            "max_length": 500,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "is_admin_default",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "is_default",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "name",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "radius_lg",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "radius_md",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "radius_sm",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "shadow_lg",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "shadow_md",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "shadow_sm",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "slug",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_theme",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "theme_id"
+          ],
+          "name": "cms_brand_color_theme_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "color_value",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "color_value_dark",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "name",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "slug",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "theme_id",
+            "fk": {
+              "name": "cms_brand_color_theme_id_fkey",
+              "on": "id",
+              "to": "cms_theme"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_brand_color",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_type_id"
+          ],
+          "name": "cms_page_page_type_id_idx"
+        },
+        {
+          "columns": [
+            "path"
+          ],
+          "name": "cms_page_path_idx"
+        },
+        {
+          "columns": [
+            "status"
+          ],
+          "name": "cms_page_status_idx"
+        },
+        {
+          "columns": [
+            "url_path"
+          ],
+          "name": "cms_page_url_path_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "alias_of",
+            "fk": {
+              "name": "cms_page_alias_of_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "depth",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "expire_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "go_live_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "last_published_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "locale_variant_of",
+            "fk": {
+              "name": "cms_page_locale_variant_of_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "notification_pre_published_sent",
+            "nullable": false,
+            "portable_default": "false",
+            "ty": "bool"
+          },
+          {
+            "column": "og_description",
+            "default": "''",
+            "max_length": 300,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "og_image_media_id",
+            "fk": {
+              "name": "cms_page_og_image_media_id_fkey",
+              "on": "id",
+              "to": "cms_media"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "og_title",
+            "default": "''",
+            "max_length": 120,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "page_type_id",
+            "fk": {
+              "name": "cms_page_page_type_id_fkey",
+              "on": "id",
+              "to": "cms_page_type"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "parent_id",
+            "fk": {
+              "name": "cms_page_parent_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "path",
+            "max_length": 510,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "preview_path",
+            "default": "''",
+            "max_length": 510,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "published_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "robots_index",
+            "nullable": false,
+            "portable_default": "true",
+            "ty": "bool"
+          },
+          {
+            "column": "seo_description",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "seo_title",
+            "max_length": 70,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "show_in_menus",
+            "nullable": false,
+            "portable_default": "false",
+            "ty": "bool"
+          },
+          {
+            "column": "sitemap_priority",
+            "default": "0.5",
+            "nullable": false,
+            "ty": "f32"
+          },
+          {
+            "column": "slug",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "status",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "template_override",
+            "default": "''",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "theme_id",
+            "fk": {
+              "name": "cms_page_theme_id_fkey",
+              "on": "id",
+              "to": "cms_theme"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "title",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "twitter_card",
+            "default": "'summary_large_image'",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "url_path",
+            "default": "''",
+            "max_length": 510,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_page",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "author_id"
+          ],
+          "name": "cms_comment_author_id_idx"
+        },
+        {
+          "columns": [
+            "field_path"
+          ],
+          "name": "cms_comment_field_path_idx"
+        },
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_comment_page_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "author_id",
+            "fk": {
+              "name": "cms_comment_author_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "body",
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "field_path",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_comment_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "resolved_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "resolved_by",
+            "nullable": true,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_comment",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "author_id"
+          ],
+          "name": "cms_comment_reply_author_id_idx"
+        },
+        {
+          "columns": [
+            "comment_id"
+          ],
+          "name": "cms_comment_reply_comment_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "author_id",
+            "fk": {
+              "name": "cms_comment_reply_author_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "body",
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "comment_id",
+            "fk": {
+              "name": "cms_comment_reply_comment_id_fkey",
+              "on": "id",
+              "to": "cms_comment"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_comment_reply",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_editing_session_page_id_idx"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "name": "cms_editing_session_user_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "is_editing",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "last_seen_at",
+            "nullable": false,
+            "ty": "datetime"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_editing_session_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "user_id",
+            "fk": {
+              "name": "cms_editing_session_user_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_editing_session",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "constraint": true,
+          "name": "cms_error_page_page_id_key",
+          "unique": true
+        },
+        {
+          "columns": [
+            "status_code"
+          ],
+          "name": "cms_error_page_status_code_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "body",
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_error_page_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "status_code",
+            "max_length": 8,
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_error_page",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "menu_id"
+          ],
+          "name": "cms_menu_item_menu_id_idx"
+        },
+        {
+          "columns": [
+            "parent_id"
+          ],
+          "name": "cms_menu_item_parent_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "external_url",
+            "max_length": 500,
+            "nullable": true,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "label",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "menu_id",
+            "fk": {
+              "name": "cms_menu_item_menu_id_fkey",
+              "on": "id",
+              "to": "cms_menu"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "open_in_new_tab",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_menu_item_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "parent_id",
+            "fk": {
+              "name": "cms_menu_item_parent_id_fkey",
+              "on": "id",
+              "to": "cms_menu_item"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_menu_item",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "field_path"
+          ],
+          "name": "cms_menu_item_translation_field_path_idx"
+        },
+        {
+          "columns": [
+            "item_id"
+          ],
+          "name": "cms_menu_item_translation_item_id_idx"
+        },
+        {
+          "columns": [
+            "locale_id"
+          ],
+          "name": "cms_menu_item_translation_locale_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "field_path",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "item_id",
+            "fk": {
+              "name": "cms_menu_item_translation_item_id_fkey",
+              "on": "id",
+              "to": "cms_menu_item"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "locale_id",
+            "fk": {
+              "name": "cms_menu_item_translation_locale_id_fkey",
+              "on": "id",
+              "to": "cms_locale"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "value",
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_menu_item_translation",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "constraint": true,
+          "name": "cms_page_builder_data_page_id_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "component_versions",
+            "nullable": false,
+            "portable_default": "empty_object",
+            "ty": "json"
+          },
+          {
+            "column": "data",
+            "nullable": false,
+            "portable_default": "empty_object",
+            "ty": "json"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_builder_data_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "schema_version",
+            "default": "0",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_page_builder_data",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "category_id"
+          ],
+          "name": "cms_page_category_category_id_idx"
+        },
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_page_category_page_id_idx"
+        },
+        {
+          "columns": [
+            "taxonomy_id"
+          ],
+          "name": "cms_page_category_taxonomy_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "category_id",
+            "fk": {
+              "name": "cms_page_category_category_id_fkey",
+              "on": "id",
+              "to": "cms_category"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_category_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "taxonomy_id",
+            "fk": {
+              "name": "cms_page_category_taxonomy_id_fkey",
+              "on": "id",
+              "to": "cms_taxonomy"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_page_category",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_page_lock_page_id_idx"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "name": "cms_page_lock_user_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "acquired_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "expires_at",
+            "nullable": false,
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_lock_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "user_id",
+            "fk": {
+              "name": "cms_page_lock_user_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_page_lock",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "action"
+          ],
+          "name": "cms_page_log_entry_action_idx"
+        },
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_page_log_entry_page_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "action",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "actor_id",
+            "fk": {
+              "name": "cms_page_log_entry_actor_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "data_json",
+            "default": "('{}')",
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "message",
+            "default": "''",
+            "max_length": 500,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_log_entry_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_page_log_entry",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "constraint": true,
+          "name": "cms_page_pending_change_page_id_key",
+          "unique": true
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_by",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "form",
+            "nullable": false,
+            "ty": "json"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_pending_change_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_page_pending_change",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_page_permission_page_id_idx"
+        },
+        {
+          "columns": [
+            "role_id"
+          ],
+          "name": "cms_page_permission_role_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_permission_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "permission",
+            "max_length": 32,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "role_id",
+            "fk": {
+              "name": "cms_page_permission_role_id_fkey",
+              "on": "id",
+              "to": "rustango_roles"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_page_permission",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_page_snippet_m2m_page_id_idx"
+        },
+        {
+          "columns": [
+            "relation_name"
+          ],
+          "name": "cms_page_snippet_m2m_relation_name_idx"
+        },
+        {
+          "columns": [
+            "snippet_id"
+          ],
+          "name": "cms_page_snippet_m2m_snippet_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_snippet_m2m_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "relation_name",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "snippet_id",
+            "fk": {
+              "name": "cms_page_snippet_m2m_snippet_id_fkey",
+              "on": "id",
+              "to": "cms_snippet"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_page_snippet_m2m",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_page_subscription_page_id_idx"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "name": "cms_page_subscription_user_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "comment_notifications",
+            "nullable": false,
+            "portable_default": "false",
+            "ty": "bool"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_subscription_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "user_id",
+            "fk": {
+              "name": "cms_page_subscription_user_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_page_subscription",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "name"
+          ],
+          "name": "cms_page_tag_name_idx"
+        },
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_page_tag_page_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "name",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_tag_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_page_tag",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "kind"
+          ],
+          "name": "cms_page_view_restriction_kind_idx"
+        },
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_page_view_restriction_page_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "codenames",
+            "nullable": false,
+            "portable_default": "empty_array",
+            "ty": "json"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "group_ids",
+            "nullable": false,
+            "ty": "json"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "kind",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_page_view_restriction_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "password_hash",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_page_view_restriction",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_revision_page_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "created_by",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_revision_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "sequence",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "snapshot",
+            "nullable": false,
+            "ty": "json"
+          }
+        ],
+        "name": "cms_revision",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_search_promotion_page_id_idx"
+        },
+        {
+          "columns": [
+            "query_id"
+          ],
+          "name": "cms_search_promotion_query_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "description",
+            "max_length": 200,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_search_promotion_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "query_id",
+            "fk": {
+              "name": "cms_search_promotion_query_id_fkey",
+              "on": "id",
+              "to": "cms_search_query"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          }
+        ],
+        "name": "cms_search_promotion",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "hostname"
+          ],
+          "name": "cms_site_hostname_idx"
+        },
+        {
+          "columns": [
+            "hostname"
+          ],
+          "constraint": true,
+          "name": "cms_site_hostname_key",
+          "unique": true
+        },
+        {
+          "columns": [
+            "root_page_id"
+          ],
+          "name": "cms_site_root_page_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "hostname",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "root_page_id",
+            "fk": {
+              "name": "cms_site_root_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_site",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "field_path"
+          ],
+          "name": "cms_translation_field_path_idx"
+        },
+        {
+          "columns": [
+            "locale_id"
+          ],
+          "name": "cms_translation_locale_id_idx"
+        },
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_translation_page_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "field_path",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "locale_id",
+            "fk": {
+              "name": "cms_translation_locale_id_fkey",
+              "on": "id",
+              "to": "cms_locale"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_translation_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "value",
+            "nullable": false,
+            "ty": "string"
+          }
+        ],
+        "name": "cms_translation",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "content_hash"
+          ],
+          "name": "cms_uploaded_file_content_hash_idx"
+        },
+        {
+          "columns": [
+            "user_id"
+          ],
+          "name": "cms_uploaded_file_user_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "content_hash",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "mime",
+            "max_length": 128,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "original_filename",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "size",
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "storage_key",
+            "max_length": 512,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "uploaded_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "user_id",
+            "fk": {
+              "name": "cms_uploaded_file_user_id_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_uploaded_file",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "name"
+          ],
+          "name": "cms_workflow_name_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "active",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "created_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "description",
+            "max_length": 255,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "name",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "require_reapproval_on_edit",
+            "nullable": false,
+            "ty": "bool"
+          },
+          {
+            "column": "updated_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          }
+        ],
+        "name": "cms_workflow",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "page_id"
+          ],
+          "name": "cms_workflow_state_page_id_idx"
+        },
+        {
+          "columns": [
+            "requested_by"
+          ],
+          "name": "cms_workflow_state_requested_by_idx"
+        },
+        {
+          "columns": [
+            "status"
+          ],
+          "name": "cms_workflow_state_status_idx"
+        },
+        {
+          "columns": [
+            "workflow_id"
+          ],
+          "name": "cms_workflow_state_workflow_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "current_task_id",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "column": "finished_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "page_id",
+            "fk": {
+              "name": "cms_workflow_state_page_id_fkey",
+              "on": "id",
+              "to": "cms_page"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "requested_at",
+            "nullable": false,
+            "portable_default": "now",
+            "ty": "datetime"
+          },
+          {
+            "column": "requested_by",
+            "fk": {
+              "name": "cms_workflow_state_requested_by_fkey",
+              "on": "id",
+              "to": "rustango_users"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "status",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "workflow_id",
+            "fk": {
+              "name": "cms_workflow_state_workflow_id_fkey",
+              "on": "id",
+              "to": "cms_workflow"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_workflow_state",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "role_id"
+          ],
+          "name": "cms_workflow_task_role_id_idx"
+        },
+        {
+          "columns": [
+            "workflow_id"
+          ],
+          "name": "cms_workflow_task_workflow_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "kind",
+            "default": "'group_approval'",
+            "max_length": 64,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "name",
+            "max_length": 100,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "role_id",
+            "fk": {
+              "name": "cms_workflow_task_role_id_fkey",
+              "on": "id",
+              "to": "rustango_roles"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "sort_order",
+            "nullable": false,
+            "ty": "i32"
+          },
+          {
+            "column": "webhook_url",
+            "default": "''",
+            "max_length": 500,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "workflow_id",
+            "fk": {
+              "name": "cms_workflow_task_workflow_id_fkey",
+              "on": "id",
+              "to": "cms_workflow"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_workflow_task",
+        "scope": "tenant"
+      },
+      "v": 1
+    },
+    {
+      "indexes": [
+        {
+          "columns": [
+            "status"
+          ],
+          "name": "cms_task_state_status_idx"
+        },
+        {
+          "columns": [
+            "task_id"
+          ],
+          "name": "cms_task_state_task_id_idx"
+        },
+        {
+          "columns": [
+            "workflow_state_id"
+          ],
+          "name": "cms_task_state_workflow_state_id_idx"
+        }
+      ],
+      "op": "adopt_table",
+      "table": {
+        "fields": [
+          {
+            "column": "comment",
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "decided_at",
+            "nullable": true,
+            "ty": "datetime"
+          },
+          {
+            "column": "decided_by",
+            "nullable": true,
+            "ty": "i64"
+          },
+          {
+            "auto": true,
+            "column": "id",
+            "nullable": false,
+            "primary_key": true,
+            "ty": "i64"
+          },
+          {
+            "column": "status",
+            "max_length": 16,
+            "nullable": false,
+            "ty": "string"
+          },
+          {
+            "column": "task_id",
+            "fk": {
+              "name": "cms_task_state_task_id_fkey",
+              "on": "id",
+              "to": "cms_workflow_task"
+            },
+            "nullable": false,
+            "ty": "i64"
+          },
+          {
+            "column": "workflow_state_id",
+            "fk": {
+              "name": "cms_task_state_workflow_state_id_fkey",
+              "on": "id",
+              "to": "cms_workflow_state"
+            },
+            "nullable": false,
+            "ty": "i64"
+          }
+        ],
+        "name": "cms_task_state",
+        "scope": "tenant"
+      },
+      "v": 1
+    }
+  ],
+  "parents": [],
+  "target": "tenant"
+}

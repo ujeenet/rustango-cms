@@ -12,16 +12,16 @@
 //!
 //! ```sh
 //! export DATABASE_URL="sqlite:./var/registry.db?mode=rwc"
+//! export RUSTANGO_ENV=dev   # login cookies over plain http
 //! export RUSTANGO_SECRET_KEY="change-me"   # encrypts stored secrets; forms need it to send email
 //! ARGS="--example ceramics_shop --no-default-features --features sqlite"
 //!
-//! cargo run $ARGS -- migrate-registry
+//! cargo run $ARGS -- dbmigrate apply
 //! cargo run $ARGS -- create-tenant shop \
 //!     --mode database \
 //!     --database-url "sqlite:./var/shop.db?mode=rwc" \
 //!     --host-pattern shop.localhost
 //! cargo run $ARGS -- create-superuser shop owner
-//! cargo run $ARGS -- migrate-tenants
 //! cargo run $ARGS -- runserver
 //! ```
 //!
@@ -66,21 +66,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = std::any::type_name::<rustango_cms::forms::block::FormBlock>();
 
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ceramics_shop");
-    let mut tera = Tera::new(&format!("{}/templates/**/*.html", base.display()))?;
+    // Tera checks filter and function names when templates load: helpers
+    // first, then the admin templates, then ours.
+    let mut tera = Tera::default();
+    rustango_cms::block::tera_helpers::register_tera_function(&mut tera);
+    // `shop_css_version()` — a hash of the compiled stylesheet, so a rebuilt
+    // `static/shop.css` gets a new URL instead of the browser's cached copy.
+    let css_version = file_hash(&base.join("static/shop.css"));
+    tera.register_function("shop_css_version", move |_: tera::Kwargs, _: &tera::State| {
+        Ok::<_, tera::Error>(tera::Value::from(css_version.as_str()))
+    });
+    // `now()` for the footer year; Tera 2 has no built-in one.
+    tera.register_function("now", |_: tera::Kwargs, _: &tera::State| {
+        Ok::<_, tera::Error>(tera::Value::from(chrono::Utc::now().to_rfc3339()))
+    });
     rustango_cms::admin::register_templates(&mut tera)?;
+    tera.load_from_glob(&format!("{}/templates/**/*.html", base.display()))?;
     // Admin pages of our own extend the admin's base template, so they are
     // added after it, and live outside `templates/` (the public glob).
     tera.add_raw_template(
         "stockist_import.html",
         include_str!("templates_admin/stockist_import.html"),
     )?;
-    rustango_cms::block::tera_helpers::register_tera_function(&mut tera);
-    // `shop_css_version()` — a hash of the compiled stylesheet, so a rebuilt
-    // `static/shop.css` gets a new URL instead of the browser's cached copy.
-    let css_version = file_hash(&base.join("static/shop.css"));
-    tera.register_function("shop_css_version", move |_: &std::collections::HashMap<String, tera::Value>| {
-        Ok(tera::Value::String(css_version.clone()))
-    });
     let tera = Arc::new(tera);
 
     // Per-tenant templates: the admin's Templates screen and the "template"
@@ -119,16 +126,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tenant_templates_shared(overrides)
         .build();
 
-    let members = rustango::tenancy::MemberAuthConfig {
-        login_base: "/members/auth".to_owned(),
-        landing_url: "/".to_owned(),
-        auto_provision: true,
-        session_ttl: 7 * 24 * 60 * 60,
-    };
-    let mcp_settings = rustango::config::McpSettings {
-        max_body_bytes: Some(16 * 1024 * 1024),
-        ..Default::default()
-    };
+    let mut members = rustango::tenancy::MemberAuthConfig::default();
+    members.login_base = "/members/auth".to_owned();
+    members.landing_url = "/".to_owned();
+    members.auto_provision = true;
+    members.session_ttl = 7 * 24 * 60 * 60;
+    let mut mcp_settings = rustango::config::McpSettings::default();
+    mcp_settings.max_body_bytes = Some(16 * 1024 * 1024);
     let app = admin
         .merge(rustango_cms::mcp::router(&mcp_settings))
         .merge(rustango_cms::api::router_with(&rustango_cms::api::Cors::from_env()))
@@ -143,6 +147,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .exempt_prefix(rustango_cms::mcp::MCP_PREFIX)
         .exempt_prefix(rustango_cms::api::PREFIX)
         .allow_insecure_for_dev();
+
+    // In production, failed sign-ins are counted in the registry database, so
+    // that every server knows them. The framework won't start without this.
+    rustango_cms::shared_cache::install().await?;
 
     rustango::manage::Cli::new()
         .tenancy()

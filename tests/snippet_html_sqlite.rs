@@ -33,7 +33,7 @@ async fn pool_with(rows: &[(&str, &str)]) -> (Pool, Vec<i64>) {
         <Snippet as rustango::core::Model>::SCHEMA,
     );
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(&pool, stmt, Vec::new()).await.expect("ddl");
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), &pool).await.expect("ddl");
     }
     let mut ids = Vec::new();
     for (slug, title) in rows {
@@ -47,6 +47,7 @@ async fn pool_with(rows: &[(&str, &str)]) -> (Pool, Vec<i64>) {
             data: serde_json::json!({}),
             created_at: Auto::Unset,
             updated_at: Auto::Unset,
+            deleted_at: None,
         };
         s.save(&pool).await.expect("snippet");
         ids.push(*s.id.get().expect("id"));

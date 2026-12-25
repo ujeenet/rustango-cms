@@ -16,7 +16,7 @@ async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new())
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool)
             .await
             .expect("ddl");
     }
@@ -26,12 +26,12 @@ async fn upsert(pool: &Pool, uid: i64, args: Value) -> Value {
     let ctx = McpContext {
         pool: pool.clone(),
         agent: McpAgent {
-            agent_id: 1,
+            agent_id: rustango::auth::AgentId::new(1),
             org_id: 1,
             tenant: "t".to_owned(),
             skills: Vec::new(),
             tools: vec!["upsert_snippet".to_owned()],
-            user_id: Some(uid),
+            user_id: Some(rustango::auth::UserId::new(uid)),
             jti: "j".to_owned(),
             secret_prefix: String::new(),
         },
@@ -63,17 +63,10 @@ async fn a_form_write_is_a_sanitized_draft_with_its_notify_target() {
     for s in [&User::SCHEMA, &Snippet::SCHEMA, &NotificationTarget::SCHEMA] {
         ddl(&pool, s).await;
     }
-    let mut admin = User {
-        id: rustango::sql::Auto::Unset,
-        username: "admin".to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: true,
-        active: true,
-        created_at: chrono::Utc::now(),
-        data: json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut admin = {
+        let mut u = User::new("admin".to_owned(), String::new());
+        u.is_superuser = true;
+        u
     };
     admin.save(&pool).await.expect("user");
     let uid = admin.id.get().copied().expect("uid");
@@ -88,6 +81,7 @@ async fn a_form_write_is_a_sanitized_draft_with_its_notify_target() {
         data: schema("", "<p>live</p>"),
         created_at: rustango::sql::Auto::Unset,
         updated_at: rustango::sql::Auto::Unset,
+        deleted_at: None,
     };
     live.save(&pool).await.expect("form");
     let id = live.id.get().copied().expect("id");

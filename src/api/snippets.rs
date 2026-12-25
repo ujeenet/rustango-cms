@@ -13,7 +13,7 @@ use crate::api::query::{Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use rustango::core::Column as _;
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 use rustango::sql::FetcherPool as _;
 use serde::Deserialize;
 
@@ -30,7 +30,7 @@ pub struct SnippetListQuery {
 }
 
 /// `GET /api/v2/snippets/`
-pub async fn list(tenant: Tenant, Query(qs): Query<SnippetListQuery>) -> Response {
+pub async fn list(tenant: TenantScope, Query(qs): Query<SnippetListQuery>) -> Response {
     match list_inner(&tenant, &qs).await {
         Ok(resp) => resp,
         Err(e) => {
@@ -41,7 +41,7 @@ pub async fn list(tenant: Tenant, Query(qs): Query<SnippetListQuery>) -> Respons
 }
 
 async fn list_inner(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     qs: &SnippetListQuery,
 ) -> Result<Response, rustango::sql::ExecError> {
     let pool = tenant.pool();
@@ -144,7 +144,7 @@ async fn list_inner(
 
 /// `GET /api/v2/snippets/{id}/`
 pub async fn detail(
-    tenant: Tenant,
+    tenant: TenantScope,
     Path(id): Path<i64>,
     Query(q): Query<crate::api::query::DetailFields>,
 ) -> Response {
@@ -158,7 +158,7 @@ pub async fn detail(
 }
 
 async fn detail_inner(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     id: i64,
     q: &crate::api::query::DetailFields,
 ) -> Result<Response, rustango::sql::ExecError> {

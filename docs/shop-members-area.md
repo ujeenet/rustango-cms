@@ -74,6 +74,8 @@ To order, use the form on any product page and write **TRADE** in the message. W
 
 A message says **Only the chosen roles can see this page now.** The lock tag next to **Privacy** shows the rule.
 
+Once a page is private, only people who may publish it can change who sees it, or move it out from under a private page.
+
 > **The pages under it follow.** If you later add pages under **Trade prices** (a price list per product, for example), they are private too.
 
 ### 4. Show your shop's name on the sign-in page
@@ -92,7 +94,7 @@ Open the shop in a private browser window (so you are not signed in) and go to `
 
 ![The member sign-in page: Clay & Kiln, Welcome back, email and password, Create an account, and a link Back to Clay & Kiln](img/shop/mem-04.png)
 
-A new trade customer clicks **Create an account**, types their name, email and a password (at least 8 characters), and clicks **Create account**:
+A new trade customer clicks **Create an account**, types their name, email and a password (at least 8 characters), types it again under **Confirm password**, and clicks **Create account**:
 
 ![The Create your account form, filled in for Café Lune](img/shop/mem-05.png)
 
@@ -153,7 +155,7 @@ Visitors do not see this menu item: a menu leaves out pages the visitor may not 
 | Everyone can see the page. | Open the **Privacy** tab: it must say **Members of specific roles**, with **Trade customer** ticked. Click **Save privacy** again. |
 | The sign-in page shows the wrong name. | Set **Site name** under **Management → Settings → Branding**. |
 | A member can open the admin. | Only people with a role that has **Access the CMS admin**, or **Tenant superuser**, can. Remove that role or untick **Tenant superuser**. |
-| You want to lock someone out. | Open their user and click **Deactivate**. |
+| You want to lock someone out. | Open their user and click **Deactivate**. They are signed out everywhere, and have to sign in again if you activate them later. Their MCP keys are deleted for good. |
 
 ## For developers
 

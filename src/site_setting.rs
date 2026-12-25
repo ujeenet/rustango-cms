@@ -434,28 +434,28 @@ pub fn install(map: std::collections::HashMap<String, serde_json::Value>) -> Sit
 /// Register the `site_setting(scope=…)` Tera function. Wired from
 /// [`crate::urls::register_tera_helpers`].
 pub fn register_tera_function(tera: &mut tera::Tera) {
-    tera.register_function("site_setting", SiteSettingFn);
+    crate::tera_compat::register_function(tera, "site_setting", SiteSettingFn);
 }
 
 struct SiteSettingFn;
 
-impl tera::Function for SiteSettingFn {
+impl crate::tera_compat::Function for SiteSettingFn {
     fn call(
         &self,
-        args: &std::collections::HashMap<String, tera::Value>,
-    ) -> tera::Result<tera::Value> {
+        args: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> rustango::templates::extensions::Result<serde_json::Value> {
         let scope = args
             .get("scope")
-            .and_then(tera::Value::as_str)
+            .and_then(serde_json::Value::as_str)
             .unwrap_or("");
         if scope.is_empty() {
-            return Ok(tera::Value::Null);
+            return Ok(serde_json::Value::Null);
         }
         let value = CURRENT_SITE_SETTINGS.with(|cell| {
             cell.borrow()
                 .as_ref()
                 .and_then(|m| m.get(scope).cloned())
-                .unwrap_or(tera::Value::Null)
+                .unwrap_or(serde_json::Value::Null)
         });
         Ok(value)
     }

@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use rustango::test_client::TestClient;
+use rustango::testkit::client::TestClient;
 use tera::Tera;
 
 /// The real cms-admin router, wrapped in the `login_required` gate the

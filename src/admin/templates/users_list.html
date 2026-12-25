@@ -34,7 +34,7 @@
                     <span class="material-symbols-rounded sm">check_circle</span> {{ "Enable selected" | translate(locale=LANG) }}
                 </button>
                 <button type="submit" name="action" value="disable" class="rcms-btn rcms-btn-outlined rcms-btn-small"
-                        data-confirm="{{ "Disable the selected users? They lose admin access immediately." | translate(locale=LANG) }}"
+                        data-confirm="{{ "Disable the selected users? They lose access at once and their MCP keys are deleted for good." | translate(locale=LANG) }}"
                         data-confirm-style="danger">
                     <span class="material-symbols-rounded sm">block</span> {{ "Disable selected" | translate(locale=LANG) }}
                 </button>
@@ -43,7 +43,7 @@
         <table class="rcms-data" id="users-table">
             <thead>
                 <tr>
-                    <th class="rcms-w-1"></th>
+                    <th class="rcms-w-1" aria-label="{{ "Select" | translate(locale=LANG) }}"></th>
                     <th>{{ "Username" | translate(locale=LANG) }}</th>
                     <th>{{ "Email" | translate(locale=LANG) }}</th>
                     <th>{{ "Roles" | translate(locale=LANG) }}</th>
@@ -86,7 +86,7 @@
                             {% if u.password_changed_at %}
                                 {{ u.password_changed_at | naturaltime }}
                                 <br>
-                                <time class="rcms-hint rcms-text-2xs" data-utc="{{ u.password_changed_at | date(format='%+') }}">{{ u.password_changed_at }}</time>
+                                <time class="rcms-hint rcms-text-2xs" data-utc="{{ u.password_changed_at | format_date(format='%+') }}">{{ u.password_changed_at }}</time>
                             {% else %}
                                 <span class="rcms-hint">{{ "— (initial)" | translate(locale=LANG) }}</span>
                             {% endif %}
@@ -94,7 +94,7 @@
                         <td class="rcms-text-muted rcms-text-xs">
                             {{ u.created_at | naturaltime }}
                             <br>
-                            <time class="rcms-hint rcms-text-2xs" data-utc="{{ u.created_at | date(format='%+') }}">{{ u.created_at }}</time>
+                            <time class="rcms-hint rcms-text-2xs" data-utc="{{ u.created_at | format_date(format='%+') }}">{{ u.created_at }}</time>
                         </td>
                         <td class="rcms-actions">
                             <a href="{{ url(name='rcms-admin:users:edit', id=u.id) }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">{{ "Edit" | translate(locale=LANG) }}</a>

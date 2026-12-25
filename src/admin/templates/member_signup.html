@@ -31,7 +31,7 @@
     <label for="member-password-confirm">{{ "Confirm password" | translate(locale=LANG) }}</label>
     <input id="member-password-confirm" type="password" name="password_confirm" autocomplete="new-password" minlength="8" required>
     <div class="rcms-actions">
-        <a class="rcms-forgot" href="{{ login_url }}{% if next %}?next={{ next }}{% endif %}">{{ "Already have an account?" | translate(locale=LANG) }}</a>
+        <a class="rcms-forgot" href="{{ login_url }}{% if next %}?next={{ next | urlencode }}{% endif %}">{{ "Already have an account?" | translate(locale=LANG) }}</a>
         <button type="submit" class="rcms-btn">{{ "Create account" | translate(locale=LANG) }}</button>
     </div>
 </form>

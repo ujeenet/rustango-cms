@@ -6,7 +6,7 @@
 
 It runs multi-tenant from the start — every tenant gets its own page tree, media, users and settings — and the same source boots on **PostgreSQL, MySQL 8+ and SQLite**.
 
-📚 **Docs:** [cms.rustango.com](https://cms.rustango.com) · [in-repo guides](docs/) · [API reference](https://docs.rs/rustango-cms)
+📚 **Docs:** [cms.rustango.com](https://cms.rustango.com) · [in-repo guides](docs/) ([en français](docs/fr/)) · [API reference](https://docs.rs/rustango-cms)
 🏺 **Tutorial:** [Build a ceramics shop](https://cms.rustango.com/shop-overview) — a whole site, step by step, for editors and developers, with a [runnable example](examples/ceramics_shop/).
 
 ⭐ **Like it? Star [Rustango-CMS](https://github.com/ujeenet/rustango-cms) and [Rustango](https://github.com/ujeenet/rustango) on GitHub.** Stars help other Rust developers find both projects.
@@ -40,22 +40,22 @@ It runs multi-tenant from the start — every tenant gets its own page tree, med
 
 ```toml
 [dependencies]
-rustango-cms = "0.5"
-rustango     = { version = "0.69", default-features = false, features = ["admin", "auth_flows", "cache", "cache-page", "config", "email", "forms", "manage", "passwords", "runtime", "signals", "signed_url", "tenancy", "template_views"] }
+rustango-cms = "0.6"
+rustango     = { version = "0.99", default-features = false, features = ["admin", "auth_flows", "cache", "cache-page", "config", "email", "forms", "manage", "passwords", "runtime", "signals", "signed_url", "tenancy", "template_views"] }
 axum         = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "form", "query"] }
-tera         = { version = "1.20", default-features = false }
+tera         = { version = "2.4", default-features = false, features = ["preserve_order", "glob_fs"] }
 serde        = { version = "1", features = ["derive"] }
 ```
 
 Pick the database with a feature: `postgres` is the default, and `default-features = false, features = ["sqlite"]` (or `"mysql"`) switches it — on both `rustango-cms` and `rustango`.
 
-Use the same `rustango` minor version as the CMS (0.69 today). Two semver-incompatible copies give you two different `Tenant` and `Pool` types that do not unify. [UPGRADING.md](UPGRADING.md) has the notes for each version.
+Use the same `rustango` minor version as the CMS (0.98 today). Two semver-incompatible copies give you two different `TenantScope` and `Pool` types that do not unify. [UPGRADING.md](UPGRADING.md) has the notes for each version.
 
 The fastest start is the scaffolder, which writes a ready project for you; then `cargo run -- quickstart` creates a local SQLite site and starts it, the same in bash and Windows PowerShell. See [Getting started](docs/getting-started.md). Add `--theme blog`, `news`, `portfolio` or `blog-portfolio` for a finished-looking site with pages, menus and colours, and no Rust models: see [Starter themes](docs/themes.md).
 
 ## Quick start
 
-A page type is a rustango model with a link to its page and one `#[field]` per box in the editor:
+A page type is a Rustango model with a link to its page and one `#[field]` per box in the editor:
 
 ```rust
 use rustango::sql::Auto;
@@ -88,12 +88,15 @@ use std::sync::Arc;
 
 #[rustango::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut tera = tera::Tera::new("templates/**/*.html")?;
-    rustango_cms::admin::register_templates(&mut tera)?;
+    // Tera checks filter and function names when templates load: helpers
+    // first, then the admin templates, then yours.
+    let mut tera = tera::Tera::default();
     rustango_cms::block::tera_helpers::register_tera_function(&mut tera);
+    rustango_cms::admin::register_templates(&mut tera)?;
+    tera.load_from_glob("templates/**/*.html")?;
     let tera = Arc::new(tera);
 
-    // The CMS ships its migrations; this copies them next to yours.
+    // The CMS ships its migrations; this writes them to `cms/migrations/`.
     let migrations = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
     rustango_cms::migrations::materialize(&migrations)?;
 
@@ -135,7 +138,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 </article>
 ```
 
-Generate the table with `cargo run -- makemigrations` and apply it with `cargo run -- migrate-tenants`. After that:
+Generate the table with `cargo run -- dbmigrate make` and apply it with `cargo run -- dbmigrate apply`. On your computer, set `RUSTANGO_ENV=dev`: without it the login cookies need HTTPS. After that:
 
 | Path | What answers |
 |---|---|
@@ -152,9 +155,10 @@ The demo runs on SQLite, so there is no database server to install — the regis
 
 ```sh
 export DATABASE_URL="sqlite:./var/registry.db?mode=rwc"
+export RUSTANGO_ENV=dev   # login cookies over plain http
 ARGS="--no-default-features --features sqlite --example cms_demo"
 
-cargo run $ARGS -- migrate-registry
+cargo run $ARGS -- dbmigrate apply
 cargo run $ARGS -- create-tenant demo \
     --mode database \
     --database-url "sqlite:./var/demo.db?mode=rwc" \
@@ -168,9 +172,10 @@ In Windows PowerShell, set the variables with `$env:` and pass the flags as an a
 ```powershell
 $env:DATABASE_URL = "sqlite:./var/registry.db?mode=rwc"
 $env:RUSTANGO_APEX_DOMAIN = "localhost"
+$env:RUSTANGO_ENV = "dev"
 $a = "--no-default-features", "--features", "sqlite", "--example", "cms_demo"
 
-cargo run @a -- migrate-registry
+cargo run @a -- dbmigrate apply
 cargo run @a -- create-tenant demo --mode database --database-url "sqlite:./var/demo.db?mode=rwc" --host-pattern demo.localhost
 cargo run @a -- create-user demo admin --password 'change-me-please' --superuser
 cargo run @a -- runserver
@@ -178,7 +183,7 @@ cargo run @a -- runserver
 
 Sign in at <http://demo.localhost:8080/login> as `admin`, then open <http://demo.localhost:8080/cms-admin/>. Browsers resolve `*.localhost` to your own machine; for `curl`, pass `-H 'Host: demo.localhost'`. `RUSTANGO_BIND` changes the default `0.0.0.0:8080`.
 
-**PostgreSQL** (the default feature): `createdb rcms_demo`, `DATABASE_URL=postgres://localhost/rcms_demo`, drop `ARGS`'s feature flags and leave out `--mode database --database-url …`. **MySQL 8+**: use the `mysql` feature and `mysql://user:pass@host/db` URLs, and create the databases first.
+**PostgreSQL** (the default feature): `createdb rcms_demo`, `DATABASE_URL=postgres://localhost/rcms_demo`, drop `ARGS`'s feature flags and leave out `--mode database --database-url …`. **MySQL 8.0.16+**: use the `mysql` feature and `mysql://user:pass@host/db` URLs, and create the databases first.
 
 Create pages in `/cms-admin/`, not in the generic rustango admin at `/__admin/` — only the CMS admin builds the tree paths and checks the page-type rules.
 
@@ -207,7 +212,7 @@ Templates have two translation tools. Pick by where the text comes from:
 {% endfor %}
 ```
 
-Both fall back to the original text when a translation is missing, so a half-translated site still renders. Register them once when you build Tera:
+Both fall back to the original text when a translation is missing, so a half-translated site still renders. Register them once when you build Tera, before you load your templates:
 
 ```rust
 rustango::i18n::tera_tags::register(&mut tera, translator); // `translate`
@@ -233,7 +238,7 @@ RUST_LOG=info,rustango_cms::render=debug cargo run   # one module in detail
 | `cache_cloudflare`, `cache_varnish`, `cache_cloudfront`, `cache_gcp`, `cache_azure` | Purge a front cache when pages are published |
 | `search_elasticsearch` | Elasticsearch as the search backend |
 | `avif` | AVIF image renditions (pulls an AV1 encoder; slower build) |
-| `test_utils` | `Tenant::for_test` for your integration tests |
+| `test_utils` | `TenantScope` and `Tenant` constructors for your integration tests |
 
 ## Documentation
 

@@ -102,12 +102,13 @@ pub fn log_public_query(pool: &rustango::sql::Pool, raw: &str, offset: usize) {
     if offset != 0 {
         return;
     }
-    let query = normalize_query(raw);
+    // As typed: the report shows it, and matches on the normalized form.
+    let query = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if query.is_empty() || query.chars().count() > MAX_LOGGED_QUERY {
         return;
     }
     let pool = pool.clone();
-    rustango::__private_runtime::tokio::spawn(async move {
+    tokio::spawn(async move {
         if let Err(e) = log_query(&pool, &query).await {
             tracing::warn!(target: "rustango_cms::search", error = %e, "visitor search not logged");
         }
@@ -197,6 +198,42 @@ pub async fn promotions_for_query(
         .order_by(&[("sort_order", false)])
         .fetch(pool)
         .await
+}
+
+/// Replace what is pinned for `query_id` with `pins` — `(page id, note)`
+/// in order — or change nothing.
+///
+/// # Errors
+/// Driver / query failures.
+pub(crate) async fn replace_promotions(
+    pool: &rustango::sql::Pool,
+    query_id: i64,
+    pins: Vec<(i64, String)>,
+) -> Result<(), rustango::sql::ExecError> {
+    use rustango::core::Column as _;
+    use rustango::sql::FetcherTx as _;
+    rustango::atomic!(pool, |tx| {
+        let mut guard = tx.lock().await?;
+        let tx = &mut *guard;
+        let old: Vec<SearchPromotion> =
+            SearchPromotion::objects().where_(SearchPromotion::query_id.eq(query_id)).fetch_tx(tx).await?;
+        for row in old {
+            row.delete_tx(tx).await?;
+        }
+        for (sort_order, (page_id, description)) in (0..).zip(pins) {
+            let mut row = SearchPromotion {
+                id: Auto::Unset,
+                query_id,
+                page_id,
+                sort_order,
+                description,
+                created_at: Auto::Unset,
+            };
+            row.save_tx(tx).await?;
+        }
+        Ok::<_, rustango::sql::ExecError>(())
+    })
+    .await
 }
 
 /// Top N queries by hit count, newest-tie-breaker on `last_seen_at`.

@@ -5,14 +5,14 @@
 use rustango::core::{Column as _, Model as _};
 use rustango::jobs::Job as _;
 use rustango::sql::{CounterPool as _, Pool};
-use rustango::tenancy::Org;
+use rustango::core::tenant::Org;
 use rustango_cms::reference_index::ReferenceIndex;
 use rustango_cms::task_queue::{OwnedRef, ReferenceIndexJob};
 
 async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql = rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new()).await.expect("ddl");
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool).await.expect("ddl");
     }
 }
 
@@ -32,7 +32,7 @@ async fn a_job_finds_an_unregistered_tenant_through_the_registry() {
     ddl(&registry, &Org::SCHEMA).await;
     let mut org = Org::new("acme");
     org.display_name = "Acme".to_owned();
-    org.backend_kind = rustango::tenancy::BackendKind::Sqlite;
+    org.backend_kind = rustango::core::tenant::BackendKind::Sqlite;
     org.database_url = Some(tenant_url);
     org.save(&registry).await.expect("org");
     rustango_cms::task_queue::set_registry(registry);

@@ -17,7 +17,14 @@ use serde::{Deserialize, Serialize};
 /// IP is ever stored — only a coarse `country` resolved from a CDN
 /// header.
 #[derive(Model, Debug, Clone, Serialize, Deserialize)]
-#[rustango(table = "cms_analytics_event", app = "cms")]
+#[rustango(
+    table = "cms_analytics_event",
+    app = "cms",
+    index("created_at", name = "idx_cms_analytics_created"),
+    index("visitor_id", name = "idx_cms_analytics_visitor"),
+    index("session_id", name = "idx_cms_analytics_session"),
+    index("path", name = "idx_cms_analytics_path")
+)]
 pub struct AnalyticsEvent {
     #[rustango(primary_key)]
     pub id: Auto<i64>,
@@ -75,7 +82,7 @@ pub async fn ensure_table(pool: &rustango::sql::Pool) -> Result<(), rustango::sq
         &AnalyticsEvent::SCHEMA,
     );
     for stmt in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new()).await?;
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool).await?;
     }
     // Indexes — hand-emitted because the create-table shortcut skips
     // them. Build the DDL up front so the borrowed `&dyn Dialect` isn't
@@ -110,7 +117,7 @@ pub async fn ensure_table(pool: &rustango::sql::Pool) -> Result<(), rustango::sq
     };
     for sql in &index_sql {
         // Best-effort: the table works without them, only slower.
-        if let Err(e) = rustango::sql::run_ddl_idempotent(pool, sql).await {
+        if let Err(e) = rustango::sql::run_ddl_idempotent(sql, pool).await {
             tracing::warn!(target: "rustango_cms::analytics", error = %e, %sql, "analytics index not created");
         }
     }

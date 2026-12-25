@@ -1,11 +1,10 @@
 //! #707 — a workflow step is decided once, however many requests race.
 #![cfg(feature = "sqlite")]
 
-use chrono::Utc;
 use rustango::core::{Column as _, Model as _};
 use rustango::sql::{Auto, FetcherPool as _, Pool};
 use rustango::tenancy::auth::User;
-use rustango::tenancy::permissions::Role;
+use rustango::auth::permissions::Role;
 
 use rustango_cms::page::{Page, PageStatus};
 use rustango_cms::page_type_model::PageType;
@@ -18,24 +17,17 @@ async fn ddl(pool: &Pool, schema: &rustango::core::ModelSchema) {
     let sql =
         rustango::migrate::ddl::create_table_if_not_exists_sql_with_dialect(pool.dialect(), schema);
     for stmt in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        rustango::sql::raw_execute_pool(pool, stmt, Vec::new())
+        rustango::sql::raw_execute_pool(stmt, Vec::new(), pool)
             .await
             .expect("ddl");
     }
 }
 
 async fn user(pool: &Pool, name: &str, superuser: bool) -> i64 {
-    let mut u = User {
-        id: Auto::Unset,
-        username: name.to_owned(),
-        password_hash: String::new(),
-        email: None,
-        is_superuser: superuser,
-        active: true,
-        created_at: Utc::now(),
-        data: serde_json::json!({}),
-        password_changed_at: None,
-        sessions_revoked_at: None,
+    let mut u = {
+        let mut u = User::new(name.to_owned(), String::new());
+        u.is_superuser = superuser;
+        u
     };
     u.save(pool).await.expect("user");
     u.id.get().copied().expect("user id")
@@ -84,6 +76,7 @@ async fn setup() -> (Pool, i64, Workflow, Vec<WorkflowTask>) {
     for schema in [
         &User::SCHEMA,
         &Role::SCHEMA,
+        &rustango::orm::audit::AuditLog::SCHEMA,
         &PageType::SCHEMA,
         &rustango_cms::media::MediaCollection::SCHEMA,
         &rustango_cms::media::Media::SCHEMA,
@@ -97,7 +90,7 @@ async fn setup() -> (Pool, i64, Workflow, Vec<WorkflowTask>) {
         ddl(&pool, schema).await;
     }
     let reviewer = user(&pool, "reviewer", true).await;
-    let mut role = Role { id: Auto::Unset, name: "Review".to_owned(), description: String::new(), data: serde_json::json!({}) };
+    let mut role = Role { id: Auto::Unset, name: "Review".to_owned(), description: String::new(), data: serde_json::json!({}), managed: false };
     role.save(&pool).await.expect("role");
     let role_id = role.id.get().copied().expect("role id");
     let mut pt = PageType {

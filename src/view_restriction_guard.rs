@@ -24,7 +24,7 @@
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
-use rustango::extractors::Tenant;
+use rustango::tenancy::extractors::TenantScope;
 
 use crate::page::Page;
 use crate::view_restriction::{self, RestrictionKind};
@@ -54,9 +54,48 @@ pub enum Denial {
     NeedsPassword { page_id: i64 },
 }
 
-/// The access decision, with no opinion about how to report it.
+/// The access decision, with no opinion about how to report it. An alias
+/// shows its source's content, so the source's restriction applies as well
+/// as its own.
 pub async fn decide(
-    tenant: &Tenant,
+    tenant: &TenantScope,
+    page: &Page,
+    viewer: Option<&rustango::tenancy::auth::User>,
+    headers: &HeaderMap,
+) -> Option<Denial> {
+    if let Some(denial) = decide_one(tenant, page, viewer, headers).await {
+        return Some(denial);
+    }
+    use rustango::core::Column as _;
+    let source = Page::objects().where_(Page::id.eq(page.alias_of?)).first(tenant.pool()).await;
+    match source {
+        Ok(source) => decide_one(tenant, &source?, viewer, headers).await,
+        Err(e) => {
+            tracing::warn!(target: "rustango_cms::view_restriction", error = %e, "alias source lookup failed; denying request");
+            Some(Denial::Forbidden)
+        }
+    }
+}
+
+/// Whether `page`, or the source an alias shows, is open to some visitors
+/// only. Such a page must not be kept by a shared cache. A failed lookup
+/// counts as yes.
+pub(crate) async fn is_restricted(pool: &rustango::sql::Pool, page: &Page) -> bool {
+    use rustango::core::Column as _;
+    let gated = |found: Result<Option<_>, rustango::sql::ExecError>| !matches!(found, Ok(None));
+    if gated(view_restriction::effective_or_type_for_page(pool, page).await) {
+        return true;
+    }
+    let Some(source) = page.alias_of else { return false };
+    match Page::objects().where_(Page::id.eq(source)).first(pool).await {
+        Ok(Some(source)) => gated(view_restriction::effective_or_type_for_page(pool, &source).await),
+        Ok(None) => false,
+        Err(_) => true,
+    }
+}
+
+async fn decide_one(
+    tenant: &TenantScope,
     page: &Page,
     viewer: Option<&rustango::tenancy::auth::User>,
     headers: &HeaderMap,
@@ -138,7 +177,7 @@ pub async fn decide(
 /// Render a [`Denial`] the way a browser expects: a redirect to the
 /// member login or the password prompt, or a plain 403.
 pub async fn enforce(
-    tenant: &Tenant,
+    tenant: &TenantScope,
     page: &Page,
     viewer: Option<&rustango::tenancy::auth::User>,
     headers: &HeaderMap,
@@ -155,7 +194,7 @@ pub async fn enforce(
 
 /// True when `user_id` holds at least one of `codenames`, resolved
 /// through the framework permission engine
-/// ([`rustango::tenancy::has_any_perm_pool`]) — superuser bypass and
+/// ([`rustango::auth::permissions::has_any_perm`]) — superuser bypass and
 /// per-user grant/deny overrides are handled inside the engine. Empty
 /// codename list denies (a permission restriction that names nothing
 /// admits no one but a superuser).
@@ -168,7 +207,7 @@ pub(crate) async fn viewer_has_any_codename(
         return false;
     }
     let refs: Vec<&str> = codenames.iter().map(String::as_str).collect();
-    rustango::tenancy::has_any_perm_pool(user_id, &refs, pool)
+    rustango::auth::permissions::has_any_perm(rustango::auth::permissions::UserId::new(user_id), &refs, pool)
         .await
         .unwrap_or(false)
 }
@@ -210,17 +249,17 @@ fn url_encode(s: &str) -> String {
     out
 }
 
-async fn user_in_any_role(tenant: &Tenant, user_id: i64, role_ids: &[i64]) -> bool {
+async fn user_in_any_role(tenant: &TenantScope, user_id: i64, role_ids: &[i64]) -> bool {
     if role_ids.is_empty() {
         return false;
     }
     use rustango::core::Column as _;
     use rustango::sql::FetcherPool as _;
-    let rows: Vec<rustango::tenancy::permissions::UserRole> =
-        rustango::tenancy::permissions::UserRole::objects()
-            .where_(rustango::tenancy::permissions::UserRole::user_id.eq(user_id))
+    let rows: Vec<rustango::auth::permissions::UserRole> =
+        rustango::auth::permissions::UserRole::objects()
+            .where_(rustango::auth::permissions::UserRole::user_id.eq(user_id))
             .where_(
-                rustango::tenancy::permissions::UserRole::role_id.is_in(role_ids.iter().copied()),
+                rustango::auth::permissions::UserRole::role_id.is_in(role_ids.iter().copied()),
             )
             .fetch(tenant.pool())
             .await
@@ -302,9 +341,10 @@ pub fn grant_cookie(
 ) -> String {
     let issued = now_secs();
     format!(
-        "{}={issued}:{}; Path=/; Max-Age={GRANT_TTL_SECS}; SameSite=Lax; HttpOnly",
+        "{}={issued}:{}; Path=/; Max-Age={GRANT_TTL_SECS}; SameSite=Lax; HttpOnly{}",
         grant_cookie_name(page_id),
         grant_signature(tenant_slug, restriction, page_id, issued),
+        if rustango::auth::signed_cookie::secure_cookies() { "; Secure" } else { "" },
     )
 }
 

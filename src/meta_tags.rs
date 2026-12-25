@@ -78,13 +78,8 @@ pub(crate) fn first_image_in_extension(
 /// same lookup, loading what it needs itself (the admin's SEO check uses
 /// it; the renderer passes the data it already has).
 pub(crate) async fn fallback_share_image(pool: &rustango::sql::Pool, page: &crate::page::Page) -> Option<i64> {
-    use rustango::core::Column as _;
     let page_id = page.id.get().copied()?;
-    let pt = crate::page_type_model::PageType::objects()
-        .where_(crate::page_type_model::PageType::id.eq(page.page_type_id))
-        .first(pool)
-        .await
-        .ok()??;
+    let pt = crate::request_memo::page_type(pool, page.page_type_id).await.ok()??;
     if let Some(handler) = crate::page_type::find_handler(&pt.type_name) {
         let widgets = handler.widgets(pool, page_id).await.unwrap_or_default();
         let extension = handler.load_extension(pool, page_id).await.unwrap_or(Value::Null);
@@ -132,26 +127,26 @@ pub(crate) fn take_site_origin() -> Option<String> {
 /// Register the `rcms_meta_tags(page=...)` Tera function. Call from
 /// the host's tera setup alongside the existing helpers.
 pub fn register_tera_function(tera: &mut tera::Tera) {
-    tera.register_function("rcms_meta_tags", rcms_meta_tags);
+    crate::tera_compat::register_function(tera, "rcms_meta_tags", rcms_meta_tags);
 }
 
-fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Value> {
+fn rcms_meta_tags(args: &HashMap<String, serde_json::Value>) -> rustango::templates::extensions::Result<serde_json::Value> {
     let Some(page) = args.get("page") else {
-        return Ok(tera::Value::String(String::new()));
+        return Ok(serde_json::Value::String(String::new()));
     };
     let page = match page {
-        tera::Value::Object(m) => m,
-        _ => return Ok(tera::Value::String(String::new())),
+        serde_json::Value::Object(m) => m,
+        _ => return Ok(serde_json::Value::String(String::new())),
     };
     let get_str = |key: &str| -> String {
         page.get(key)
-            .and_then(tera::Value::as_str)
+            .and_then(serde_json::Value::as_str)
             .unwrap_or("")
             .to_owned()
     };
-    let get_i64 = |key: &str| -> Option<i64> { page.get(key).and_then(tera::Value::as_i64) };
+    let get_i64 = |key: &str| -> Option<i64> { page.get(key).and_then(serde_json::Value::as_i64) };
     let get_bool =
-        |key: &str| -> bool { page.get(key).and_then(tera::Value::as_bool).unwrap_or(true) };
+        |key: &str| -> bool { page.get(key).and_then(serde_json::Value::as_bool).unwrap_or(true) };
 
     let title = get_str("title");
     let seo_title = get_str("seo_title");
@@ -175,7 +170,7 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
     // emitted when a host calls `rcms_meta_tags(page=page)` alone.
     let canonical = args
         .get("canonical")
-        .and_then(tera::Value::as_str)
+        .and_then(serde_json::Value::as_str)
         .map(str::to_owned)
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| get_str("url_path"));
@@ -187,7 +182,7 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
     // (backward compatible with existing callers).
     let origin = args
         .get("origin")
-        .and_then(tera::Value::as_str)
+        .and_then(serde_json::Value::as_str)
         .unwrap_or("")
         .trim_end_matches('/')
         .to_owned();
@@ -202,7 +197,7 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
     let og_type = {
         let raw = args
             .get("og_type")
-            .and_then(tera::Value::as_str)
+            .and_then(serde_json::Value::as_str)
             .unwrap_or("website");
         if raw.is_empty() { "website" } else { raw }.to_owned()
     };
@@ -216,7 +211,7 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
     };
     let fallback_description = args
         .get("fallback_description")
-        .and_then(tera::Value::as_str)
+        .and_then(serde_json::Value::as_str)
         .unwrap_or("");
     let final_description = if !og_description.is_empty() {
         og_description.clone()
@@ -227,7 +222,7 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
     };
     let fallback_image = args
         .get("fallback_image")
-        .and_then(tera::Value::as_str)
+        .and_then(serde_json::Value::as_str)
         .filter(|s| !s.is_empty());
     let image_url: Option<String> = match og_image_id {
         Some(mid) => Some(abs(
@@ -250,7 +245,7 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
     // SEO description.
     if !final_description.is_empty() {
         html.push_str(r#"<meta name="description" content=""#);
-        html.push_str(&tera::escape_html(&truncate_description(&final_description)));
+        html.push_str(&rustango::text::html_escape(&truncate_description(&final_description)));
         html.push_str("\">\n");
     }
     // robots (only emitted when noindex).
@@ -261,16 +256,16 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
     // Open Graph.
     if !final_title.is_empty() {
         html.push_str(r#"<meta property="og:title" content=""#);
-        html.push_str(&tera::escape_html(&final_title));
+        html.push_str(&rustango::text::html_escape(&final_title));
         html.push_str("\">\n");
     }
     if !final_description.is_empty() {
         html.push_str(r#"<meta property="og:description" content=""#);
-        html.push_str(&tera::escape_html(&final_description));
+        html.push_str(&rustango::text::html_escape(&final_description));
         html.push_str("\">\n");
     }
     html.push_str(r#"<meta property="og:type" content=""#);
-    html.push_str(&tera::escape_html(&og_type));
+    html.push_str(&rustango::text::html_escape(&og_type));
     html.push_str("\">\n");
     if let Some(url) = &image_url {
         html.push_str(r#"<meta property="og:image" content=""#);
@@ -280,16 +275,16 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
 
     // Twitter.
     html.push_str(r#"<meta name="twitter:card" content=""#);
-    html.push_str(&tera::escape_html(&twitter_card));
+    html.push_str(&rustango::text::html_escape(&twitter_card));
     html.push_str("\">\n");
     if !final_title.is_empty() {
         html.push_str(r#"<meta name="twitter:title" content=""#);
-        html.push_str(&tera::escape_html(&final_title));
+        html.push_str(&rustango::text::html_escape(&final_title));
         html.push_str("\">\n");
     }
     if !final_description.is_empty() {
         html.push_str(r#"<meta name="twitter:description" content=""#);
-        html.push_str(&tera::escape_html(&final_description));
+        html.push_str(&rustango::text::html_escape(&final_description));
         html.push_str("\">\n");
     }
     if let Some(url) = &image_url {
@@ -298,7 +293,7 @@ fn rcms_meta_tags(args: &HashMap<String, tera::Value>) -> tera::Result<tera::Val
         html.push_str("\">\n");
     }
 
-    Ok(tera::Value::String(html))
+    Ok(serde_json::Value::String(html))
 }
 
 /// Longest description search engines show before cutting it off.
@@ -343,7 +338,7 @@ mod tests {
         assert_eq!(media_id(Some(&json!(0))), None);
     }
 
-    fn page_value(extra: serde_json::Value) -> tera::Value {
+    fn page_value(extra: serde_json::Value) -> serde_json::Value {
         let base = json!({
             "title": "Hello",
             "seo_title": "",
@@ -360,10 +355,10 @@ mod tests {
                 merged.insert(k, v);
             }
         }
-        tera::to_value(merged).unwrap()
+        serde_json::to_value(merged).unwrap()
     }
 
-    fn render(page_val: tera::Value) -> String {
+    fn render(page_val: serde_json::Value) -> String {
         let mut args = HashMap::new();
         args.insert("page".to_owned(), page_val);
         rcms_meta_tags(&args).unwrap().as_str().unwrap().to_owned()
@@ -419,12 +414,12 @@ mod tests {
         assert!(html.contains(r#"twitter:card" content="summary_large_image"#));
     }
 
-    fn render_with_canonical(page_val: tera::Value, canonical: &str) -> String {
+    fn render_with_canonical(page_val: serde_json::Value, canonical: &str) -> String {
         let mut args = HashMap::new();
         args.insert("page".to_owned(), page_val);
         args.insert(
             "canonical".to_owned(),
-            tera::Value::String(canonical.to_owned()),
+            serde_json::Value::String(canonical.to_owned()),
         );
         rcms_meta_tags(&args).unwrap().as_str().unwrap().to_owned()
     }
@@ -456,11 +451,11 @@ mod tests {
         assert!(!html.contains(r#"rel="canonical""#));
     }
 
-    fn render_with_extra_args(page_val: tera::Value, extra: &[(&str, &str)]) -> String {
+    fn render_with_extra_args(page_val: serde_json::Value, extra: &[(&str, &str)]) -> String {
         let mut args = HashMap::new();
         args.insert("page".to_owned(), page_val);
         for (k, v) in extra {
-            args.insert((*k).to_owned(), tera::Value::String((*v).to_owned()));
+            args.insert((*k).to_owned(), serde_json::Value::String((*v).to_owned()));
         }
         rcms_meta_tags(&args).unwrap().as_str().unwrap().to_owned()
     }

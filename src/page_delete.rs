@@ -93,7 +93,7 @@ fn clear_references<'a>(
                         vec![Assignment::new(r.column, Expr::Literal(SqlValue::Null))],
                         within(),
                     );
-                    rustango::sql::update_tx(tx, &query).await?;
+                    rustango::sql::update_tx(&query, tx).await?;
                     continue;
                 }
                 if let Some(pk) = r.pk {
@@ -101,12 +101,12 @@ fn clear_references<'a>(
                     q.where_clause = within();
                     q.projection = Some(vec![pk]);
                     let stmt = tx.dialect().compile_select(&q)?;
-                    let rows: Vec<(i64,)> = rustango::sql::raw_query_tx(tx, &stmt.sql, stmt.params().to_vec()).await?;
+                    let rows: Vec<(i64,)> = rustango::sql::raw_query_tx(&stmt.sql, stmt.params().to_vec(), tx).await?;
                     let child_ids: Vec<i64> = rows.into_iter().map(|(id,)| id).collect();
                     clear_references(tx, r.schema.table, &child_ids, depth + 1).await?;
                 }
                 let query = DeleteQuery::new(r.schema, within());
-                rustango::sql::delete_tx(tx, &query).await?;
+                rustango::sql::delete_tx(&query, tx).await?;
             }
         }
         Ok(())

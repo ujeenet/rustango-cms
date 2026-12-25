@@ -44,7 +44,8 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use tera::{Function, Tera, Value};
+use serde_json::Value;
+use tera::Tera;
 
 use crate::page::Page;
 
@@ -98,13 +99,13 @@ pub fn install(rendered_page_id: i64, children: Vec<Page>) -> ChildrenGuard {
 /// Register the `children_filtered` Tera function. Called once at
 /// Tera setup — wired from [`crate::urls::register_tera_helpers`].
 pub fn register_tera_function(tera: &mut Tera) {
-    tera.register_function("children_filtered", ChildrenFilteredFn);
+    crate::tera_compat::register_function(tera, "children_filtered", ChildrenFilteredFn);
 }
 
 struct ChildrenFilteredFn;
 
-impl Function for ChildrenFilteredFn {
-    fn call(&self, args: &std::collections::HashMap<String, Value>) -> tera::Result<Value> {
+impl crate::tera_compat::Function for ChildrenFilteredFn {
+    fn call(&self, args: &std::collections::HashMap<String, Value>) -> rustango::templates::extensions::Result<Value> {
         let snap = CURRENT_CHILDREN.with(|cell| cell.borrow().clone());
         let Some(snap) = snap else {
             // No render in flight (or the helper is being called from
@@ -155,7 +156,7 @@ impl Function for ChildrenFilteredFn {
         }
 
         serde_json::to_value(&out).map_err(|e| {
-            tera::Error::msg(format!(
+            rustango::templates::extensions::Error::msg(format!(
                 "children_filtered: serializing filtered pages failed: {e}"
             ))
         })

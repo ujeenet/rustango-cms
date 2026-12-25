@@ -1,7 +1,7 @@
 {
-  "name": "0005_create_demo_sectioned_page",
-  "created_at": "2026-08-30T16:08:02.454755+00:00",
-  "prev": "0004_create_cms_article_page",
+  "name": "0020_framework_snapshot_sync",
+  "created_at": "2026-12-23T22:18:01.169940200+00:00",
+  "prev": "0019_framework_snapshot_sync",
   "atomic": true,
   "snapshot": {
     "tables": [
@@ -138,53 +138,6 @@
             "nullable": false,
             "primary_key": false,
             "max_length": 36
-          }
-        ]
-      },
-      {
-        "name": "cms_article_page",
-        "model": "ArticleBody",
-        "fields": [
-          {
-            "name": "body_markdown",
-            "column": "body_markdown",
-            "ty": "string",
-            "nullable": false,
-            "primary_key": false,
-            "max_length": 16000
-          },
-          {
-            "name": "hero_media_id",
-            "column": "hero_media_id",
-            "ty": "i64",
-            "nullable": true,
-            "primary_key": false,
-            "fk": {
-              "kind": "fk",
-              "to": "cms_media",
-              "on": "id"
-            }
-          },
-          {
-            "name": "id",
-            "column": "id",
-            "ty": "i64",
-            "nullable": false,
-            "primary_key": true,
-            "auto": true
-          },
-          {
-            "name": "page_id",
-            "column": "page_id",
-            "ty": "i64",
-            "nullable": false,
-            "primary_key": false,
-            "unique": true,
-            "fk": {
-              "kind": "fk",
-              "to": "cms_page",
-              "on": "id"
-            }
           }
         ]
       },
@@ -381,6 +334,68 @@
         ]
       },
       {
+        "name": "cms_category_translation",
+        "model": "CategoryTranslation",
+        "fields": [
+          {
+            "name": "category_id",
+            "column": "category_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "cms_category",
+              "on": "id"
+            }
+          },
+          {
+            "name": "field_path",
+            "column": "field_path",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "locale_id",
+            "column": "locale_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "cms_locale",
+              "on": "id"
+            }
+          },
+          {
+            "name": "updated_at",
+            "column": "updated_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "value",
+            "column": "value",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false
+          }
+        ]
+      },
+      {
         "name": "cms_collection_permission",
         "model": "CollectionPermission",
         "fields": [
@@ -439,6 +454,14 @@
         "name": "cms_collection_view_restriction",
         "model": "CollectionViewRestriction",
         "fields": [
+          {
+            "name": "codenames",
+            "column": "codenames",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'[]'"
+          },
           {
             "name": "collection_id",
             "column": "collection_id",
@@ -1460,6 +1483,155 @@
         ]
       },
       {
+        "name": "cms_menu_item_translation",
+        "model": "MenuItemTranslation",
+        "fields": [
+          {
+            "name": "field_path",
+            "column": "field_path",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "item_id",
+            "column": "item_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "cms_menu_item",
+              "on": "id"
+            }
+          },
+          {
+            "name": "locale_id",
+            "column": "locale_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "cms_locale",
+              "on": "id"
+            }
+          },
+          {
+            "name": "updated_at",
+            "column": "updated_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "value",
+            "column": "value",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false
+          }
+        ]
+      },
+      {
+        "name": "cms_notification_delivery",
+        "model": "NotificationDelivery",
+        "fields": [
+          {
+            "name": "attempts",
+            "column": "attempts",
+            "ty": "i32",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "created_at",
+            "column": "created_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "event",
+            "column": "event",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "last_error",
+            "column": "last_error",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 512
+          },
+          {
+            "name": "next_attempt_at",
+            "column": "next_attempt_at",
+            "ty": "datetime",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "payload",
+            "column": "payload",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "sent_at",
+            "column": "sent_at",
+            "ty": "datetime",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "status",
+            "column": "status",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 16
+          },
+          {
+            "name": "target_id",
+            "column": "target_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "cms_notification_target",
+              "on": "id"
+            }
+          }
+        ]
+      },
+      {
         "name": "cms_notification_pref",
         "model": "NotificationPref",
         "fields": [
@@ -1497,6 +1669,81 @@
               "to": "rustango_users",
               "on": "id"
             }
+          }
+        ]
+      },
+      {
+        "name": "cms_notification_target",
+        "model": "NotificationTarget",
+        "fields": [
+          {
+            "name": "config",
+            "column": "config",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "created_at",
+            "column": "created_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "enabled",
+            "column": "enabled",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "events",
+            "column": "events",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 512
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "kind",
+            "column": "kind",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 32
+          },
+          {
+            "name": "label",
+            "column": "label",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 150
+          },
+          {
+            "name": "secret",
+            "column": "secret",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "source_id",
+            "column": "source_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false
           }
         ]
       },
@@ -1644,6 +1891,15 @@
             "max_length": 510
           },
           {
+            "name": "preview_path",
+            "column": "preview_path",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 510,
+            "default": "''"
+          },
+          {
             "name": "published_at",
             "column": "published_at",
             "ty": "datetime",
@@ -1712,6 +1968,15 @@
             "nullable": false,
             "primary_key": false,
             "max_length": 16
+          },
+          {
+            "name": "template_override",
+            "column": "template_override",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 255,
+            "default": "''"
           },
           {
             "name": "theme_id",
@@ -2015,6 +2280,56 @@
         ]
       },
       {
+        "name": "cms_page_pending_change",
+        "model": "PendingChange",
+        "fields": [
+          {
+            "name": "created_by",
+            "column": "created_by",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "form",
+            "column": "form",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "page_id",
+            "column": "page_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "unique": true,
+            "fk": {
+              "kind": "fk",
+              "to": "cms_page",
+              "on": "id"
+            }
+          },
+          {
+            "name": "updated_at",
+            "column": "updated_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          }
+        ]
+      },
+      {
         "name": "cms_page_permission",
         "model": "PagePermission",
         "fields": [
@@ -2313,6 +2628,24 @@
             "nullable": false,
             "primary_key": false,
             "max_length": 200
+          },
+          {
+            "name": "view_mode",
+            "column": "view_mode",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 16,
+            "default": "'auto'"
+          },
+          {
+            "name": "workflow",
+            "column": "workflow",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 100,
+            "default": "''"
           }
         ]
       },
@@ -2395,6 +2728,14 @@
         "name": "cms_page_view_restriction",
         "model": "PageViewRestriction",
         "fields": [
+          {
+            "name": "codenames",
+            "column": "codenames",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'[]'"
+          },
           {
             "name": "created_at",
             "column": "created_at",
@@ -2809,6 +3150,149 @@
             "nullable": false,
             "primary_key": false,
             "max_length": 200
+          }
+        ]
+      },
+      {
+        "name": "cms_security_event",
+        "model": "SecurityEvent",
+        "fields": [
+          {
+            "name": "actor",
+            "column": "actor",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 150,
+            "default": "''"
+          },
+          {
+            "name": "created_at",
+            "column": "created_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "detail",
+            "column": "detail",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 1000,
+            "default": "''"
+          },
+          {
+            "name": "event",
+            "column": "event",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 32
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "ip_address",
+            "column": "ip_address",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 64,
+            "default": "''"
+          },
+          {
+            "name": "reason",
+            "column": "reason",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 32,
+            "default": "''"
+          },
+          {
+            "name": "source",
+            "column": "source",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 32
+          },
+          {
+            "name": "user_agent",
+            "column": "user_agent",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 255,
+            "default": "''"
+          },
+          {
+            "name": "user_id",
+            "column": "user_id",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "username",
+            "column": "username",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 150
+          }
+        ]
+      },
+      {
+        "name": "cms_site",
+        "model": "Site",
+        "fields": [
+          {
+            "name": "created_at",
+            "column": "created_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "hostname",
+            "column": "hostname",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 255,
+            "unique": true
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "root_page_id",
+            "column": "root_page_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "cms_page",
+              "on": "id"
+            }
           }
         ]
       },
@@ -3846,40 +4330,6 @@
         ]
       },
       {
-        "name": "demo_sectioned_page",
-        "model": "SectionedPage",
-        "fields": [
-          {
-            "name": "body",
-            "column": "body",
-            "ty": "string",
-            "nullable": true,
-            "primary_key": false
-          },
-          {
-            "name": "id",
-            "column": "id",
-            "ty": "i64",
-            "nullable": false,
-            "primary_key": true,
-            "auto": true
-          },
-          {
-            "name": "page_id",
-            "column": "page_id",
-            "ty": "i64",
-            "nullable": false,
-            "primary_key": false,
-            "unique": true,
-            "fk": {
-              "kind": "fk",
-              "to": "cms_page",
-              "on": "id"
-            }
-          }
-        ]
-      },
-      {
         "name": "rustango_admin_users",
         "model": "AdminUser",
         "fields": [
@@ -3924,12 +4374,28 @@
             "default": "false"
           },
           {
+            "name": "joined_at",
+            "column": "joined_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
             "name": "password_hash",
             "column": "password_hash",
             "ty": "string",
             "nullable": false,
             "primary_key": false,
             "max_length": 200
+          },
+          {
+            "name": "sessions_revoked_at",
+            "column": "sessions_revoked_at",
+            "ty": "datetime",
+            "nullable": true,
+            "primary_key": false
           },
           {
             "name": "username",
@@ -3939,6 +4405,307 @@
             "primary_key": false,
             "max_length": 150,
             "unique": true
+          }
+        ]
+      },
+      {
+        "name": "rustango_agent_grants",
+        "model": "AgentGrant",
+        "fields": [
+          {
+            "name": "agent_id",
+            "column": "agent_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "rustango_agents",
+              "on": "id",
+              "on_delete": "CASCADE"
+            }
+          },
+          {
+            "name": "data",
+            "column": "data",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'{}'"
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "skill_id",
+            "column": "skill_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "rustango_agent_skills",
+              "on": "id",
+              "on_delete": "CASCADE"
+            }
+          }
+        ]
+      },
+      {
+        "name": "rustango_agent_skill_permissions",
+        "model": "AgentSkillPermission",
+        "fields": [
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "permission_codename",
+            "column": "permission_codename",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 150
+          },
+          {
+            "name": "skill_id",
+            "column": "skill_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "rustango_agent_skills",
+              "on": "id",
+              "on_delete": "CASCADE"
+            }
+          }
+        ]
+      },
+      {
+        "name": "rustango_agent_skill_resources",
+        "model": "AgentSkillResource",
+        "fields": [
+          {
+            "name": "data",
+            "column": "data",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'{}'"
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "mime",
+            "column": "mime",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 100
+          },
+          {
+            "name": "resource_uri",
+            "column": "resource_uri",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 500
+          },
+          {
+            "name": "skill_id",
+            "column": "skill_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "rustango_agent_skills",
+              "on": "id",
+              "on_delete": "CASCADE"
+            }
+          }
+        ]
+      },
+      {
+        "name": "rustango_agent_skill_tools",
+        "model": "AgentSkillTool",
+        "fields": [
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "skill_id",
+            "column": "skill_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "fk": {
+              "kind": "fk",
+              "to": "rustango_agent_skills",
+              "on": "id",
+              "on_delete": "CASCADE"
+            }
+          },
+          {
+            "name": "tool_name",
+            "column": "tool_name",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 150
+          }
+        ]
+      },
+      {
+        "name": "rustango_agent_skills",
+        "model": "AgentSkill",
+        "fields": [
+          {
+            "name": "codename",
+            "column": "codename",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 100,
+            "unique": true
+          },
+          {
+            "name": "data",
+            "column": "data",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'{}'"
+          },
+          {
+            "name": "description",
+            "column": "description",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 500
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "instructions",
+            "column": "instructions",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "name",
+            "column": "name",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 150
+          }
+        ]
+      },
+      {
+        "name": "rustango_agents",
+        "model": "Agent",
+        "fields": [
+          {
+            "name": "active",
+            "column": "active",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "created_at",
+            "column": "created_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "data",
+            "column": "data",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'{}'"
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "name",
+            "column": "name",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 150,
+            "unique": true
+          },
+          {
+            "name": "secret_hash",
+            "column": "secret_hash",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 255
+          },
+          {
+            "name": "secret_prefix",
+            "column": "secret_prefix",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 16,
+            "unique": true
+          },
+          {
+            "name": "secret_rotated_at",
+            "column": "secret_rotated_at",
+            "ty": "datetime",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "user_id",
+            "column": "user_id",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
           }
         ]
       },
@@ -4003,7 +4770,8 @@
             "fk": {
               "kind": "fk",
               "to": "rustango_users",
-              "on": "id"
+              "on": "id",
+              "on_delete": "CASCADE"
             }
           }
         ]
@@ -4175,7 +4943,8 @@
             "fk": {
               "kind": "fk",
               "to": "rustango_roles",
-              "on": "id"
+              "on": "id",
+              "on_delete": "CASCADE"
             }
           }
         ]
@@ -4209,6 +4978,14 @@
             "auto": true
           },
           {
+            "name": "managed",
+            "column": "managed",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false,
+            "default": "false"
+          },
+          {
             "name": "name",
             "column": "name",
             "ty": "string",
@@ -4220,9 +4997,375 @@
         ]
       },
       {
+        "name": "rustango_sso_invites",
+        "model": "SsoInvite",
+        "fields": [
+          {
+            "name": "created_at",
+            "column": "created_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "expires_at",
+            "column": "expires_at",
+            "ty": "datetime",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "invited_by",
+            "column": "invited_by",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "link_key",
+            "column": "link_key",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "link_user_id",
+            "column": "link_user_id",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "max_uses",
+            "column": "max_uses",
+            "ty": "i32",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "provider_slug",
+            "column": "provider_slug",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "roles",
+            "column": "roles",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 1000
+          },
+          {
+            "name": "target",
+            "column": "target",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 254
+          },
+          {
+            "name": "used_at",
+            "column": "used_at",
+            "ty": "datetime",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "used_by",
+            "column": "used_by",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "uses",
+            "column": "uses",
+            "ty": "i32",
+            "nullable": false,
+            "primary_key": false,
+            "default": "0"
+          }
+        ]
+      },
+      {
+        "name": "rustango_sso_landing_rules",
+        "model": "SsoLandingRule",
+        "fields": [
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "landing_url",
+            "column": "landing_url",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 500
+          },
+          {
+            "name": "match_kind",
+            "column": "match_kind",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 16
+          },
+          {
+            "name": "match_name",
+            "column": "match_name",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 128
+          },
+          {
+            "name": "match_value",
+            "column": "match_value",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 254
+          },
+          {
+            "name": "position",
+            "column": "position",
+            "ty": "i32",
+            "nullable": false,
+            "primary_key": false,
+            "default": "0"
+          }
+        ]
+      },
+      {
+        "name": "rustango_sso_links",
+        "model": "SsoLink",
+        "fields": [
+          {
+            "name": "created_at",
+            "column": "created_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "issuer",
+            "column": "issuer",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 300
+          },
+          {
+            "name": "key_sha256",
+            "column": "key_sha256",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "last_used_at",
+            "column": "last_used_at",
+            "ty": "datetime",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "provider_id",
+            "column": "provider_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false
+          },
+          {
+            "name": "provider_source",
+            "column": "provider_source",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 16
+          },
+          {
+            "name": "provisioned",
+            "column": "provisioned",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false,
+            "default": "false"
+          },
+          {
+            "name": "subject",
+            "column": "subject",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 255
+          },
+          {
+            "name": "user_id",
+            "column": "user_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false
+          }
+        ]
+      },
+      {
+        "name": "rustango_sso_pending_signups",
+        "model": "SsoPendingSignup",
+        "fields": [
+          {
+            "name": "email",
+            "column": "email",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 254
+          },
+          {
+            "name": "held_roles",
+            "column": "held_roles",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 1000
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "invite_id",
+            "column": "invite_id",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "provider_slug",
+            "column": "provider_slug",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "requested_at",
+            "column": "requested_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
+            "name": "user_id",
+            "column": "user_id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": false,
+            "unique": true,
+            "fk": {
+              "kind": "fk",
+              "to": "rustango_users",
+              "on": "id",
+              "on_delete": "CASCADE"
+            }
+          }
+        ]
+      },
+      {
         "name": "rustango_sso_providers",
         "model": "SsoProvider",
         "fields": [
+          {
+            "name": "allow_email_link",
+            "column": "allow_email_link",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false,
+            "default": "false"
+          },
+          {
+            "name": "allow_email_link_staff",
+            "column": "allow_email_link_staff",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false,
+            "default": "false"
+          },
+          {
+            "name": "allowed_email_domains",
+            "column": "allowed_email_domains",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 2000
+          },
+          {
+            "name": "allowed_hosted_domains",
+            "column": "allowed_hosted_domains",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 1000
+          },
+          {
+            "name": "allowed_idp_tenants",
+            "column": "allowed_idp_tenants",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 1000
+          },
+          {
+            "name": "auto_deactivate_after_days",
+            "column": "auto_deactivate_after_days",
+            "ty": "i32",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "blocked_email_domains",
+            "column": "blocked_email_domains",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 2000
+          },
           {
             "name": "client_id",
             "column": "client_id",
@@ -4247,6 +5390,14 @@
             "primary_key": false,
             "default": "now()",
             "auto": true
+          },
+          {
+            "name": "default_roles",
+            "column": "default_roles",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 1000
           },
           {
             "name": "enabled",
@@ -4289,12 +5440,67 @@
             "max_length": 150
           },
           {
+            "name": "pages",
+            "column": "pages",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 255
+          },
+          {
+            "name": "required_claims",
+            "column": "required_claims",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'{}'"
+          },
+          {
+            "name": "role_claims",
+            "column": "role_claims",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 255
+          },
+          {
+            "name": "role_map",
+            "column": "role_map",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'{}'"
+          },
+          {
             "name": "scopes",
             "column": "scopes",
             "ty": "string",
             "nullable": true,
             "primary_key": false,
             "max_length": 255
+          },
+          {
+            "name": "session_ttl_secs",
+            "column": "session_ttl_secs",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "signup_approval",
+            "column": "signup_approval",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 16
+          },
+          {
+            "name": "signup_mode",
+            "column": "signup_mode",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 16
           },
           {
             "name": "slug",
@@ -4314,6 +5520,37 @@
             "default": "0"
           },
           {
+            "name": "sso_only",
+            "column": "sso_only",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false,
+            "default": "false"
+          },
+          {
+            "name": "superuser_session_ttl_secs",
+            "column": "superuser_session_ttl_secs",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "sync_profile",
+            "column": "sync_profile",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false,
+            "default": "false"
+          },
+          {
+            "name": "sync_roles_on_login",
+            "column": "sync_roles_on_login",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false,
+            "default": "false"
+          },
+          {
             "name": "updated_at",
             "column": "updated_at",
             "ty": "datetime",
@@ -4321,6 +5558,233 @@
             "primary_key": false,
             "default": "now()",
             "auto": true
+          },
+          {
+            "name": "username_clash",
+            "column": "username_clash",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 16,
+            "default": "'suffix'"
+          },
+          {
+            "name": "username_from",
+            "column": "username_from",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 24,
+            "default": "'email_local'"
+          }
+        ]
+      },
+      {
+        "name": "rustango_sso_shared_overrides",
+        "model": "SsoSharedOverride",
+        "fields": [
+          {
+            "name": "allow_email_link",
+            "column": "allow_email_link",
+            "ty": "bool",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "allow_email_link_staff",
+            "column": "allow_email_link_staff",
+            "ty": "bool",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "allowed_email_domains",
+            "column": "allowed_email_domains",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 2000
+          },
+          {
+            "name": "allowed_hosted_domains",
+            "column": "allowed_hosted_domains",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 1000
+          },
+          {
+            "name": "allowed_idp_tenants",
+            "column": "allowed_idp_tenants",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 1000
+          },
+          {
+            "name": "allowed_roles",
+            "column": "allowed_roles",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 1000
+          },
+          {
+            "name": "blocked_email_domains",
+            "column": "blocked_email_domains",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 2000
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "pages",
+            "column": "pages",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 255
+          },
+          {
+            "name": "required_claims",
+            "column": "required_claims",
+            "ty": "json",
+            "nullable": false,
+            "primary_key": false,
+            "default": "'{}'"
+          },
+          {
+            "name": "session_ttl_secs",
+            "column": "session_ttl_secs",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "shared_issuer",
+            "column": "shared_issuer",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 300
+          },
+          {
+            "name": "shared_provider_id",
+            "column": "shared_provider_id",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false,
+            "unique": true
+          },
+          {
+            "name": "shared_slug",
+            "column": "shared_slug",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "signup_approval",
+            "column": "signup_approval",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 16
+          },
+          {
+            "name": "signup_mode",
+            "column": "signup_mode",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 16
+          },
+          {
+            "name": "sso_only",
+            "column": "sso_only",
+            "ty": "bool",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "superuser_session_ttl_secs",
+            "column": "superuser_session_ttl_secs",
+            "ty": "i64",
+            "nullable": true,
+            "primary_key": false
+          }
+        ]
+      },
+      {
+        "name": "rustango_sso_tenant_policy",
+        "model": "SsoTenantPolicy",
+        "fields": [
+          {
+            "name": "access_denied_message",
+            "column": "access_denied_message",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 500
+          },
+          {
+            "name": "default_provider",
+            "column": "default_provider",
+            "ty": "string",
+            "nullable": true,
+            "primary_key": false,
+            "max_length": 64
+          },
+          {
+            "name": "id",
+            "column": "id",
+            "ty": "i64",
+            "nullable": false,
+            "primary_key": true,
+            "auto": true
+          },
+          {
+            "name": "name",
+            "column": "name",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 16,
+            "default": "'default'",
+            "unique": true
+          },
+          {
+            "name": "password_login",
+            "column": "password_login",
+            "ty": "string",
+            "nullable": false,
+            "primary_key": false,
+            "max_length": 16,
+            "default": "'on'"
+          },
+          {
+            "name": "signups_per_hour",
+            "column": "signups_per_hour",
+            "ty": "i32",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
+            "name": "sso_only",
+            "column": "sso_only",
+            "ty": "bool",
+            "nullable": false,
+            "primary_key": false,
+            "default": "false"
           }
         ]
       },
@@ -4369,7 +5833,8 @@
             "fk": {
               "kind": "fk",
               "to": "rustango_users",
-              "on": "id"
+              "on": "id",
+              "on_delete": "CASCADE"
             }
           }
         ]
@@ -4395,7 +5860,8 @@
             "fk": {
               "kind": "fk",
               "to": "rustango_roles",
-              "on": "id"
+              "on": "id",
+              "on_delete": "CASCADE"
             }
           },
           {
@@ -4407,7 +5873,8 @@
             "fk": {
               "kind": "fk",
               "to": "rustango_users",
-              "on": "id"
+              "on": "id",
+              "on_delete": "CASCADE"
             }
           }
         ]
@@ -4463,6 +5930,15 @@
             "primary_key": false
           },
           {
+            "name": "joined_at",
+            "column": "joined_at",
+            "ty": "datetime",
+            "nullable": false,
+            "primary_key": false,
+            "default": "now()",
+            "auto": true
+          },
+          {
             "name": "password_changed_at",
             "column": "password_changed_at",
             "ty": "datetime",
@@ -4478,6 +5954,13 @@
             "max_length": 255
           },
           {
+            "name": "sessions_revoked_at",
+            "column": "sessions_revoked_at",
+            "ty": "datetime",
+            "nullable": true,
+            "primary_key": false
+          },
+          {
             "name": "username",
             "column": "username",
             "ty": "string",
@@ -4490,15 +5973,6 @@
       }
     ],
     "indexes": [
-      {
-        "name": "cms_article_page_page_id_idx",
-        "table": "cms_article_page",
-        "columns": [
-          "page_id"
-        ],
-        "unique": false,
-        "method": "btree"
-      },
       {
         "name": "cms_brand_color_theme_id_idx",
         "table": "cms_brand_color",
@@ -4540,6 +6014,33 @@
         "table": "cms_category",
         "columns": [
           "taxonomy_id"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_category_translation_category_id_idx",
+        "table": "cms_category_translation",
+        "columns": [
+          "category_id"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_category_translation_field_path_idx",
+        "table": "cms_category_translation",
+        "columns": [
+          "field_path"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_category_translation_locale_id_idx",
+        "table": "cms_category_translation",
+        "columns": [
+          "locale_id"
         ],
         "unique": false,
         "method": "btree"
@@ -4797,6 +6298,60 @@
         "method": "btree"
       },
       {
+        "name": "cms_menu_item_translation_field_path_idx",
+        "table": "cms_menu_item_translation",
+        "columns": [
+          "field_path"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_menu_item_translation_item_id_idx",
+        "table": "cms_menu_item_translation",
+        "columns": [
+          "item_id"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_menu_item_translation_locale_id_idx",
+        "table": "cms_menu_item_translation",
+        "columns": [
+          "locale_id"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_notification_delivery_event_idx",
+        "table": "cms_notification_delivery",
+        "columns": [
+          "event"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_notification_delivery_status_idx",
+        "table": "cms_notification_delivery",
+        "columns": [
+          "status"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_notification_delivery_target_id_idx",
+        "table": "cms_notification_delivery",
+        "columns": [
+          "target_id"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
         "name": "cms_notification_pref_kind_idx",
         "table": "cms_notification_pref",
         "columns": [
@@ -4810,6 +6365,15 @@
         "table": "cms_notification_pref",
         "columns": [
           "user_id"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_notification_target_kind_idx",
+        "table": "cms_notification_target",
+        "columns": [
+          "kind"
         ],
         "unique": false,
         "method": "btree"
@@ -5103,6 +6667,51 @@
         "method": "btree"
       },
       {
+        "name": "cms_security_event_created_at_idx",
+        "table": "cms_security_event",
+        "columns": [
+          "created_at"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_security_event_event_idx",
+        "table": "cms_security_event",
+        "columns": [
+          "event"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_security_event_username_idx",
+        "table": "cms_security_event",
+        "columns": [
+          "username"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_site_hostname_idx",
+        "table": "cms_site",
+        "columns": [
+          "hostname"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "cms_site_root_page_id_idx",
+        "table": "cms_site",
+        "columns": [
+          "root_page_id"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
         "name": "cms_site_setting_scope_idx",
         "table": "cms_site_setting",
         "columns": [
@@ -5301,6 +6910,35 @@
         "method": "btree"
       },
       {
+        "name": "rustango_agent_grants_agent_id_skill_id_idx",
+        "table": "rustango_agent_grants",
+        "columns": [
+          "agent_id",
+          "skill_id"
+        ],
+        "unique": true,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_agent_skill_permissions_skill_id_permission_c_73ae1da0",
+        "table": "rustango_agent_skill_permissions",
+        "columns": [
+          "skill_id",
+          "permission_codename"
+        ],
+        "unique": true,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_api_keys_key_prefix_idx",
+        "table": "rustango_api_keys",
+        "columns": [
+          "key_prefix"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
         "name": "rustango_audit_log_entity_table_entity_pk_idx",
         "table": "rustango_audit_log",
         "columns": [
@@ -5317,6 +6955,16 @@
           "occurred_at"
         ],
         "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_content_types_natural_key",
+        "table": "rustango_content_types",
+        "columns": [
+          "app_label",
+          "model_name"
+        ],
+        "unique": true,
         "method": "btree"
       },
       {
@@ -5337,6 +6985,74 @@
           "codename"
         ],
         "unique": true,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_sso_invites_target_idx",
+        "table": "rustango_sso_invites",
+        "columns": [
+          "target"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_sso_landing_rules_position_idx",
+        "table": "rustango_sso_landing_rules",
+        "columns": [
+          "position"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_sso_links_provider_source_provider_id_key_sha256_idx",
+        "table": "rustango_sso_links",
+        "columns": [
+          "provider_source",
+          "provider_id",
+          "key_sha256"
+        ],
+        "unique": true,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_sso_links_provider_source_provider_id_subject_idx",
+        "table": "rustango_sso_links",
+        "columns": [
+          "provider_source",
+          "provider_id",
+          "subject"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_sso_links_provisioned_created_at_idx",
+        "table": "rustango_sso_links",
+        "columns": [
+          "provisioned",
+          "created_at"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_sso_links_user_id_idx",
+        "table": "rustango_sso_links",
+        "columns": [
+          "user_id"
+        ],
+        "unique": false,
+        "method": "btree"
+      },
+      {
+        "name": "rustango_sso_shared_overrides_shared_slug_idx",
+        "table": "rustango_sso_shared_overrides",
+        "columns": [
+          "shared_slug"
+        ],
+        "unique": false,
         "method": "btree"
       },
       {
@@ -5361,11 +7077,5 @@
       }
     ]
   },
-  "forward": [
-    {
-      "schema": {
-        "CreateTable": "demo_sectioned_page"
-      }
-    }
-  ]
+  "forward": []
 }

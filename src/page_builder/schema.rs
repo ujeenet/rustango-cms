@@ -279,6 +279,8 @@ pub fn validate(doc: &Document, components: &HashMap<String, ComponentEntry>) ->
     let mut problems = Vec::new();
     let mut top_keys: HashSet<String> = HashSet::new();
     let mut top_fields: HashSet<String> = HashSet::new();
+    // Zone groups by key, with the zone that defines each.
+    let mut zone_groups: HashMap<&str, (&str, &GroupDef)> = HashMap::new();
 
     let claim = |key: &str, what: &str, problems: &mut Vec<String>, keys: &mut HashSet<String>| {
         if !is_valid_key(key) {
@@ -322,7 +324,9 @@ pub fn validate(doc: &Document, components: &HashMap<String, ComponentEntry>) ->
             }
             Node::Group(g) => {
                 claim(&g.key, "group", &mut problems, &mut top_keys);
-                check_children(&g.children, &format!("group `{}`", g.key), &mut problems);
+                let scope = format!("group `{}`", g.key);
+                check_children(&g.children, &scope, &mut problems);
+                check_member_names(&g.children, &scope, &mut problems);
             }
             Node::Component(c) => {
                 let key = c.key.clone().unwrap_or_else(|| c.reference.clone());
@@ -364,6 +368,20 @@ pub fn validate(doc: &Document, components: &HashMap<String, ComponentEntry>) ->
                         &mut problems,
                     );
                     check_dyn_name_free(&g.key, &mut problems);
+                    // All zones share one set of block types: a second
+                    // group with the same key would replace the first.
+                    match zone_groups.get(g.key.as_str()) {
+                        Some((zone, first)) if *zone != z.key && !same_fields(first, g) => {
+                            problems.push(format!(
+                                "flex zones `{zone}` and `{}` both define group `{}` with different fields — give one another key",
+                                z.key, g.key
+                            ));
+                        }
+                        Some(_) => {}
+                        None => {
+                            zone_groups.insert(&g.key, (&z.key, g));
+                        }
+                    }
                 }
                 if z.allowed.is_empty() {
                     problems.push(format!("flex zone `{}` allows no block types", z.key));
@@ -422,6 +440,7 @@ pub fn validate(doc: &Document, components: &HashMap<String, ComponentEntry>) ->
 pub fn validate_component(doc: &ComponentDoc) -> Vec<String> {
     let mut problems = Vec::new();
     check_children(&doc.children, "component", &mut problems);
+    check_member_names(&doc.children, "component", &mut problems);
     for node in &doc.children {
         if matches!(
             node,
@@ -512,6 +531,40 @@ fn check_children(children: &[Node], scope: &str, problems: &mut Vec<String>) {
     }
 }
 
+/// Fields of a group and of a component are posted as `<group>__<field>`, so
+/// a double underscore in the field's own key would cut it short.
+fn check_member_names(children: &[Node], scope: &str, problems: &mut Vec<String>) {
+    for node in children {
+        match node {
+            Node::Field(f) if f.key.contains("__") => {
+                problems.push(format!("{scope}: field key `{}` has a double underscore — use one", f.key));
+            }
+            Node::Row(row) => check_member_names(&row.children, scope, problems),
+            _ => {}
+        }
+    }
+}
+
+/// Whether two groups hold the same fields, whatever the builder's node ids.
+fn same_fields(a: &GroupDef, b: &GroupDef) -> bool {
+    fn shape(nodes: &[Node]) -> serde_json::Value {
+        fn drop_ids(v: &mut serde_json::Value) {
+            match v {
+                serde_json::Value::Object(map) => {
+                    map.remove("id");
+                    map.values_mut().for_each(drop_ids);
+                }
+                serde_json::Value::Array(items) => items.iter_mut().for_each(drop_ids),
+                _ => {}
+            }
+        }
+        let mut v = serde_json::to_value(nodes).unwrap_or_default();
+        drop_ids(&mut v);
+        v
+    }
+    shape(&a.children) == shape(&b.children)
+}
+
 fn check_group_def(g: &GroupDef, scope: &str, problems: &mut Vec<String>) {
     if !is_valid_key(&g.key) {
         problems.push(format!("{scope}: key `{}` is invalid", g.key));
@@ -562,6 +615,31 @@ fn check_dyn_name_free(name: &str, problems: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zones_share_group_keys_only_for_the_same_fields() {
+        let zone = |key: &str, id: &str, field: &str| {
+            serde_json::json!({ "kind": "flex", "key": key, "allowed": ["group1"], "groups": [
+                { "key": "group1", "children": [ { "kind": "field", "id": id, "key": field, "widget": "text" } ] } ] })
+        };
+        let problems = |nodes: serde_json::Value| {
+            validate(&parse(&serde_json::json!({ "nodes": nodes })).expect("parse"), &HashMap::new())
+        };
+        assert!(problems(serde_json::json!([zone("a", "n1", "x"), zone("b", "n2", "x")])).is_empty());
+        let clash = problems(serde_json::json!([zone("a", "n1", "x"), zone("b", "n2", "y")]));
+        assert!(clash.iter().any(|p| p.contains("both define group `group1`")), "{clash:?}");
+    }
+
+    #[test]
+    fn a_double_underscore_is_refused_only_inside_a_group() {
+        let field = serde_json::json!({ "kind": "field", "key": "a__b", "widget": "text" });
+        let top = parse(&serde_json::json!({ "nodes": [field] })).expect("parse");
+        assert!(validate(&top, &HashMap::new()).is_empty());
+        let group = parse(&serde_json::json!({ "nodes": [
+            { "kind": "group", "key": "g", "children": [ { "kind": "row", "children": [field] } ] } ] }))
+        .expect("parse");
+        assert_eq!(validate(&group, &HashMap::new()).len(), 1);
+    }
 
     fn components() -> HashMap<String, ComponentEntry> {
         let mut m = HashMap::new();

@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use rustango::http_client::HttpClient;
+use rustango::http::http_client::HttpClient;
 
 use crate::search::{SearchBackend, SearchDoc};
 
@@ -37,7 +37,7 @@ impl ElasticsearchBackend {
     pub fn new(
         base_url: impl Into<String>,
         index_prefix: impl Into<String>,
-    ) -> Result<Self, rustango::http_client::HttpError> {
+    ) -> Result<Self, rustango::http::http_client::HttpError> {
         let http = HttpClient::builder()
             .timeout(std::time::Duration::from_secs(10))
             .build()?;

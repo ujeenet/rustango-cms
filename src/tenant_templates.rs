@@ -339,6 +339,14 @@ impl TenantTemplates {
         }
     }
 
+    /// Drop a tenant's cached instance after its files changed here, so the
+    /// change shows at once instead of at the next re-check.
+    fn forget(&self, slug: &str) {
+        if let Ok(mut cache) = self.cache.write() {
+            cache.remove(slug);
+        }
+    }
+
     /// Overlay a tenant's files onto a clone of the global set.
     fn build(&self, dir: &Path) -> Tera {
         let mut tera = (*self.base).clone();
@@ -350,27 +358,43 @@ impl TenantTemplates {
         // the same instance.
         overrides.sort_by(|a, b| a.0.cmp(&b.0));
 
-        for (name, body) in overrides {
-            if let Err(e) = tera.add_raw_template(&name, &body) {
-                // One malformed template must not cost the tenant every
-                // other page: log it and leave the global version in
-                // place for that name.
-                tracing::warn!(
-                    target: "rustango_cms::tenant_templates",
-                    template = %name, error = %e,
-                    "tenant template failed to parse; falling back to the global one",
-                );
+        overlay(&mut tera, &overrides, |name, e| {
+            // One malformed template must not cost the tenant every
+            // other page: log it and leave the global version in
+            // place for that name.
+            tracing::warn!(
+                target: "rustango_cms::tenant_templates",
+                template = %name, error = %e,
+                "tenant template failed to parse; falling back to the global one",
+            );
+        });
+        tera
+    }
+}
+
+/// Add `templates` to `tera`. Tera checks inheritance on every add, so
+/// all go in at once (a tenant parent may sort after its child). When that
+/// fails, each is tried alone, again and again until a pass adds none, so a
+/// child gets in after its parent; `skipped` hears about the ones refused.
+fn overlay(tera: &mut Tera, templates: &[(String, String)], mut skipped: impl FnMut(&str, &tera::Error)) {
+    if tera.add_raw_templates(templates.iter().map(|(n, b)| (n, b))).is_ok() {
+        return;
+    }
+    let mut pending: Vec<&(String, String)> = templates.iter().collect();
+    loop {
+        let mut refused = Vec::new();
+        for t in &pending {
+            if let Err(e) = tera.add_raw_template(&t.0, &t.1) {
+                refused.push((*t, e));
             }
         }
-        if let Err(e) = tera.build_inheritance_chains() {
-            tracing::error!(
-                target: "rustango_cms::tenant_templates",
-                error = %e,
-                "tenant template inheritance is broken; serving the global set",
-            );
-            return (*self.base).clone();
+        if refused.len() == pending.len() {
+            for ((name, _), e) in &refused {
+                skipped(name, e);
+            }
+            return;
         }
-        tera
+        pending = refused.into_iter().map(|(t, _)| t).collect();
     }
 }
 
@@ -638,6 +662,7 @@ impl TenantTemplates {
             std::fs::create_dir_all(parent).map_err(EditError::Io)?;
         }
         std::fs::write(&path, body).map_err(EditError::Io)?;
+        self.forget(slug);
         Ok(())
     }
 
@@ -664,21 +689,38 @@ impl TenantTemplates {
             let mut existing = Vec::new();
             collect(&dir, &dir, &mut existing);
             existing.sort_by(|a, b| a.0.cmp(&b.0));
-            for (n, b) in existing {
-                // Skip the one being replaced, and ignore failures in the
-                // others: they are already live, and reporting a
-                // *different* file's problem here would be baffling.
-                if n == name {
-                    continue;
-                }
-                let _ = probe.add_raw_template(&n, &b);
-            }
+            // Skip the one being replaced, and ignore failures in the
+            // others: they are already live, and reporting a
+            // *different* file's problem here would be baffling.
+            existing.retain(|(n, _)| n != name);
+            overlay(&mut probe, &existing, |_, _| {});
         }
 
         probe
             .add_raw_template(name, body)
-            .and_then(|()| probe.build_inheritance_chains())
             .map_err(|e| EditError::Invalid(chain(&e)))
+    }
+
+    /// The tenant's other templates that stop loading when its `name` goes:
+    /// the ones that extend or include it, when there is no global
+    /// template of that name to take its place.
+    #[must_use]
+    pub fn dependents(&self, slug: &str, name: &str) -> Vec<String> {
+        let (Ok(name), Some(dir)) = (safe_name(name), self.dir_for(slug)) else {
+            return Vec::new();
+        };
+        let mut files = Vec::new();
+        collect(&dir, &dir, &mut files);
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let refused = |files: &[(String, String)]| {
+            let mut out = Vec::new();
+            overlay(&mut (*self.base).clone(), files, |n, _| out.push(n.to_owned()));
+            out
+        };
+        // Files broken already are not this delete's doing.
+        let before = refused(&files);
+        files.retain(|(n, _)| *n != name);
+        refused(&files).into_iter().filter(|n| !before.contains(n)).collect()
     }
 
     /// Drop a tenant's override, reverting that name to the global one.
@@ -698,6 +740,7 @@ impl TenantTemplates {
             return Err(EditError::BadName(name));
         }
         std::fs::remove_file(&path).map_err(EditError::Io)?;
+        self.forget(slug);
         // Tidy empty parents left behind by a nested override, stopping
         // at the tenant's own directory.
         let mut p = path.parent().map(std::path::Path::to_path_buf);
@@ -713,8 +756,7 @@ impl TenantTemplates {
         Ok(())
     }
 
-    /// Validate a whole set of templates together, then write them all,
-    /// or nothing.
+    /// Check a whole set of templates together, without writing.
     ///
     /// A theme's templates refer to each other — `home.html` extends a
     /// `_base.html` that is in the same set — so checking them one by one
@@ -723,9 +765,17 @@ impl TenantTemplates {
     /// whole new set, built once.
     ///
     /// # Errors
-    /// [`EditError`] for a rejected name, invalid Tera anywhere in the
-    /// set, or an I/O failure.
-    pub fn write_set(&self, slug: &str, files: &[(String, String)]) -> Result<usize, EditError> {
+    /// [`EditError`] for a rejected name or invalid Tera anywhere in the set.
+    pub fn validate_set(&self, slug: &str, files: &[(String, String)]) -> Result<(), EditError> {
+        self.checked_set(slug, files).map(|_| ())
+    }
+
+    /// [`Self::validate_set`], returning the files under their safe names.
+    fn checked_set<'a>(
+        &self,
+        slug: &str,
+        files: &'a [(String, String)],
+    ) -> Result<Vec<(String, &'a str)>, EditError> {
         let dir = self.dir_for(slug).ok_or(EditError::NotConfigured)?;
         let mut named = Vec::with_capacity(files.len());
         for (name, body) in files {
@@ -736,15 +786,24 @@ impl TenantTemplates {
         if dir.is_dir() {
             let mut existing = Vec::new();
             collect(&dir, &dir, &mut existing);
-            for (n, b) in existing {
-                if !named.iter().any(|(m, _)| *m == n) {
-                    let _ = probe.add_raw_template(&n, &b);
-                }
-            }
+            existing.retain(|(n, _)| !named.iter().any(|(m, _)| m == n));
+            overlay(&mut probe, &existing, |_, _| {});
         }
         probe
             .add_raw_templates(named.iter().map(|(n, b)| (n.as_str(), *b)))
             .map_err(|e| EditError::Invalid(chain(&e)))?;
+        Ok(named)
+    }
+
+    /// Check a set of templates with [`Self::validate_set`], then write them
+    /// all, or nothing.
+    ///
+    /// # Errors
+    /// [`EditError`] for a rejected name, invalid Tera anywhere in the
+    /// set, or an I/O failure.
+    pub fn write_set(&self, slug: &str, files: &[(String, String)]) -> Result<usize, EditError> {
+        let dir = self.dir_for(slug).ok_or(EditError::NotConfigured)?;
+        let named = self.checked_set(slug, files)?;
 
         std::fs::create_dir_all(&dir).map_err(EditError::Io)?;
         for (name, body) in &named {
@@ -757,6 +816,7 @@ impl TenantTemplates {
             }
             std::fs::write(&path, body).map_err(EditError::Io)?;
         }
+        self.forget(slug);
         Ok(named.len())
     }
 
@@ -824,6 +884,7 @@ impl TenantTemplates {
         }
         std::fs::rename(&snap, &dir).map_err(EditError::Io)?;
         std::fs::rename(&swap, &snap).map_err(EditError::Io)?;
+        self.forget(slug);
         Ok(())
     }
 }
@@ -896,17 +957,49 @@ fn chain(e: &tera::Error) -> String {
 pub async fn database_birth(
     pool: &rustango::sql::Pool,
 ) -> Result<Option<String>, rustango::sql::ExecError> {
-    // `applied_at` is TIMESTAMPTZ, DATETIME or TEXT by dialect; read it as
-    // text on each.
-    let as_text = match pool.dialect().name() {
-        "postgres" => "CAST(MIN(applied_at) AS TEXT)",
-        "mysql" => "CAST(MIN(applied_at) AS CHAR)",
-        _ => "MIN(applied_at)",
+    // The framework's migration ledgers (their names are not re-exported).
+    // Engine v1's comes first: a project that switches to v2 keeps it, so
+    // its tenants keep their identity.
+    for (ledger, at) in [
+        ("__rustango_migrations__", "applied_at"),
+        ("__rustango_migrations_v2", "COALESCE(started_at, finished_at)"),
+    ] {
+        if !has_own_table(pool, ledger).await? {
+            continue;
+        }
+        // TIMESTAMPTZ, DATETIME or TEXT by dialect; read it as text on each.
+        let as_text = match pool.dialect().name() {
+            "postgres" => format!("CAST(MIN({at}) AS TEXT)"),
+            "mysql" => format!("CAST(MIN({at}) AS CHAR)"),
+            _ => format!("MIN({at})"),
+        };
+        let sql = format!("SELECT {as_text} FROM {ledger}");
+        let rows: Vec<(Option<String>,)> = rustango::sql::raw_query_pool(&sql, Vec::new(), pool).await?;
+        if let Some(birth) = rows.into_iter().next().and_then(|r| r.0) {
+            return Ok(Some(birth));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether the tenant itself has `table`. On Postgres a tenant can be a
+/// schema whose `search_path` goes on to `public`, where the registry's
+/// ledger is: read unchecked, that one would give all such tenants one
+/// identity.
+pub(crate) async fn has_own_table(pool: &rustango::sql::Pool, table: &str) -> Result<bool, rustango::sql::ExecError> {
+    let sql = match pool.dialect().name() {
+        "postgres" => format!(
+            "SELECT COUNT(*) FROM information_schema.tables \
+             WHERE table_schema = current_schema() AND table_name = '{table}'"
+        ),
+        "mysql" => format!(
+            "SELECT COUNT(*) FROM information_schema.tables \
+             WHERE table_schema = DATABASE() AND table_name = '{table}'"
+        ),
+        _ => format!("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}'"),
     };
-    // The framework's migration ledger (its name is not re-exported).
-    let sql = format!("SELECT {as_text} FROM __rustango_migrations__");
-    let rows: Vec<(Option<String>,)> = rustango::sql::raw_query_pool(&sql, Vec::new(), pool).await?;
-    Ok(rows.into_iter().next().and_then(|r| r.0))
+    let rows: Vec<(i64,)> = rustango::sql::raw_query_pool(&sql, Vec::new(), pool).await?;
+    Ok(rows.first().is_some_and(|r| r.0 > 0))
 }
 
 static INSTALLED: std::sync::OnceLock<Arc<TenantTemplates>> = std::sync::OnceLock::new();
@@ -966,7 +1059,6 @@ mod tests {
             ("only_global.html", "only-global"),
         ])
         .unwrap();
-        t.build_inheritance_chains().unwrap();
         Arc::new(t)
     }
 
@@ -1331,7 +1423,6 @@ mod tests {
                 .unwrap();
         }
         base.add_raw_template("base.html", "B[{% block body %}{% endblock %}]").unwrap();
-        base.build_inheritance_chains().unwrap();
         let base = Arc::new(base);
 
         for n in [1usize, 5, 20] {
@@ -1366,13 +1457,30 @@ mod tests {
         println!("   no overrides: {:>8.3?} per call (returns the global Arc)", t.elapsed() / 10_000);
     }
 
+    /// One broken file costs only itself, not a child that sorts before its
+    /// own parent.
+    #[test]
+    fn a_broken_template_does_not_take_a_child_down_with_it() {
+        let s = Scratch::new();
+        s.write("acme/article.html", "{% extends \"layout.html\" %}{% block c %}article{% endblock %}");
+        s.write("acme/layout.html", "[{% block c %}{% endblock %}]");
+        s.write("acme/zzz.html", "{% if %}");
+        let tt = TenantTemplates::new(global(), &s.0);
+        let tera = tt.for_tenant("acme");
+        let html = tera.render("article.html", &tera::Context::new()).expect("article renders");
+        assert_eq!(html, "[article]");
+        assert!(!tera.get_template_names().any(|n| n == "zzz.html"));
+    }
+
     // ---- cross-tenant isolation ---------------------------------------
 
     /// Two tenants under one root, with a symlink planted in the first.
+    /// Unix only: creating a symlink on Windows needs a special privilege.
     fn two_tenants(s: &Scratch) -> TenantTemplates {
         s.write("_global/base.html", "GLOBAL-BASE[{% block body %}{% endblock %}]");
         s.write("t/acme/own.html", "acme-own");
         s.write("t/other/secret.html", "OTHER-TENANT-SECRET");
+        #[cfg(unix)]
         std::os::unix::fs::symlink(
             s.0.join("t/other/secret.html"),
             s.0.join("t/acme/peek.html"),
@@ -1381,6 +1489,7 @@ mod tests {
         TenantTemplates::new(global(), s.0.join("t")).with_global_dir(s.0.join("_global"))
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlink_out_of_the_tenant_directory_cannot_be_read() {
         // Demonstrated against a running server before this guard
@@ -1393,6 +1502,7 @@ mod tests {
         assert_eq!(tt.read_override("acme", "own.html").as_deref(), Some("acme-own"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlink_out_of_the_tenant_directory_cannot_be_written_through() {
         // The worse half: the same link allowed an *overwrite* of the
@@ -1410,6 +1520,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlink_out_of_the_tenant_directory_cannot_be_deleted_through() {
         let s = Scratch::new();
@@ -1418,6 +1529,7 @@ mod tests {
         assert!(s.0.join("t/other/secret.html").exists(), "target must survive");
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_escaping_symlink_is_neither_listed_nor_rendered() {
         // Guarding the writes alone would close the door and leave a
@@ -1437,6 +1549,7 @@ mod tests {
         assert!(!rendered.iter().any(|n| n == "peek.html"), "escaping link loaded: {rendered:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlink_that_stays_inside_the_tenant_is_still_fine() {
         // The rule is containment, not "no symlinks" — a link within the
@@ -1530,7 +1643,7 @@ mod tests {
         let tt = TenantTemplates::new(global(), &s.0);
         tt.claim("acme", "db").expect("claim");
         assert_eq!(render(&tt.for_tenant("acme"), "page.html"), "MINE");
-        assert!(tt.for_tenant("acme").get_template(OWNER_FILE).is_err());
+        assert!(!tt.for_tenant("acme").contains_template(OWNER_FILE));
     }
 
     #[cfg(feature = "sqlite")]
@@ -1538,18 +1651,18 @@ mod tests {
     async fn database_birth_is_the_first_applied_migration() {
         let pool = rustango::sql::Pool::connect("sqlite::memory:").await.expect("pool");
         rustango::sql::raw_execute_pool(
-            &pool,
             "CREATE TABLE __rustango_migrations__ (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)",
             Vec::new(),
+            &pool,
         )
         .await
         .expect("ledger");
         assert_eq!(database_birth(&pool).await.expect("empty"), None);
         for (name, at) in [("0002_b", "2026-02-01T00:00:00+00:00"), ("0001_a", "2026-01-01T00:00:00+00:00")] {
             rustango::sql::raw_execute_pool(
-                &pool,
                 &format!("INSERT INTO __rustango_migrations__ VALUES ('{name}', '{at}')"),
                 Vec::new(),
+                &pool,
             )
             .await
             .expect("row");

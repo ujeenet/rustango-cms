@@ -8,6 +8,7 @@
  * same signed session value the cookie carries, moved to a header.
  */
 import { expect, request, test } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
 import { getJson } from "./helpers/client";
 import { MEMBER_EMAIL, MEMBER_PASSWORD } from "./helpers/member";
 import { ids } from "./helpers/fixture";
@@ -116,6 +117,33 @@ test.describe("bearer auth", () => {
       });
       const res = await ctx.get("/api/v2/pages/tree/");
       expect(res.status(), header || "(no header)").toBe(200);
+    }
+  });
+
+  test("signing a member out everywhere ends their tokens too", async ({ baseURL }) => {
+    const call = async (tok: string) => {
+      const ctx = await request.newContext({
+        baseURL,
+        storageState: { cookies: [], origins: [] },
+        extraHTTPHeaders: { Authorization: `Bearer ${tok}` },
+      });
+      return (await ctx.get(`/api/v2/pages/${f.page.members}/`)).status();
+    };
+    const old = await token(baseURL!);
+    expect(await call(old)).toBe(200);
+    // What the framework stores for a sign-out everywhere or a deactivation.
+    const revokedAt = (at: string | null) => {
+      const db = new DatabaseSync(process.env.E2E_DB ?? ".state/demo.db");
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.prepare("UPDATE rustango_users SET sessions_revoked_at = ? WHERE email = ?").run(at, MEMBER_EMAIL);
+      db.close();
+    };
+    try {
+      revokedAt(new Date().toISOString().replace("Z", "+00:00"));
+      expect(await call(old), "the revoked token").toBe(401);
+      expect(await call(await token(baseURL!)), "a new login").toBe(200);
+    } finally {
+      revokedAt(null); // the other specs share this member's session
     }
   });
 

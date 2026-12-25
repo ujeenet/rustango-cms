@@ -43,7 +43,33 @@ their environment variable at the top of the file (for example
 `RCMS_TEST_MYSQL_URL`). They share one database, so run them one at a
 time: `cargo nextest run --profile live --run-ignored only`.
 
-Before a pull request, also run what CI runs:
+On Windows, set `__COMPAT_LAYER` first. Without it Windows takes a test
+program with "update" in its name for an installer, and refuses to start
+it without administrator rights (`os error 740`):
+
+```powershell
+$env:__COMPAT_LAYER = "RunAsInvoker"
+```
+
+## Migrations
+
+After changing a CMS model, write the migration for both of Rustango's
+engines. Engine v2, from the repository root:
+
+```sh
+DATABASE_URL=sqlite::memory: cargo run --example gen_migration_v2 \
+    --no-default-features --features sqlite -- \
+    dbmigrate make <name> --app cms --backends pg,mysql,sqlite
+```
+
+This adds a file to `migrations_v2/cms/migrations/`. Sites on engine v1 need
+the same change: `cargo run --example gen_migration -- <name>` adds it to
+`migrations/`. Never edit a released file in either folder; a change is
+always a new file. `tests/migrations_engine.rs` checks both chains.
+
+## Before a pull request
+
+Run what CI runs:
 
 ```sh
 cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious

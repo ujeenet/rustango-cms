@@ -8,7 +8,7 @@ Issue numbers such as `#258` in entries written before the public release
 refer to the project's earlier, private tracker, not to issues in this
 repository.
 
-## 0.6.0 — unreleased
+## 0.6.0 — 2026-12-24
 
 Rustango 0.99, Tera 2 and migrations engine v2. Pages that are not cached are
 served faster, the admin works by keyboard, the guides are in French, and many

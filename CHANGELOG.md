@@ -37,6 +37,8 @@ changes: follow [UPGRADING.md](UPGRADING.md).
 
 ### Changed
 
+- Requires `ammonia` 4.2.7, which fixes an XSS through namespaces on the
+  `set` tag (RUSTSEC-2026-0716).
 - **Breaking:** requires Rustango 0.99 (was 0.69), Tera 2.4 (was 1.20) and
   Rust 1.94 (was 1.88).
 - **Breaking:** cookies are `Secure` unless `RUSTANGO_ENV` is `dev` or `test`,

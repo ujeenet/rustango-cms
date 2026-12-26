@@ -23,7 +23,8 @@ every built-in text translated, and two new guides. No breaking changes.
   French: `create-tenant`, a user for the new site, what each site keeps to
   itself, and host names in production.
 - "+ New settings group" asks for the group's name first and refuses one that
-  templates could not read (#120). The form says how to rename a group and
+  templates could not read, keeping it in the box with the reason beside it
+  (#120). The form says how to rename a group and
   links to the guide.
 
 ### Changed

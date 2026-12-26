@@ -107,10 +107,13 @@ test("a new settings group is named first, then opens its own form", async ({ pa
   await expect(page.locator("table.rcms-data")).toContainText("e2e_footer");
 });
 
-test("a name templates cannot use is refused", async ({ page }) => {
+test("a name templates cannot use is refused beside the box, which keeps it", async ({ page }) => {
   await page.goto("/cms-admin/site-settings/new/edit?name=Not%20Valid");
-  await expect(page).toHaveURL(/\/site-settings\/new\/edit$/);
-  await expect(page.getByText("Use lower-case letters")).toBeVisible();
+  const box = page.locator("#group-name");
+  await expect(box).toHaveValue("Not Valid");
+  await expect(box).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#group-name-error")).toContainText("Use lower-case letters");
+  await expect(box).toHaveAttribute("aria-describedby", /group-name-error/);
 });
 
 test("the site's name, logo and icon are on Site settings", async ({ page }) => {

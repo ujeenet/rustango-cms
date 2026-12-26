@@ -4575,6 +4575,9 @@ select:not(.rcms-field select) {
 /* `min-width: 0` lets the item shrink below its content, so a long word
    or a wide input wraps inside it instead of pushing the row wider. */
 .rcms-flex-1       { flex: 1; min-width: 0; }
+/* Forms fill the content area, but help text stays at a readable length. */
+.rcms-app-content .rcms-hint,
+.rcms-app-content .rcms-card > p { max-width: 75ch; }
 /* Redirect-list search form — grows but never collapses below a usable
  * width (was an inline style; redirect_list.html is locked style-free). */
 .rcms-redirect-search-form { flex: 1 1 260px; }

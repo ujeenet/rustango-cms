@@ -1534,7 +1534,6 @@
   "Shown beside the site name in the admin and on the site.": "Affiché à côté du nom du site dans l’administration et sur le site.",
   "The small picture browsers show in the tab. A square picture works best.": "La petite image que le navigateur affiche dans l’onglet. Une image carrée convient le mieux.",
   "The site's name, logo and icon, used in the admin, on sign-in pages and on the site.": "Le nom, le logo et l’icône du site, utilisés dans l’administration, sur les pages de connexion et sur le site.",
-  "Empty: the name above.": "Vide : le nom ci-dessus.",
   "Branding saved.": "Identité visuelle enregistrée.",
   "Each row is a page, library element or setting that uses this image, in a field or in a block. Deleting it while it is in use leaves broken images.": "Chaque ligne est une page, un élément de bibliothèque ou un réglage qui utilise cette image, dans un champ ou dans un bloc. La supprimer pendant qu’elle est utilisée laisse des images cassées.",
   "Used in": "Utilisé dans",
@@ -1696,5 +1695,7 @@
   "Create / edit content, media, redirects, navigation. No access to users or roles.": "Créer et modifier le contenu, les médias, les redirections et la navigation. Aucun accès aux utilisateurs ni aux rôles.",
   "Full access across every admin section.": "Accès complet à toutes les sections de l'administration.",
   "Content modelling: build page-type field schemas + reusable components.": "Modélisation du contenu : construire les champs des types de page et des composants réutilisables.",
-  "Membership (public site)": "Adhésion (site public)"
+  "Membership (public site)": "Adhésion (site public)",
+  "Lower-case letters, digits, - and _.": "Lettres minuscules, chiffres, - et _.",
+  "Leave empty to use “{name}”.": "Laissez vide pour utiliser « {name} »."
 }

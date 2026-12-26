@@ -14487,7 +14487,9 @@ pub async fn site_setting_edit_form(
     Query(q): Query<SiteSettingQuery>,
 ) -> Result<Response, AdminError> {
     // "+ New settings group" asks for a name on `new/edit`, then opens the
-    // group's own address, where saving creates it.
+    // group's own address, where saving creates it. A name templates could
+    // not read comes back in the box, with the reason beside it.
+    let mut rejected_name: Option<&str> = None;
     if scope == "new" {
         if let Some(name) = q.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             if valid_group_name(name) {
@@ -14498,13 +14500,7 @@ pub async fn site_setting_edit_form(
                 .map_err(|e| AdminError::Validation(format!("url reversal failed: {e}")))?;
                 return Ok(Redirect::to(&url).into_response());
             }
-            return redirect_named_with_params_and_message(
-                "rcms-admin:site-settings:edit",
-                &[("scope", "new".to_owned())],
-                MsgLevel::Error,
-                "Use lower-case letters, digits, - and _ for the name, for example footer or contact.",
-                &headers,
-            );
+            rejected_name = Some(name);
         }
     }
     let row = crate::site_setting::get(tenant.pool(), &scope)
@@ -14519,6 +14515,17 @@ pub async fn site_setting_edit_form(
     add_admin_theme(&mut ctx, tenant.pool()).await;
     ctx.insert("scope", &scope);
     ctx.insert("is_new", &row.is_none());
+    if let Some(name) = rejected_name {
+        ctx.insert("group_name", name);
+        ctx.insert(
+            "group_name_error",
+            &super::i18n::tr(
+                &headers,
+                "Use lower-case letters, digits, - and _ for the name, for example footer or contact.",
+                &[],
+            ),
+        );
+    }
     // #406 — a registered schema renders a typed form; otherwise the
     // free-form JSON textarea covers ad-hoc scopes.
     if let Some(schema) = crate::site_setting::schema_for(&scope) {

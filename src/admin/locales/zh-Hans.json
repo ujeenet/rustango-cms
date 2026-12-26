@@ -1534,7 +1534,6 @@
   "Shown beside the site name in the admin and on the site.": "显示在管理后台和站点中站点名称的旁边。",
   "The small picture browsers show in the tab. A square picture works best.": "浏览器在标签页上显示的小图片。最好使用正方形图片。",
   "The site's name, logo and icon, used in the admin, on sign-in pages and on the site.": "站点的名称、标志和图标，用于管理后台、登录页面和站点。",
-  "Empty: the name above.": "留空则使用上面的名称。",
   "Branding saved.": "品牌标识已保存。",
   "Each row is a page, library element or setting that uses this image, in a field or in a block. Deleting it while it is in use leaves broken images.": "每一行是在字段或区块中使用此图片的页面、素材库元素或设置。在使用中删除它会导致图片损坏。",
   "Used in": "使用位置",
@@ -1696,5 +1695,7 @@
   "Create / edit content, media, redirects, navigation. No access to users or roles.": "创建和编辑内容、媒体、重定向和导航。无权访问用户和角色。",
   "Full access across every admin section.": "对后台所有部分的完全访问权限。",
   "Content modelling: build page-type field schemas + reusable components.": "内容建模：构建页面类型的字段结构和可复用组件。",
-  "Membership (public site)": "会员（公开网站）"
+  "Membership (public site)": "会员（公开网站）",
+  "Lower-case letters, digits, - and _.": "小写字母、数字、- 和 _。",
+  "Leave empty to use “{name}”.": "留空则使用“{name}”。"
 }

@@ -26,7 +26,7 @@
         <div class="rcms-field rcms-mb-3">
             <label for="branding-site-name">{{ "Site name" | translate(locale=LANG) }}</label>
             <input id="branding-site-name" type="text" name="site_name" value="{{ branding_site_name | default(value='') }}" maxlength="120" placeholder="{{ org_display_name }}">
-            <div class="rcms-hint">{{ "Empty: the name above." | translate(locale=LANG) }}</div>
+            <div class="rcms-hint">{{ "Leave empty to use “{name}”." | translate(locale=LANG, name=org_display_name) }}</div>
         </div>
         {% for w in branding_pictures | default(value=[]) %}{{ <widget.render w={w} /> }}{% endfor %}
         <div class="rcms-form-actions">

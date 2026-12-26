@@ -1534,7 +1534,6 @@
   "Shown beside the site name in the admin and on the site.": "Показується поруч із назвою сайту в адмініструванні та на сайті.",
   "The small picture browsers show in the tab. A square picture works best.": "Маленьке зображення, яке браузер показує на вкладці. Найкраще підходить квадратне.",
   "The site's name, logo and icon, used in the admin, on sign-in pages and on the site.": "Назва, логотип та іконка сайту, що використовуються в адмініструванні, на сторінках входу та на сайті.",
-  "Empty: the name above.": "Порожньо: назва вище.",
   "Branding saved.": "Брендинг збережено.",
   "Each row is a page, library element or setting that uses this image, in a field or in a block. Deleting it while it is in use leaves broken images.": "Кожен рядок — це сторінка, елемент бібліотеки або налаштування, що використовує це зображення в полі чи блоці. Якщо видалити його, поки воно використовується, зображення стануть пошкодженими.",
   "Used in": "Використано в",
@@ -1696,5 +1695,7 @@
   "Create / edit content, media, redirects, navigation. No access to users or roles.": "Створення й редагування вмісту, медіа, переадресацій і навігації. Без доступу до користувачів і ролей.",
   "Full access across every admin section.": "Повний доступ до всіх розділів адмінки.",
   "Content modelling: build page-type field schemas + reusable components.": "Моделювання вмісту: створення полів типів сторінок і компонентів для повторного використання.",
-  "Membership (public site)": "Членство (публічний сайт)"
+  "Membership (public site)": "Членство (публічний сайт)",
+  "Lower-case letters, digits, - and _.": "Малі літери, цифри, - та _.",
+  "Leave empty to use “{name}”.": "Залиште порожнім, щоб використати «{name}»."
 }

@@ -1534,7 +1534,6 @@
   "Shown beside the site name in the admin and on the site.": "管理画面とサイトで、サイト名の横に表示されます。",
   "The small picture browsers show in the tab. A square picture works best.": "ブラウザーのタブに表示される小さな画像です。正方形の画像が最適です。",
   "The site's name, logo and icon, used in the admin, on sign-in pages and on the site.": "サイト名、ロゴ、アイコンです。管理画面、サインインページ、サイトで使われます。",
-  "Empty: the name above.": "空欄の場合は上の名前を使います。",
   "Branding saved.": "ブランディングを保存しました。",
   "Each row is a page, library element or setting that uses this image, in a field or in a block. Deleting it while it is in use leaves broken images.": "各行は、この画像をフィールドまたはブロックで使っているページ、ライブラリ要素、設定です。使用中に削除すると、画像が表示されなくなります。",
   "Used in": "使用先",
@@ -1696,5 +1695,7 @@
   "Create / edit content, media, redirects, navigation. No access to users or roles.": "コンテンツ、メディア、リダイレクト、ナビゲーションの作成と編集。ユーザーとロールにはアクセスできません。",
   "Full access across every admin section.": "管理画面のすべてのセクションへのフルアクセス。",
   "Content modelling: build page-type field schemas + reusable components.": "コンテンツモデリング: ページタイプのフィールドと再利用できるコンポーネントを作ります。",
-  "Membership (public site)": "メンバーシップ（公開サイト）"
+  "Membership (public site)": "メンバーシップ（公開サイト）",
+  "Lower-case letters, digits, - and _.": "小文字、数字、- と _。",
+  "Leave empty to use “{name}”.": "空欄の場合は「{name}」を使います。"
 }

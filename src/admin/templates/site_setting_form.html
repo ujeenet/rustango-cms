@@ -61,8 +61,12 @@
 <form method="get" action="{{ url(name='rcms-admin:site-settings:edit', scope='new') }}" class="rcms-card">
     <div class="rcms-field">
         <label for="group-name">{{ "Group name" | translate(locale=LANG) }} <span class="rcms-req">*</span></label>
-        <input id="group-name" type="text" name="name" required maxlength="64" pattern="[a-z0-9_\-]+" placeholder="footer" autofocus>
-        <div class="rcms-hint">{{ "Lower-case letters, digits, - and _. Templates read the group by this name, for example <code>site_setting(scope='footer')</code>." | translate(locale=LANG) | safe }}</div>
+        <input id="group-name" type="text" name="name" required maxlength="64" pattern="[a-z0-9_\-]+" placeholder="footer" autofocus
+               value="{{ group_name | default(value='') }}"
+               title="{{ "Lower-case letters, digits, - and _." | translate(locale=LANG) }}"
+               aria-describedby="group-name-hint{% if group_name_error %} group-name-error{% endif %}"{% if group_name_error %} aria-invalid="true"{% endif %}>
+        {% if group_name_error %}<div class="rcms-hint rcms-hint--error" id="group-name-error">{{ group_name_error }}</div>{% endif %}
+        <div class="rcms-hint" id="group-name-hint">{{ "Lower-case letters, digits, - and _. Templates read the group by this name, for example <code>site_setting(scope='footer')</code>." | translate(locale=LANG) | safe }}</div>
     </div>
     <div class="rcms-form-actions">
         <a href="{{ url(name='rcms-admin:site-settings:list') }}" class="rcms-btn rcms-btn-text">{{ "Cancel" | translate(locale=LANG) }}</a>

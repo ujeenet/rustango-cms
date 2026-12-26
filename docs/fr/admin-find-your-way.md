@@ -50,11 +50,12 @@ Sur un nouveau site, tous les nombres sont à 0. C'est normal.
 
 ### 3. Utiliser le menu de gauche
 
-Le menu de gauche est toujours là. Il a trois groupes :
+Le menu de gauche est toujours là. Il a quatre groupes :
 
-- **Contenu** — ce que vous écrivez : **Pages**, **Bibliothèque**, **Formulaires**, **Médias** (les images) et **Documents** (les fichiers, comme les PDF).
-- **Site** — les réglages de tout le site web, par exemple **Navigation** (les menus de votre site) et **Redirections** (d'anciennes adresses qui envoient les visiteurs vers les nouvelles).
-- **Paramètres** — les réglages de l'administration et des utilisateurs.
+- **Contenu** — ce que vous écrivez : **Pages**, **Médias** (les images et les documents, comme les PDF), **Bibliothèque**, **Formulaires** et **Taxonomies**. **Rapports** montre comment vont vos pages.
+- **Site** — tout le site web : **Navigation** (les menus de votre site), **Paramètres du site**, **Redirections** (d'anciennes adresses qui envoient les visiteurs vers les nouvelles), **Langues** et **Sites**.
+- **Conception** — comment le site est construit et à quoi il ressemble : **Types de page**, **Composants**, **Modèles** et **Thème du site**.
+- **Administration** — les personnes qui utilisent l'administration, dans **Utilisateurs et rôles**, et l'administration elle-même : **Flux de travail**, **Notifications** et **Paramètres de l'administration**.
 
 Certains éléments ont une petite flèche **⌄**. Cliquez sur l'élément pour afficher d'autres choix.
 

@@ -81,7 +81,7 @@ The model also needs `Default` — a new record starts from it — and an `impl 
 
 ### Who can use it
 
-The screen adds a row to the role matrix in **Management → Roles**, named by `permission` (here `shop_stockist`), with four boxes:
+The screen adds a row to the role matrix in **Users & roles → Roles**, named by `permission` (here `shop_stockist`), with four boxes:
 
 | Box | Allows |
 |---|---|
@@ -251,7 +251,7 @@ rustango_cms::register_admin_page!(StockistImport);
 
 ### Who can use it
 
-`permission_resource()` adds a row to **Management → Roles** with **view** and **edit**: **view** opens the page, **edit** may send its form. To ask for **add** or **delete** instead, return them from `permission_actions()` and send the form to `/cms-admin/x/<slug>/new` or `/cms-admin/x/<slug>/delete`.
+`permission_resource()` adds a row to **Users & roles → Roles** with **view** and **edit**: **view** opens the page, **edit** may send its form. To ask for **add** or **delete** instead, return them from `permission_actions()` and send the form to `/cms-admin/x/<slug>/new` or `/cms-admin/x/<slug>/delete`.
 
 Without `permission_resource()`, any editor who can use the admin can use the page.
 
@@ -263,7 +263,7 @@ The template extends the admin's base and uses the admin's own classes, so it lo
 {% extends "rcms_admin/_base.html" %}
 {% block heading %}Import stockists{% endblock %}
 {% block content %}
-<form method="post" action="/cms-admin/x/stockist-import" class="rcms-card rcms-maxw-760">
+<form method="post" action="/cms-admin/x/stockist-import" class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-field">
         <label for="lines">Stockists</label>
@@ -358,7 +358,7 @@ Start the shop and sign in:
 - Paste `Atelier Gris` on the import screen: the screen shows an error and keeps your text.
 - Paste `Café Lune, Le Mans, https://cafe-lune.example`: the list opens with "Imported 1 stockist."
 - Open `/shop/stockists` and `/shop/stockists/le-mans` on the site; `/shop/stockists/paris` is the 404 page.
-- In **Management → Roles**, the **Stockists** row has view, add, edit and delete boxes.
+- In **Users & roles → Roles**, the **Stockists** row has view, add, edit and delete boxes.
 
 ## If something goes wrong
 

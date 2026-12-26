@@ -8,6 +8,54 @@ Issue numbers such as `#258` in entries written before the public release
 refer to the project's earlier, private tracker, not to issues in this
 repository.
 
+## 0.6.1 — unreleased
+
+Feedback from people building their first site: a menu grouped by task, one
+place for the site's name and pictures, an admin that fits small screens,
+every built-in text translated, and two new guides. No breaking changes.
+
+### Added
+
+- Guide "What you can change in the admin, and what needs code" (#118), in
+  English and French, linked from the admin's help and from new settings
+  groups.
+- Guide "Add a second site to the same install" (#122), in English and
+  French: `create-tenant`, a user for the new site, what each site keeps to
+  itself, and host names in production.
+- "+ New settings group" asks for the group's name first and refuses one that
+  templates could not read, keeping it in the box with the reason beside it
+  (#120). The form says how to rename a group and
+  links to the guide.
+
+### Changed
+
+- The admin menu is grouped by task: Content, Site, Design and Admin.
+  Languages moved under Site; Page types, Components, Templates and Site theme
+  under Design; Users and roles, Workflows, Notifications and Admin settings
+  under Admin. The guides use the new menu paths and screenshots.
+- Site settings holds the site's name, logo and icon (the Branding card) above
+  the settings groups (#121). The old Settings page is now Admin settings,
+  with the tenant details and languages.
+- Admin forms fill the content area instead of stopping at 600–900 pixels.
+  The CSS classes `rcms-maxw-640`, `rcms-maxw-720`, `rcms-maxw-760`,
+  `rcms-maxw-900`, `rcms-page-form-section`, `rcms-page-form-banner` and
+  `rcms-page-form-translate` are gone; a host template that used them now
+  gets a full-width card.
+
+### Fixed
+
+- The admin menu keeps its scroll position between pages, and a page opened
+  directly scrolls the menu to its item (#124).
+- Long words and narrow screens no longer push admin pages sideways, and
+  cards use more of a phone's width (#123).
+- The page preview fits itself again when the menu collapses or the panes are
+  resized, not only when the window changes size (#123).
+- Text that was shown in English whatever the admin's language: the fields of
+  built-in settings groups, notification preferences and channels, MCP
+  skills, built-in role descriptions, permission sections, the menu and
+  preview buttons, and a few hints and placeholders. A test now fails when
+  built-in text has no translation.
+
 ## 0.6.0 — 2026-12-24
 
 Rustango 0.99, Tera 2 and migrations engine v2. Pages that are not cached are

@@ -15,7 +15,7 @@
 {% endblock %}
 
 {% block content %}
-<form method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:locales:new') }}{% else %}{{ url(name='rcms-admin:locales:edit', id=locale.id) }}{% endif %}" class="rcms-card rcms-maxw-600" data-primary-save>
+<form method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:locales:new') }}{% else %}{{ url(name='rcms-admin:locales:edit', id=locale.id) }}{% endif %}" class="rcms-card" data-primary-save>
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-field-row">
         <div class="rcms-field">
@@ -50,7 +50,7 @@
 
     {% if mode == "new" or not locale.is_default %}
     <p class="rcms-hint" style="margin-top: -8px;">
-        Promoting this locale to <strong>default</strong> demotes the previous default automatically.
+        {{ "Making this language the <strong>default</strong> replaces the previous default." | translate(locale=LANG) | safe }}
     </p>
     {% endif %}
 

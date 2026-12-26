@@ -105,7 +105,7 @@ Cliquez sur **Publier**. Un message vert indique **Formulaire publié — le for
 
 Le type Product a des champs fixes (prix, émail, photo, description). Il reçoit maintenant une partie libre pour le formulaire.
 
-1. Allez dans **Utilitaires → Types de page**. Sur la ligne **Product**, cliquez sur **Construire les champs**.
+1. Allez dans **Conception → Types de page**. Sur la ligne **Product**, cliquez sur **Construire les champs**.
 2. Cliquez sur **Flexible zone**. À droite, réglez **Label** sur `Order` et **Key** sur `order`.
 3. Dans **Allowed blocks**, tapez `form` et appuyez sur **Entrée**. La zone affiche maintenant **Allowed: form**.
 4. Cliquez sur **Publier**.

@@ -105,7 +105,7 @@ Click **Publish**. A green message says **Form published — the live form is no
 
 The Product type has fixed boxes (price, glaze, photo, description). Now it gets one free part for the form.
 
-1. Go to **Utilities → Page types**. In the **Product** row, click **Build fields**.
+1. Go to **Design → Page types**. In the **Product** row, click **Build fields**.
 2. Click **Flexible zone**. On the right, set **Label** `Order` and **Key** `order`.
 3. In **Allowed blocks**, type `form` and press **Enter**. The zone now says **Allowed: form**.
 4. Click **Publish**.

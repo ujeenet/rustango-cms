@@ -16,7 +16,7 @@
 
 <form method="post" action="{{ url(name='rcms-admin:redirects:import') }}"
       enctype="multipart/form-data"
-      class="rcms-card rcms-maxw-640">
+      class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-field">
         <label>{{ "CSV / TSV file" | translate(locale=LANG) }} <span class="rcms-req">*</span></label>

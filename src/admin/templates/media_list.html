@@ -108,7 +108,7 @@
                 <a href="{{ url(name='rcms-admin:media:collection-permissions', id=c.id) }}"
                    class="rcms-collection-link"
                    style="flex: 0 0 auto; padding: 8px;"
-                   title="Permissions for {{ c.name }}">
+                   title="{{ "Permissions for {name}" | translate(locale=LANG, name=c.name) }}">
                     <span class="material-symbols-rounded">admin_panel_settings</span>
                 </a>
             </div>

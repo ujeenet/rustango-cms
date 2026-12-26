@@ -14,7 +14,7 @@ version = "0.1"
 [[section]]
 title = "Getting started"
 slug = "getting-started"
-pages = ["cms-overview.md", "getting-started.md"]
+pages = ["cms-overview.md", "admin-or-code.md", "getting-started.md", "second-site.md"]
 
 [[section]]
 title = "For editors"

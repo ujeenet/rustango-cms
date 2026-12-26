@@ -10451,8 +10451,8 @@ pub async fn media_edit_form(
                 serde_json::json!({
                     "kind": "setting",
                     "title": if branding { "Branding".to_owned() } else { scope.clone() },
-                    "where": if branding { "Settings" } else { "Site settings" },
-                    "href": if branding { "/cms-admin/settings".to_owned() } else { format!("/cms-admin/site-settings/{scope}/edit") },
+                    "where": "Site settings",
+                    "href": if branding { "/cms-admin/site-settings".to_owned() } else { format!("/cms-admin/site-settings/{scope}/edit") },
                 })
             }
         })
@@ -14352,6 +14352,35 @@ fn csv_response(name: &str, body: &str) -> Response {
 // Site settings (#108)
 // =====================================================================
 
+/// The Branding card on Site settings: the site name and two pictures from
+/// the media library, stored in the `branding` site setting.
+async fn add_branding_form(ctx: &mut Context, tenant: &TenantScope, headers: &HeaderMap) {
+    // Pictures uploaded before Branding used the media library move into
+    // it, so the form can show and change them.
+    crate::branding::migrate_uploads(tenant.pool(), &tenant.org.slug).await;
+    let branding = crate::branding::get(tenant.pool()).await;
+    let picked = |picture: crate::branding::Picture| {
+        branding.get(picture.key()).and_then(|v| v.as_str()).unwrap_or("").to_owned()
+    };
+    let chooser = |picture: crate::branding::Picture, label: &str, help: &str| {
+        crate::widget::Widget::new(crate::widget::WidgetKind::MediaPicker, picture.key(), super::i18n::tr(headers, label, &[]))
+            .with_value(picked(picture))
+            .with_help(super::i18n::tr(headers, help, &[]))
+    };
+    ctx.insert(
+        "branding_pictures",
+        &[
+            chooser(crate::branding::Picture::Logo, "Logo", "Shown beside the site name in the admin and on the site."),
+            chooser(crate::branding::Picture::Favicon, "Site icon", "The small picture browsers show in the tab. A square picture works best."),
+        ],
+    );
+    ctx.insert(
+        "branding_site_name",
+        branding.get("site_name").and_then(|v| v.as_str()).unwrap_or(""),
+    );
+    ctx.insert("org_display_name", &tenant.org.display_name);
+}
+
 pub async fn site_settings_list(
     State(state): State<super::AdminState>,
     tenant: TenantScope,
@@ -14373,7 +14402,7 @@ pub async fn site_settings_list(
         let row = by_scope.get(schema.scope).copied();
         view.push(serde_json::json!({
             "scope": schema.scope,
-            "label": schema.label,
+            "label": super::i18n::tr(&headers, schema.label, &[]),
             "typed": true,
             "configured": row.is_some(),
             "preview": row
@@ -14388,6 +14417,7 @@ pub async fn site_settings_list(
         if crate::site_setting::schema_for(&s.scope).is_some()
             || s.scope == crate::starter::MARKER_SCOPE
             || s.scope == super::site_theme::PREVIOUS_SCOPE
+            || s.scope == crate::branding::SCOPE
         {
             continue;
         }
@@ -14403,6 +14433,7 @@ pub async fn site_settings_list(
     let mut ctx = Context::new();
     add_chrome(&mut ctx, &tenant, "site-settings", session_user.as_ref()).await;
     add_admin_theme(&mut ctx, tenant.pool()).await;
+    add_branding_form(&mut ctx, &tenant, &headers).await;
     ctx.insert("rows", &view);
     render_with_csrf(
         &state,
@@ -14412,14 +14443,66 @@ pub async fn site_settings_list(
     )
 }
 
+/// Query of the site-setting editor: `locale` picks a translation;
+/// `name` names a new settings group (from `new/edit`).
+#[derive(Debug, Deserialize)]
+pub struct SiteSettingQuery {
+    #[serde(default)]
+    pub locale: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// Shows a registered settings group's labels, help and choices in the
+/// admin's language. Built-in groups ship in the catalogs; a host app adds
+/// its own with `extend_ui_catalog`, and an unknown text stays as written.
+fn localize_widgets(headers: &HeaderMap, widgets: &mut [crate::widget::Widget]) {
+    let tr = |s: &str| if s.is_empty() { String::new() } else { super::i18n::tr(headers, s, &[]) };
+    for w in widgets {
+        w.label = tr(&w.label);
+        w.help = tr(&w.help);
+        w.placeholder = tr(&w.placeholder);
+        for (_, label) in &mut w.options {
+            *label = tr(label);
+        }
+    }
+}
+
+/// A settings group name templates can pass to `site_setting(scope=…)`:
+/// lower-case letters, digits, `_` and `-`, at most 64, and not `new`
+/// (the address that asks for a name).
+pub(crate) fn valid_group_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name != "new"
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 pub async fn site_setting_edit_form(
     State(state): State<super::AdminState>,
     tenant: TenantScope,
     headers: HeaderMap,
     rustango::tenancy::extractors::SessionUser(session_user): rustango::tenancy::extractors::SessionUser,
     Path(scope): Path<String>,
-    Query(q): Query<EditQuery>,
+    Query(q): Query<SiteSettingQuery>,
 ) -> Result<Response, AdminError> {
+    // "+ New settings group" asks for a name on `new/edit`, then opens the
+    // group's own address, where saving creates it. A name templates could
+    // not read comes back in the box, with the reason beside it.
+    let mut rejected_name: Option<&str> = None;
+    if scope == "new" {
+        if let Some(name) = q.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            if valid_group_name(name) {
+                let url = rustango::http::urls::reverse_owned(
+                    "rcms-admin:site-settings:edit",
+                    &std::iter::once(("scope".to_owned(), name.to_owned())).collect(),
+                )
+                .map_err(|e| AdminError::Validation(format!("url reversal failed: {e}")))?;
+                return Ok(Redirect::to(&url).into_response());
+            }
+            rejected_name = Some(name);
+        }
+    }
     let row = crate::site_setting::get(tenant.pool(), &scope)
         .await
         .unwrap_or(None);
@@ -14432,12 +14515,24 @@ pub async fn site_setting_edit_form(
     add_admin_theme(&mut ctx, tenant.pool()).await;
     ctx.insert("scope", &scope);
     ctx.insert("is_new", &row.is_none());
+    if let Some(name) = rejected_name {
+        ctx.insert("group_name", name);
+        ctx.insert(
+            "group_name_error",
+            &super::i18n::tr(
+                &headers,
+                "Use lower-case letters, digits, - and _ for the name, for example footer or contact.",
+                &[],
+            ),
+        );
+    }
     // #406 — a registered schema renders a typed form; otherwise the
     // free-form JSON textarea covers ad-hoc scopes.
     if let Some(schema) = crate::site_setting::schema_for(&scope) {
-        let widgets = crate::site_setting::prefill_widgets((schema.fields)(), &stored);
+        let mut widgets = crate::site_setting::prefill_widgets((schema.fields)(), &stored);
+        localize_widgets(&headers, &mut widgets);
         ctx.insert("typed", &true);
-        ctx.insert("schema_label", schema.label);
+        ctx.insert("schema_label", &super::i18n::tr(&headers, schema.label, &[]));
         // Other languages: the text fields, translated side by side.
         let locales: Vec<crate::locale::Locale> = crate::locale::Locale::objects()
             .where_(crate::locale::Locale::active.eq(true))
@@ -14490,6 +14585,15 @@ pub async fn site_setting_edit_submit(
     Path(scope): Path<String>,
     Form(form): Form<std::collections::HashMap<String, String>>,
 ) -> Result<Response, AdminError> {
+    // A new group needs a name templates can use; `new` only asks for one.
+    if crate::site_setting::schema_for(&scope).is_none()
+        && !valid_group_name(&scope)
+        && crate::site_setting::get(tenant.pool(), &scope).await.ok().flatten().is_none()
+    {
+        return Err(AdminError::Validation(
+            "Use lower-case letters, digits, - and _ for the name, for example footer or contact.".to_owned(),
+        ));
+    }
     // #406 — typed scopes coerce each declared field by widget kind;
     // unregistered scopes keep the raw-JSON textarea contract.
     let parsed: serde_json::Value = if let Some(schema) = crate::site_setting::schema_for(&scope) {
@@ -14819,6 +14923,22 @@ pub(crate) fn derive_scheduled_status(
         (_, true, _) => scheduled.to_owned(),
         (s, false, None) if s == scheduled => draft.to_owned(),
         _ => current.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod settings_group_name_tests {
+    use super::valid_group_name;
+
+    #[test]
+    fn a_group_name_is_what_a_template_can_pass_as_scope() {
+        for ok in ["footer", "contact_2", "social-links"] {
+            assert!(valid_group_name(ok), "{ok}");
+        }
+        // `new` is the address that asks for a name, never a group.
+        for bad in ["", "new", "Footer", "foot er", "a/b", "é", &"x".repeat(65)] {
+            assert!(!valid_group_name(bad), "{bad:?}");
+        }
     }
 }
 
@@ -19346,67 +19466,16 @@ pub async fn settings_page(
     headers: HeaderMap,
     rustango::tenancy::extractors::SessionUser(session_user): rustango::tenancy::extractors::SessionUser,
 ) -> Result<Response, AdminError> {
-    // Pictures uploaded before Branding used the media library move into
-    // it, so the form below can show and change them.
-    crate::branding::migrate_uploads(tenant.pool(), &tenant.org.slug).await;
     let locales: Vec<Locale> = Locale::objects()
         .order_by(&[("sort_order", false), ("code", false)])
         .fetch(tenant.pool())
         .await?;
-    let media_count: Vec<Media> = Media::objects().fetch(tenant.pool()).await?;
-    // #58 — themes available to the picker. We surface every row in
-    // `cms_theme` plus its 4 marquee colors for a swatch preview.
-    let themes: Vec<crate::theme::Theme> = crate::theme::Theme::objects()
-        .order_by(&[("name", false)])
-        .fetch(tenant.pool())
-        .await?;
-    let theme_rows: Vec<serde_json::Value> = themes
-        .iter()
-        .map(|t| {
-            serde_json::json!({
-                "id": t.id.get().copied(),
-                "name": t.name,
-                "slug": t.slug,
-                "is_admin_default": t.is_admin_default,
-                "is_default": t.is_default,
-                "color_bg": t.color_bg,
-                "color_surface": t.color_surface,
-                "color_text_primary": t.color_text_primary,
-                "color_link": t.color_link,
-            })
-        })
-        .collect();
     let mut ctx = Context::new();
     add_chrome(&mut ctx, &tenant, "settings", session_user.as_ref()).await;
     add_admin_theme(&mut ctx, tenant.pool()).await;
     ctx.insert("locales", &locales);
-    ctx.insert("media_count", &media_count.len());
     ctx.insert("org_slug", &tenant.org.slug);
     ctx.insert("org_display_name", &tenant.org.display_name);
-    ctx.insert("themes", &theme_rows);
-
-    // Branding: the site name and two pictures from the media library.
-    let branding = crate::branding::get(tenant.pool()).await;
-    let picked = |picture: crate::branding::Picture| {
-        branding.get(picture.key()).and_then(|v| v.as_str()).unwrap_or("").to_owned()
-    };
-    let chooser = |picture: crate::branding::Picture, label: &str, help: &str| {
-        crate::widget::Widget::new(crate::widget::WidgetKind::MediaPicker, picture.key(), super::i18n::tr(&headers, label, &[]))
-            .with_value(picked(picture))
-            .with_help(super::i18n::tr(&headers, help, &[]))
-    };
-    ctx.insert(
-        "branding_pictures",
-        &[
-            chooser(crate::branding::Picture::Logo, "Logo", "Shown beside the site name in the admin and on the site."),
-            chooser(crate::branding::Picture::Favicon, "Site icon", "The small picture browsers show in the tab. A square picture works best."),
-        ],
-    );
-    ctx.insert(
-        "branding_site_name",
-        branding.get("site_name").and_then(|v| v.as_str()).unwrap_or(""),
-    );
-
     render_with_csrf(&state, &headers, "rcms_admin/settings.html", &mut ctx)
 }
 
@@ -19441,7 +19510,7 @@ pub async fn settings_branding_submit(
     crate::site_setting::upsert(tenant.pool(), crate::branding::SCOPE, serde_json::Value::Object(value)).await?;
 
     redirect_named_with_message(
-        "rcms-admin:settings",
+        "rcms-admin:site-settings:list",
         MsgLevel::Success,
         "Branding saved.",
         &headers,

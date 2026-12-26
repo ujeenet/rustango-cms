@@ -62,7 +62,7 @@ Order with the form on any product page and write **SALE** in the message. We ta
 
 En haut, le statut devient **Planifié**.
 
-> **Quelle horloge ?** Sous le titre **Planifier**, l'administration indique le fuseau horaire qu'elle utilise, normalement celui de votre ordinateur. S'il n'est pas bon (par exemple, si vous planifiez depuis l'étranger pendant vos vacances), demandez à la personne qui gère votre site de régler **Fuseau horaire** dans votre fiche d'utilisateur (**Gestion → Utilisateurs → Modifier**).
+> **Quelle horloge ?** Sous le titre **Planifier**, l'administration indique le fuseau horaire qu'elle utilise, normalement celui de votre ordinateur. S'il n'est pas bon (par exemple, si vous planifiez depuis l'étranger pendant vos vacances), demandez à la personne qui gère votre site de régler **Fuseau horaire** dans votre fiche d'utilisateur (**Utilisateurs et rôles → Utilisateurs → Modifier**).
 
 ### 3. Vérifier le programme
 

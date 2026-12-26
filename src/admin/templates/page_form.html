@@ -126,7 +126,7 @@
     {% if mode == "edit" %}
     {# Preview toggle — shares `[data-preview-toggle]` with the
        in-pane close button so both stay in sync via JS. #}
-    <button type="button" class="rcms-btn rcms-btn-outlined rcms-btn-small" data-preview-toggle title="{{ "Show / hide preview" | translate(locale=LANG) }}">
+    <button type="button" class="rcms-btn rcms-btn-outlined rcms-btn-small" data-preview-toggle data-label-show="{{ "Preview" | translate(locale=LANG) }}" data-label-hide="{{ "Hide preview" | translate(locale=LANG) }}" data-title-show="{{ "Show preview" | translate(locale=LANG) }}" title="{{ "Show / hide preview" | translate(locale=LANG) }}">
         <span class="material-symbols-rounded rcms-preview-toggle-icon">visibility</span>
         <span class="rcms-preview-toggle-label">{{ "Preview" | translate(locale=LANG) }}</span>
     </button>
@@ -535,7 +535,7 @@
                     </label>
                 {% endfor %}
             </div>
-            <div class="rcms-hint">{{ "Signed-in people with one of these roles can see the page. Give roles under Management → Users." | translate(locale=LANG) }}</div>
+            <div class="rcms-hint">{{ "Signed-in people with one of these roles can see the page. Give roles under Admin → Users & roles → Users." | translate(locale=LANG) }}</div>
             <input type="hidden" name="group_ids" id="restriction-group-ids" value="{{ restriction_groups_str }}">
         </div>
     {% endif %}
@@ -997,7 +997,7 @@
 </div>
 {% endif %}
 
-<form id="page-edit-form" method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:pages:new') }}{% else %}{{ url(name='rcms-admin:pages:edit', id=page.id) }}{% endif %}" class="rcms-card rcms-page-form-section" data-primary-save
+<form id="page-edit-form" method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:pages:new') }}{% else %}{{ url(name='rcms-admin:pages:edit', id=page.id) }}{% endif %}" class="rcms-card" data-primary-save
       {% if mode == "edit" and lock_owned_by_me %}data-lock-heartbeat-url="{{ url(name='rcms-admin:pages:lock-heartbeat', id=page.id) }}" data-lock-heartbeat-secs="{{ lock_heartbeat_secs }}" data-lock-lost="{{ "Another editor took over this page, so it can no longer be saved here. Copy your unsaved changes before you reload it." | translate(locale=LANG) }}" data-lock-release-url="{{ url(name='rcms-admin:pages:lock-release', id=page.id) }}"{% endif %}
       {% if mode == "edit" %}data-autosave-url="{{ url(name='rcms-admin:pages:autosave', id=page.id) }}" data-autosave-secs="30"{% endif %}>
     {{ csrf_token | csrf_input | safe }}
@@ -1404,7 +1404,7 @@
    Translation editor — only when ?locale=<non-default>.
    ============================================================ #}
 {% else %}
-<form id="page-translate-form" method="post" action="{{ url(name='rcms-admin:pages:translate', id=page.id) }}?locale={{ editing_locale.code }}" class="rcms-card rcms-page-form-translate">
+<form id="page-translate-form" method="post" action="{{ url(name='rcms-admin:pages:translate', id=page.id) }}?locale={{ editing_locale.code }}" class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-page-form-notice rcms-page-form-notice--translation">
         <strong><span class="material-symbols-rounded sm">info</span> {{ "Translation mode." | translate(locale=LANG) }}</strong>

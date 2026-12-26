@@ -257,3 +257,4 @@ Tout ce que voit un éditeur est généré à partir de ces trois idées. Pour e
 - Modifiez `templates/_site.css.html` : c'est du simple CSS, inséré dans les deux modèles de page, et rien d'autre n'en dépend.
 - Ajoutez un troisième type de page : copiez le bloc `HomePage` dans `src/models.rs`, ajoutez une ligne « force-link » dans `src/main.rs`, et lancez `dbmigrate make` s'il a des champs typés.
 - Passez à PostgreSQL quand vous êtes prêt à déployer. Le `README.md` généré donne les commandes à utiliser, et [Mettre Rustango-CMS en production](production.md) traite des secrets, des migrations, du proxy inverse, des médias et du cache.
+- Faites tourner un deuxième site web à partir du même projet : [Ajouter un deuxième site à la même installation](second-site.md).

@@ -1,6 +1,6 @@
 {% extends "rcms_admin/_base.html" %}
-{% block title %}{% if typed %}{{ schema_label }}{% elif is_new %}{{ "New site setting" | translate(locale=LANG) }}{% else %}{{ "Edit" | translate(locale=LANG) }} {{ scope }}{% endif %} — {{ site_name | default(value="CMS Admin") }}{% endblock %}
-{% block heading %}{% if typed %}{{ schema_label }}{% elif is_new %}{{ "New site setting" | translate(locale=LANG) }}{% else %}{{ "Edit" | translate(locale=LANG) }} “{{ scope }}”{% endif %}{% endblock %}
+{% block title %}{% if typed %}{{ schema_label }}{% elif is_new %}{{ "New settings group" | translate(locale=LANG) }}{% else %}{{ "Edit" | translate(locale=LANG) }} {{ scope }}{% endif %} — {{ site_name | default(value="CMS Admin") }}{% endblock %}
+{% block heading %}{% if typed %}{{ schema_label }}{% elif is_new %}{{ "New settings group" | translate(locale=LANG) }}{% else %}{{ "Edit" | translate(locale=LANG) }} “{{ scope }}”{% endif %}{% endblock %}
 
 {% block topbar_actions %}
     <a href="{{ url(name='rcms-admin:site-settings:list') }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">
@@ -25,7 +25,7 @@
 {% block content %}
 {% if translation_mode %}
 <form method="post" action="{{ url(name='rcms-admin:site-settings:translate', scope=scope) }}?locale={{ editing_locale.code }}"
-      class="rcms-card rcms-maxw-720">
+      class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-page-form-notice rcms-page-form-notice--translation">
         <strong><span class="material-symbols-rounded sm">info</span> {{ "Translation mode." | translate(locale=LANG) }}</strong>
@@ -55,23 +55,33 @@
         <button type="submit" class="rcms-btn"><span class="material-symbols-rounded sm">save</span> {{ "Save translations" | translate(locale=LANG) }}</button>
     </div>
 </form>
+{% elif is_new and scope == "new" %}
+{#- "+ New settings group": ask for the name first, then open the group's own
+    address, where saving creates it (see `site_setting_edit_form`). -#}
+<form method="get" action="{{ url(name='rcms-admin:site-settings:edit', scope='new') }}" class="rcms-card">
+    <div class="rcms-field">
+        <label for="group-name">{{ "Group name" | translate(locale=LANG) }} <span class="rcms-req">*</span></label>
+        <input id="group-name" type="text" name="name" required maxlength="64" pattern="[a-z0-9_\-]+" placeholder="footer" autofocus
+               value="{{ group_name | default(value='') }}"
+               title="{{ "Lower-case letters, digits, - and _." | translate(locale=LANG) }}"
+               aria-describedby="group-name-hint{% if group_name_error %} group-name-error{% endif %}"{% if group_name_error %} aria-invalid="true"{% endif %}>
+        {% if group_name_error %}<div class="rcms-hint rcms-hint--error" id="group-name-error">{{ group_name_error }}</div>{% endif %}
+        <div class="rcms-hint" id="group-name-hint">{{ "Lower-case letters, digits, - and _. Templates read the group by this name, for example <code>site_setting(scope='footer')</code>." | translate(locale=LANG) | safe }}</div>
+    </div>
+    <div class="rcms-form-actions">
+        <a href="{{ url(name='rcms-admin:site-settings:list') }}" class="rcms-btn rcms-btn-text">{{ "Cancel" | translate(locale=LANG) }}</a>
+        <button type="submit" class="rcms-btn">{{ "Continue" | translate(locale=LANG) }}</button>
+    </div>
+</form>
 {% else %}
 <form method="post" action="{{ url(name='rcms-admin:site-settings:edit', scope=scope) }}"
-      class="rcms-card rcms-maxw-720" data-primary-save>
+      class="rcms-card" data-primary-save>
     {{ csrf_token | csrf_input | safe }}
 
     <div class="rcms-field">
-        <label>{{ "Scope" | translate(locale=LANG) }}</label>
-        {% if is_new and scope == "new" %}
-            {# Special "new" pseudo-scope — let editors set the
-               actual scope via a follow-up edit after creating
-               the row. For v1 simplicity, the form just edits
-               the JSON; scope rename is delete+recreate. #}
-            <p class="rcms-hint">{{ "Open this page with a real scope in the address, for example <code>/cms-admin/site-settings/footer/edit</code>, to create it." | translate(locale=LANG) | safe }}</p>
-        {% else %}
-            <input type="text" value="{{ scope }}" readonly disabled>
-            <div class="rcms-hint">{{ "Scope is immutable. To rename, delete this row and create a new one." | translate(locale=LANG) }}</div>
-        {% endif %}
+        <label>{{ "Group name" | translate(locale=LANG) }}</label>
+        <input type="text" value="{{ scope }}" readonly disabled>
+        <div class="rcms-hint">{{ "To rename a group, delete it and create a new one." | translate(locale=LANG) }}</div>
     </div>
 
     {% if typed %}
@@ -83,6 +93,11 @@
             {{ <widget.render w={w} /> }}
         {% endfor %}
     {% else %}
+        <div class="rcms-page-form-notice">
+            <span class="material-symbols-rounded sm">info</span>
+            {% set help_url = url(name='rcms-admin:help') ~ "/admin-or-code" %}
+            {{ "This group has no boxes of its own, so you write its values as JSON. A developer can give it boxes: see <a href='{url}'>What you can change in the admin</a>." | translate(locale=LANG, url=help_url) | safe }}
+        </div>
         <div class="rcms-field">
             <label>{{ "Value (JSON)" | translate(locale=LANG) }} <span class="rcms-req">*</span></label>
             <textarea name="value_json" required rows="14" class="rcms-text-sm rcms-w-full rcms-font-mono">{{ value_pretty }}</textarea>

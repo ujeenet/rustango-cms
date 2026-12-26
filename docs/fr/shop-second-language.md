@@ -34,7 +34,7 @@ Vous écrivez chaque page une seule fois, en anglais. Pour le français, vous ne
 
 ### 1. Ajouter le français
 
-1. Dans le menu de gauche, ouvrez **Utilitaires → Langues**.
+1. Dans le menu de gauche, ouvrez **Site → Langues**.
 2. Cliquez sur **+ Ajouter une langue**.
 3. **Code :** `fr`. **Nom affiché :** `Français` — écrivez-le comme l'écrivent les francophones, car les visiteurs le voient.
 4. Laissez **Actif** coché. Ne cochez pas **Langue par défaut** : l'anglais reste la langue par défaut.
@@ -170,7 +170,7 @@ Faites de même pour les autres : `Bols à thé`, `Vases`, `Bols`.
 
 L'émail est un champ de **sélection** du type de page **Product** ([chapitre 4](shop-product-type.md)). Ses options se traduisent donc sur le type de page, une seule fois pour tous les produits :
 
-1. Ouvrez **Utilitaires → Types de page** et cliquez sur **Construire les champs** pour **Product**.
+1. Ouvrez **Conception → Types de page** et cliquez sur **Construire les champs** pour **Product**.
 2. Cliquez sur **Traduire** et choisissez **Français**.
 
 ![Le constructeur de champs de Product avec le menu Traduire ouvert : Français](../img/shop/lang-17.png)
@@ -235,7 +235,7 @@ Quelques mots sont écrits dans les modèles de la boutique, et non tapés dans 
 
 | Problème | Que faire |
 |---|---|
-| Il n'y a pas de boutons **EN / FR** dans l'en-tête. | Vérifiez que la langue est **Actif** dans **Langues**. Le modèle doit aussi afficher les boutons (voir plus bas). |
+| Il n'y a pas de boutons **EN / FR** dans l'en-tête. | Vérifiez que la langue est **Actif** dans **Site → Langues**. Le modèle doit aussi afficher les boutons (voir plus bas). |
 | Une page française affiche un texte en anglais. | Ce champ n'a pas de traduction. Ouvrez la page en mode traduction et remplissez-le. Un champ vide affiche toujours l'original. |
 | J'ai cliqué sur **FR**, et maintenant les liens sans `/fr/` sont en français aussi. | C'est voulu : la boutique retient la langue du visiteur. Cliquez sur **EN** pour revenir à l'anglais. |
 | J'ai modifié le texte anglais. Le texte français change-t-il aussi ? | Non. Les traductions ne changent jamais toutes seules. Mettez le texte français à jour quand vous modifiez l'anglais. |

@@ -14,7 +14,7 @@
 
   {#- The same side-by-side rows as the page and snippet editors: the
       original left, this language right, one group per field. -#}
-  <form method="post" action="{{ translate_url }}?locale={{ editing_code }}" class="rcms-card rcms-maxw-760">
+  <form method="post" action="{{ translate_url }}?locale={{ editing_code }}" class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-page-form-notice rcms-page-form-notice--translation">
       <strong><span class="material-symbols-rounded sm">info</span> {{ "Translation mode." | translate(locale=LANG) }}</strong>

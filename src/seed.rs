@@ -404,10 +404,32 @@ pub async fn grant_codename(
     backfill_codename(pool, role_name, codename).await
 }
 
+/// The roles every site starts with and what each one is for. The admin
+/// shows the description in the user's language while it is unchanged.
+pub(crate) const BUILT_IN_ROLES: &[(&str, &str)] = &[
+    ("Viewer", "Read-only access across the admin."),
+    (
+        "Editor",
+        "Create / edit content, media, redirects, navigation. No access to users or roles.",
+    ),
+    ("Administrator", "Full access across every admin section."),
+    (
+        "Developer",
+        "Content modelling: build page-type field schemas + reusable components.",
+    ),
+];
+
+fn role_description(name: &str) -> &'static str {
+    BUILT_IN_ROLES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map_or("", |(_, d)| d)
+}
+
 /// The built-in MCP skill set: codename, label, description,
 /// prompt instructions, tools, and the permission codenames (any-of)
 /// that entitle a user's key to the skill.
-type McpSkillSpec = (
+pub(crate) type McpSkillSpec = (
     &'static str,
     &'static str,
     &'static str,
@@ -416,7 +438,7 @@ type McpSkillSpec = (
     &'static [&'static str],
 );
 
-const MCP_SKILLS: &[McpSkillSpec] = &[
+pub(crate) const MCP_SKILLS: &[McpSkillSpec] = &[
     (
         "cms-read",
         "CMS read",
@@ -750,21 +772,21 @@ async fn ensure_default_roles(pool: &rustango::sql::Pool) -> Result<(), ExecErro
     seed_role_with_codenames(
         pool,
         "Viewer",
-        "Read-only access across the admin.",
+        role_description("Viewer"),
         &viewer_codes,
     )
     .await?;
     seed_role_with_codenames(
         pool,
         "Editor",
-        "Create / edit content, media, redirects, navigation. No access to users or roles.",
+        role_description("Editor"),
         &editor_codes,
     )
     .await?;
     seed_role_with_codenames(
         pool,
         "Administrator",
-        "Full access across every admin section.",
+        role_description("Administrator"),
         &admin_codes,
     )
     .await?;
@@ -786,7 +808,7 @@ async fn ensure_default_roles(pool: &rustango::sql::Pool) -> Result<(), ExecErro
     seed_role_with_codenames(
         pool,
         "Developer",
-        "Content modelling: build page-type field schemas + reusable components.",
+        role_description("Developer"),
         &dev_codes,
     )
     .await?;

@@ -39,7 +39,7 @@
                         <td>
                             <strong>{{ row.role_name }}</strong>
                             {% if row.role_description %}
-                                <br><span class="rcms-hint rcms-text-2xs">{{ row.role_description }}</span>
+                                <br><span class="rcms-hint rcms-text-2xs">{{ row.role_description | translate(locale=LANG) }}</span>
                             {% endif %}
                         </td>
                         {% for cell in row.cells %}

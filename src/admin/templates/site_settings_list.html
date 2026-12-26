@@ -3,30 +3,51 @@
 {% block heading %}{{ "Site settings" | translate(locale=LANG) }}{% endblock %}
 
 {% block topbar_actions %}
-    <a href="{{ url(name='rcms-admin:site-settings:edit', scope='new') }}" class="rcms-btn rcms-btn-small">{{ "+ New scope" | translate(locale=LANG) }}</a>
+    <a href="{{ url(name='rcms-admin:site-settings:edit', scope='new') }}" class="rcms-btn rcms-btn-small">{{ "+ New settings group" | translate(locale=LANG) }}</a>
 {% endblock %}
 
 {% block description %}
-    {{ "Editor-managed singleton key-value rows. Templates read them via" | translate(locale=LANG) }}
-    <code>{{"{{"}} site_setting(scope='X') {{"}}"}}</code>. {{ "Common scopes:" | translate(locale=LANG) }} <code>footer</code>,
-    <code>header</code>, <code>contact</code>, <code>social</code>.
+    {% set help_url = url(name='rcms-admin:help') ~ "/admin-or-code" %}
+    {{ "The site's name and pictures, and groups of settings the site's templates show, such as the footer or contact details. See <a href='{url}'>what you can change in the admin</a>." | translate(locale=LANG, url=help_url) | safe }}
 {% endblock %}
 
 {% block body %}
+<div class="rcms-card-stack">
+{#- Branding: the site's name, logo and icon, used in the admin and on the
+    public site (see `crate::branding`). The pictures come from the media
+    library. -#}
+<div class="rcms-card" id="branding">
+    <h2 class="rcms-text-lg">{{ "Branding" | translate(locale=LANG) }}</h2>
+    <p class="rcms-hint rcms-m-0 rcms-mb-3">
+        {{ "The site's name, logo and icon, used in the admin, on sign-in pages and on the site." | translate(locale=LANG) }}
+    </p>
+    <form method="post" action="{{ url(name='rcms-admin:settings:branding') }}">
+        {{ csrf_token | csrf_input | safe }}
+        <div class="rcms-field rcms-mb-3">
+            <label for="branding-site-name">{{ "Site name" | translate(locale=LANG) }}</label>
+            <input id="branding-site-name" type="text" name="site_name" value="{{ branding_site_name | default(value='') }}" maxlength="120" placeholder="{{ org_display_name }}">
+            <div class="rcms-hint">{{ "Leave empty to use “{name}”." | translate(locale=LANG, name=org_display_name) }}</div>
+        </div>
+        {% for w in branding_pictures | default(value=[]) %}{{ <widget.render w={w} /> }}{% endfor %}
+        <div class="rcms-form-actions">
+            <button type="submit" class="rcms-btn">{{ "Save branding" | translate(locale=LANG) }}</button>
+        </div>
+    </form>
+</div>
 
+<div>
+<h2 class="rcms-text-lg rcms-mb-3">{{ "Settings groups" | translate(locale=LANG) }}</h2>
 {% if rows | length == 0 %}
     <div class="rcms-empty">
-        <p>{{ "No site settings yet." | translate(locale=LANG) }}</p>
-        <p class="rcms-hint">{{ "Create a scope (e.g. <code>footer</code>) and store JSON like" | translate(locale=LANG) | safe }}
-            <code>{"copy": "© 2026", "links": [...]}</code>.</p>
-        <a href="{{ url(name='rcms-admin:site-settings:edit', scope='new') }}" class="rcms-btn">{{ "Create first setting" | translate(locale=LANG) }}</a>
+        <p>{{ "No settings groups yet." | translate(locale=LANG) }}</p>
+        <a href="{{ url(name='rcms-admin:site-settings:edit', scope='new') }}" class="rcms-btn">{{ "+ New settings group" | translate(locale=LANG) }}</a>
     </div>
 {% else %}
     <div class="rcms-table-wrap">
     <table class="rcms-data">
         <thead>
             <tr>
-                <th>{{ "Scope" | translate(locale=LANG) }}</th>
+                <th>{{ "Group" | translate(locale=LANG) }}</th>
                 <th>{{ "Preview" | translate(locale=LANG) }}</th>
                 <th>{{ "Updated" | translate(locale=LANG) }}</th>
                 <th class="rcms-actions">{{ "Actions" | translate(locale=LANG) }}</th>
@@ -61,7 +82,7 @@
                         <a href="{{ url(name='rcms-admin:site-settings:edit', scope=r.scope) }}" class="rcms-btn rcms-btn-outlined rcms-btn-small">{% if r.configured %}{{ "Edit" | translate(locale=LANG) }}{% else %}{{ "Configure" | translate(locale=LANG) }}{% endif %}</a>
                         {% if r.configured %}
                             <form method="post" action="{{ url(name='rcms-admin:site-settings:delete', scope=r.scope) }}"
-                                  data-confirm="{{ "Delete site setting “{scope}”? Templates reading this scope will fall back to absent." | translate(locale=LANG, scope=r.scope) }}"
+                                  data-confirm="{{ "Delete the settings group “{scope}”? Templates that read it show nothing in its place." | translate(locale=LANG, scope=r.scope) }}"
                                   data-confirm-style="danger"
                                   class="rcms-inline rcms-m-0">
                                 {{ csrf_token | csrf_input | safe }}
@@ -75,4 +96,6 @@
     </table>
     </div>
 {% endif %}
+</div>
+</div>
 {% endblock %}

@@ -4,7 +4,7 @@
 {% block content %}
 <div class="rcms-card-stack">
 
-  <div class="rcms-card rcms-maxw-900">
+  <div class="rcms-card">
     <h2 class="rcms-m-0 rcms-mb-1 rcms-text-lg">{{ "Hostnames" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-m-0 rcms-mb-3 rcms-text-2xs">
       {{ "Each hostname serves one page. Visitors see that page at / and its children at the top level, so a section of the tree becomes a site of its own rather than a subfolder." | translate(locale=LANG) }}
@@ -112,7 +112,7 @@
   </div>
 
   {% if orphans and orphans | length > 0 %}
-  <div class="rcms-card rcms-maxw-900">
+  <div class="rcms-card">
     <h2 class="rcms-m-0 rcms-mb-1 rcms-text-lg">{{ "Unrouted mappings" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-m-0 rcms-mb-3 rcms-text-2xs">
       {{ "These hostnames have a root mapping but no longer reach this site, so the mapping does nothing." | translate(locale=LANG) }}

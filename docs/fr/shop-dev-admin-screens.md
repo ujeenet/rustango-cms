@@ -81,7 +81,7 @@ Le modèle a aussi besoin de `Default` — un nouvel enregistrement part de là 
 
 ### Qui peut l'utiliser
 
-L'écran ajoute une ligne à la matrice des rôles dans **Gestion → Rôles**, nommée d'après `permission` (ici `shop_stockist`), avec quatre cases :
+L'écran ajoute une ligne à la matrice des rôles dans **Utilisateurs et rôles → Rôles**, nommée d'après `permission` (ici `shop_stockist`), avec quatre cases :
 
 | Case | Autorise |
 |---|---|
@@ -251,7 +251,7 @@ rustango_cms::register_admin_page!(StockistImport);
 
 ### Qui peut utiliser la page
 
-`permission_resource()` ajoute une ligne dans **Gestion → Rôles** avec **Afficher** et **Modifier** : **Afficher** ouvre la page, **Modifier** permet d'envoyer son formulaire. Pour demander plutôt **Ajouter** ou **Supprimer**, renvoyez `add` ou `delete` depuis `permission_actions()` et envoyez le formulaire à `/cms-admin/x/<slug>/new` ou à `/cms-admin/x/<slug>/delete`.
+`permission_resource()` ajoute une ligne dans **Utilisateurs et rôles → Rôles** avec **Afficher** et **Modifier** : **Afficher** ouvre la page, **Modifier** permet d'envoyer son formulaire. Pour demander plutôt **Ajouter** ou **Supprimer**, renvoyez `add` ou `delete` depuis `permission_actions()` et envoyez le formulaire à `/cms-admin/x/<slug>/new` ou à `/cms-admin/x/<slug>/delete`.
 
 Sans `permission_resource()`, tout éditeur qui a accès à l'administration peut utiliser la page.
 
@@ -263,7 +263,7 @@ Le modèle étend la base de l'administration et utilise ses classes : il ressem
 {% extends "rcms_admin/_base.html" %}
 {% block heading %}Import stockists{% endblock %}
 {% block content %}
-<form method="post" action="/cms-admin/x/stockist-import" class="rcms-card rcms-maxw-760">
+<form method="post" action="/cms-admin/x/stockist-import" class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-field">
         <label for="lines">Stockists</label>
@@ -358,7 +358,7 @@ Démarrez la boutique et connectez-vous :
 - Collez `Atelier Gris` dans l'écran d'importation : l'écran affiche une erreur et garde votre texte.
 - Collez `Café Lune, Le Mans, https://cafe-lune.example` : la liste s'ouvre avec « Imported 1 stockist. »
 - Ouvrez `/shop/stockists` et `/shop/stockists/le-mans` sur le site ; `/shop/stockists/paris` est la page 404.
-- Dans **Gestion → Rôles**, la ligne **Stockists** a les cases Afficher, Ajouter, Modifier et Supprimer.
+- Dans **Utilisateurs et rôles → Rôles**, la ligne **Stockists** a les cases Afficher, Ajouter, Modifier et Supprimer.
 
 ## En cas de problème
 

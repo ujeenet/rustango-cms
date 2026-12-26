@@ -11,29 +11,31 @@ This is chapter 1 of [Build a ceramics shop, step by step](shop-overview.md).
 ## Before you start
 
 - You can sign in to the admin. See [How to find your way around the admin](admin-find-your-way.md).
-- You can see **Site settings** at the bottom of the menu on the left. If you cannot see it, ask the person who manages your site.
+- You can see **Site settings** under **Site** in the menu on the left. If you cannot see it, ask the person who manages your site.
 
 ## Words you will see
 
 | Word | What it means |
 |---|---|
 | **Site setting** | Information that is the same on every page, for example the shop name or the footer text. You type it once. |
-| **Scope** | The name of one group of settings. The shop's group is called `brand`. |
+| **Group name** | The name of one group of settings. The shop's group is called `brand`. |
 | **Accent colour** | The colour for prices, links and buttons. |
 
 ## Steps
 
 ### 1. Open the site settings
 
-In the menu on the left, click **Site settings** (at the bottom).
+In the menu on the left, click **Site settings** (under **Site**).
 
-You see a list with the row **brand**. It says **Not configured yet**.
+At the top is the **Branding** card. Below it, under **Settings groups**, you see the row **brand**. It says **Not configured yet**.
 
-![The Site settings screen with the rows "brand" and "preview", both "Not configured yet"](img/shop/brand-01.png)
+> **Branding or brand?** The **Branding** card holds the site name, logo and icon that the admin, the sign-in page and the browser tab show. The **brand** group holds what your shop pages show: the shop name, the colours, the tagline and the footer. This chapter fills in the **brand** group.
+
+![The Site settings screen: the Branding card at the top, and under Settings groups the rows "brand" and "preview", both "Not configured yet"](img/shop/brand-01.png)
 
 In the **brand** row, click **Configure**.
 
-> **Where does "brand" come from?** A developer prepared this group and chose its boxes. You only fill them in. You do not need **+ New scope**.
+> **Where does "brand" come from?** A developer prepared this group and chose its boxes. You only fill them in. You do not need **+ New settings group**.
 
 ### 2. Fill in the boxes
 
@@ -47,7 +49,7 @@ Type your shop's information. For the example shop:
 | **Background colour** | Click the colour square and choose a soft cream, for example `#faf6f0`. |
 | **Footer text** | `Every piece is thrown, glazed and fired by hand in our studio. Orders ship within a week.` |
 
-The **Scope** box is grey. You cannot change it.
+The **Group name** box is grey. You cannot change it.
 
 ![The Brand form with the shop name "Clay & Kiln", a tagline, a brown accent colour, a cream background and the footer text](img/shop/brand-02.png)
 

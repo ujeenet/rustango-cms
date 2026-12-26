@@ -42,7 +42,7 @@ Le thème est appliqué une seule fois par site, et seulement à un site sans pa
 | Les champs d'un type de page, et les blocs que propose le champ **Content** | **Types de page**, dans l'administration du CMS |
 | Les menus d'en-tête et de pied de page | **Navigation**, dans l'administration du CMS |
 | Ce que voient les visiteurs quand une page manque ou en cas d'erreur | **Pages**, dans l'administration du CMS : les pages **Error page**, sous la page d'accueil |
-| Le nom du site, le logo et l'icône du navigateur | **Paramètres → Identité visuelle**, dans l'administration du CMS (ce sont aussi ceux que montre l'administration) |
+| Le nom du site, le logo et l'icône du navigateur | **Paramètres du site → Identité visuelle**, dans l'administration du CMS (ce sont aussi ceux que montre l'administration) |
 | Le slogan, le texte et le badge du pied de page | **Paramètres du site → Site**, dans l'administration du CMS |
 | Les couleurs, les polices, l'arrondi des coins | L'administration de Rustango, sur `/admin` → **Themes**, le thème nommé « Starter: … » |
 | Un modèle, pour ce site seulement | **Modèles**, dans l'administration du CMS |
@@ -52,7 +52,7 @@ Le thème est appliqué une seule fois par site, et seulement à un site sans pa
 
 Un thème de démarrage remplit ses pages d'exemple d'images : couvertures des projets et des articles, grande image de la page À propos, blocs média et texte, cartes, un diaporama ou une galerie. Ce sont des illustrations originales faites pour Rustango-CMS, que vous êtes libre de garder ou de remplacer. Au premier lancement, elles vont dans la médiathèque du site (**Médias**, dans l'administration du CMS) comme n'importe quel fichier téléversé ; remplacez-en une en choisissant une autre image dans la page, ou supprimez-la dans **Médias** quand plus rien ne l'utilise.
 
-Le logo du site, l'icône du navigateur et le badge du pied de page sont au départ le logo de Rustango-CMS, lui aussi dans la médiathèque. Choisissez votre logo et votre icône sous **Paramètres → Identité visuelle**, et le badge du pied de page sous **Paramètres du site → Site**.
+Le logo du site, l'icône du navigateur et le badge du pied de page sont au départ le logo de Rustango-CMS, lui aussi dans la médiathèque. Choisissez votre logo et votre icône sous **Paramètres du site → Identité visuelle**, et le badge du pied de page sous **Paramètres du site → Site**.
 
 Le projet garde ces images dans `theme-media/` et les intègre à son binaire : un site déployé n'a donc besoin d'aucun dossier supplémentaire.
 
@@ -129,9 +129,9 @@ Un paquet de thème est un seul fichier `.zip`. Il contient les modèles d'un si
 | Les images et les documents | **Non**. Le texte voyage ; les champs image arrivent vides. |
 | Les utilisateurs, les rôles, les envois de formulaire, les statistiques | **Non**. Un paquet est une apparence, pas une sauvegarde. |
 
-### Depuis l'administration : Paramètres → Thème du site
+### Depuis l'administration : Conception → Thème du site
 
-**Thème du site** se trouve dans la barre latérale de l'administration du CMS, sous **Paramètres**, pour les superutilisateurs.
+**Thème du site** se trouve dans la barre latérale de l'administration du CMS, sous **Conception**, pour les superutilisateurs.
 
 - **Apparence actuelle** montre le thème installé, les couleurs du site, et combien de modèles sont propres à ce site.
 - **Télécharger comme thème** télécharge le paquet. Cochez **Inclure les pages et les menus** pour ajouter le contenu.
@@ -274,7 +274,7 @@ N'importe quel site peut devenir un thème : téléchargez-le depuis **Thème du
 |---|---|
 | `name` | Le nom du thème, affiché dans **Thème du site** |
 | `site` | Les paramètres `site` : `tagline`, `footer`, `footer_logo` |
-| `branding` | Paramètres → Identité visuelle, là où le site n'a encore rien : `site_name`, `logo`, `favicon` (images sous la forme `"@media:<key>"`) |
+| `branding` | Paramètres du site → Identité visuelle, là où le site n'a encore rien : `site_name`, `logo`, `favicon` (images sous la forme `"@media:<key>"`) |
 | `theme.base` | Une palette intégrée comme point de départ : `paper`, `ink`, `slate`, `forest`, `sunset`, `lumina`, `aurora-violet` ou `editor-classic` |
 | `theme.tokens` | Toute couleur, police, tout arrondi ou toute ombre de la palette à remplacer, par son nom (`color_link`, `font_heading`, `font_url`, `radius_md`, …) |
 | `page_types[].schema` | Un schéma du constructeur de pages, le même document que celui que modifie le constructeur de **Types de page** |

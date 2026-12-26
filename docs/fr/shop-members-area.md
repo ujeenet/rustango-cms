@@ -11,7 +11,7 @@ Voici le chapitre 13 de [Construire une boutique de céramique, étape par étap
 ## Avant de commencer
 
 - Vous avez fait les chapitres [1](shop-brand.md) à [8](shop-menu.md).
-- Vous voyez **Gestion → Utilisateurs** et **Gestion → Rôles** dans le menu de gauche. Si ce n'est pas le cas, adressez-vous à la personne qui gère votre site.
+- Vous voyez **Utilisateurs et rôles → Utilisateurs** et **Utilisateurs et rôles → Rôles** dans le menu de gauche. Si ce n'est pas le cas, adressez-vous à la personne qui gère votre site.
 
 ## Les mots que vous allez rencontrer
 
@@ -35,7 +35,7 @@ Les personnes qui s'inscrivent n'ont **aucun** accès à l'administration. Un r�
 
 ### 1. Créer le rôle
 
-1. Dans le menu de gauche, ouvrez **Gestion → Rôles** et cliquez sur **+ Nouveau rôle**.
+1. Dans le menu de gauche, ouvrez **Utilisateurs et rôles → Rôles** et cliquez sur **+ Nouveau rôle**.
 2. **Nom :** `Trade customer`.
 3. **Description :** `Cafés and shops that buy for resale. Can see the trade prices page. No access to the admin.`
 4. Laissez toutes les permissions **décochées**. Les clients professionnels ne font que lire une page ; ils ne travaillent pas dans l'administration.
@@ -82,11 +82,11 @@ Une fois la page privée, seules les personnes qui peuvent la publier peuvent ch
 
 Les visiteurs qui ouvrent la page sont envoyés vers une page de connexion. Elle affiche le nom de votre site :
 
-1. Ouvrez **Gestion → Paramètres** (le lien **Paramètres** sous **Gestion**).
+1. Ouvrez **Paramètres du site** (sous **Site**).
 2. Sous **Identité visuelle**, tapez le **Nom du site** : `Clay & Kiln`.
 3. Cliquez sur **Enregistrer l'identité visuelle**. Vous pouvez aussi téléverser votre logo ici.
 
-![Paramètres → Identité visuelle avec le nom du site Clay & Kiln](../img/shop/mem-10.png)
+![Paramètres du site → Identité visuelle avec le nom du site Clay & Kiln](../img/shop/mem-10.png)
 
 ### 5. Ce que voit le propriétaire d'un café
 
@@ -119,7 +119,7 @@ Un visiteur connecté qui n'a pas le rôle voit maintenant votre page, avec le d
 
 ### 7. Donner le rôle au café
 
-1. Ouvrez **Gestion → Utilisateurs**. Les nouveaux membres sont dans la liste, avec leur e-mail et sans rôle.
+1. Ouvrez **Utilisateurs et rôles → Utilisateurs**. Les nouveaux membres sont dans la liste, avec leur e-mail et sans rôle.
 
 ![La liste des utilisateurs : bonjour@bistro-soleil.example sans rôle, hello@cafe-lune.example avec Trade customer, et owner](../img/shop/mem-07.png)
 
@@ -153,7 +153,7 @@ Les visiteurs ne voient pas cet élément : un menu laisse de côté les pages 
 |---|---|
 | Le café voit encore **Trade customers only**. | Vérifiez que **Trade customer** est coché sous **Rôles** dans la fiche de cet utilisateur, et que vous avez cliqué sur **Enregistrer**. Il faut peut-être aussi que le café recharge la page. |
 | Tout le monde peut voir la page. | Ouvrez l'onglet **Confidentialité** : il doit indiquer **Membres de rôles spécifiques**, avec **Trade customer** coché. Cliquez de nouveau sur **Enregistrer la confidentialité**. |
-| La page de connexion affiche un mauvais nom. | Réglez **Nom du site** sous **Gestion → Paramètres → Identité visuelle**. |
+| La page de connexion affiche un mauvais nom. | Réglez **Nom du site** sous **Paramètres du site → Identité visuelle**. |
 | Un membre peut ouvrir l'administration. | Seules le peuvent les personnes dont un rôle a la permission **Accéder à l'administration CMS**, ou qui sont **Superutilisateur du locataire**. Retirez ce rôle ou décochez **Superutilisateur du locataire**. |
 | Vous voulez bloquer l'accès de quelqu'un. | Ouvrez la fiche de cet utilisateur et cliquez sur **Désactiver**. Cette personne est déconnectée partout, et devra se reconnecter si vous réactivez son compte plus tard. Ses clés MCP sont supprimées définitivement. |
 

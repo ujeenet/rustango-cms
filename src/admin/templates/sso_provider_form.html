@@ -15,7 +15,7 @@
 {% endblock %}
 
 {% block content %}
-<form method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:sso-providers:new') }}{% else %}{{ url(name='rcms-admin:sso-providers:edit', id=provider.id) }}{% endif %}" class="rcms-card rcms-maxw-600" data-primary-save>
+<form method="post" action="{% if mode == "new" %}{{ url(name='rcms-admin:sso-providers:new') }}{% else %}{{ url(name='rcms-admin:sso-providers:edit', id=provider.id) }}{% endif %}" class="rcms-card" data-primary-save>
     {{ csrf_token | csrf_input | safe }}
 
     <div class="rcms-field-row">
@@ -28,7 +28,7 @@
         </div>
         <div class="rcms-field">
             <label>{{ "Button label" | translate(locale=LANG) }} <span class="rcms-req">*</span></label>
-            <input type="text" name="label" required value="{{ provider.label | default(value='') }}" maxlength="150" placeholder="Sign in with Google">
+            <input type="text" name="label" required value="{{ provider.label | default(value='') }}" maxlength="150" placeholder="{{ "Sign in with Google" | translate(locale=LANG) }}">
         </div>
     </div>
 
@@ -52,7 +52,7 @@
 
     <div class="rcms-field">
         <label>{{ "Client secret" | translate(locale=LANG) }}{% if mode == "new" %} <span class="rcms-req">*</span>{% endif %}</label>
-        <input type="password" name="client_secret"{% if mode == "new" %} required{% endif %} maxlength="512" autocomplete="new-password" placeholder="{% if provider.has_secret %}••••••••{% else %}the OAuth client secret{% endif %}">
+        <input type="password" name="client_secret"{% if mode == "new" %} required{% endif %} maxlength="512" autocomplete="new-password" placeholder="{% if provider.has_secret %}••••••••{% else %}{{ "The OAuth client secret" | translate(locale=LANG) }}{% endif %}">
         <div class="rcms-hint">{{ "Stored <strong>encrypted at rest</strong> (never shown again). Sent to the provider only during the login handshake, over TLS." | translate(locale=LANG) | safe }}{% if mode == "edit" %} {{ "Leave blank to keep the current secret." | translate(locale=LANG) }}{% endif %}</div>
     </div>
 

@@ -3,9 +3,7 @@
    template sets `mcp_create_url` + `mcp_revoke_base` before the include.
    `mcp_one_time` (set only on the create response) opens the show-once
    dialog — the token never rides a redirect or a cookie. #}
-{# `mcp_card_class` lets each host page match its own card width so the
-   card lines up with its neighbours (account = 720, user form = 760). #}
-<div class="rcms-card {{ mcp_card_class | default(value='rcms-maxw-720') }} rcms-mt-4 rcms-mb-4">
+<div class="rcms-card rcms-mt-4 rcms-mb-4">
     <h2 class="rcms-m-0 rcms-mb-1 rcms-text-lg">{{ "MCP keys" | translate(locale=LANG) }}</h2>
     <p class="rcms-hint rcms-m-0 rcms-mb-3 rcms-text-2xs">
         {{ "Let an AI agent (for example an IDE assistant) operate the CMS as this user. Paste a key into any MCP client as the Authorization bearer; its capabilities follow this user's roles and update live. Revoking takes effect immediately." | translate(locale=LANG) }}
@@ -31,7 +29,7 @@
                     <td>
                         {% if key.scope and key.scope | length > 0 %}
                             {# Show the skill's name, as the form below does; a codename no longer seeded falls back to itself. #}
-                            {% for s in key.scope %}{% set_global skill_name = s %}{% for sk in mcp_skills | default(value=[]) %}{% if sk.codename == s %}{% set_global skill_name = sk.name %}{% endif %}{% endfor %}<span class="rcms-tag rcms-tag--small" title="{{ s }}">{{ skill_name }}</span> {% endfor %}
+                            {% for s in key.scope %}{% set_global skill_name = s %}{% for sk in mcp_skills | default(value=[]) %}{% if sk.codename == s %}{% set_global skill_name = sk.name | translate(locale=LANG) %}{% endif %}{% endfor %}<span class="rcms-tag rcms-tag--small" title="{{ s }}">{{ skill_name }}</span> {% endfor %}
                         {% else %}
                             <span class="rcms-hint">{{ "All permitted skills" | translate(locale=LANG) }}</span>
                         {% endif %}
@@ -72,8 +70,8 @@
                 <input type="checkbox" id="mcp-skill-{{ s.codename }}" name="skill"
                        value="{{ s.codename }}" class="rcms-mt-1">
                 <label for="mcp-skill-{{ s.codename }}" class="rcms-flex-1 rcms-cursor-pointer">
-                    <strong>{{ s.name }}</strong>
-                    <div class="rcms-hint">{{ s.description }}</div>
+                    <strong>{{ s.name | translate(locale=LANG) }}</strong>
+                    <div class="rcms-hint">{{ s.description | translate(locale=LANG) }}</div>
                 </label>
             </li>
             {% endfor %}

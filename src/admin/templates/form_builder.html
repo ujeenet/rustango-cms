@@ -37,7 +37,7 @@
       </button>
       {# Shares `[data-preview-toggle]` with the page editor — the same
          driver reads it. #}
-      <button type="button" class="rcms-btn rcms-btn-outlined" data-preview-toggle
+      <button type="button" class="rcms-btn rcms-btn-outlined" data-preview-toggle data-label-show="{{ "Preview" | translate(locale=LANG) }}" data-label-hide="{{ "Hide preview" | translate(locale=LANG) }}" data-title-show="{{ "Show preview" | translate(locale=LANG) }}"
               title="{{ "Show / hide preview" | translate(locale=LANG) }}">
         <span class="material-symbols-rounded rcms-preview-toggle-icon">visibility</span>
         <span class="rcms-preview-toggle-label">{{ "Preview" | translate(locale=LANG) }}</span>

@@ -9,7 +9,7 @@
 {% endblock %}
 {% block body %}
 {% if problem %}
-<div class="rcms-card rcms-maxw-760">
+<div class="rcms-card">
     <p><strong>{{ "This package can't be installed." | translate(locale=LANG) }}</strong></p>
     <p class="rcms-hint">{{ problem }}</p>
     <div class="rcms-form-actions">
@@ -17,7 +17,7 @@
     </div>
 </div>
 {% else %}
-<div class="rcms-card rcms-maxw-760 rcms-mb-4">
+<div class="rcms-card rcms-mb-4">
     <h2 class="rcms-m-0 rcms-mb-3 rcms-text-lg">{{ preview.name }}</h2>
     {% if preview.site_is_empty %}
     <p>{{ "This site has no pages yet, so the theme will create everything it brings: {pages} page(s), {menus} menu(s), page types, site settings and colours." | translate(locale=LANG, pages=preview.page_count, menus=preview.menu_count) }}</p>
@@ -65,7 +65,7 @@
     <p class="rcms-hint">{{ "The current templates and colours are kept: you can restore them from the Site theme page." | translate(locale=LANG) }}</p>
 </div>
 
-<form method="post" action="{{ url(name='rcms-admin:site-theme:install') }}" class="rcms-maxw-760">
+<form method="post" action="{{ url(name='rcms-admin:site-theme:install') }}">
     {{ csrf_token | csrf_input | safe }}
     <input type="hidden" name="token" value="{{ token }}">
     <div class="rcms-form-actions">

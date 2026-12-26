@@ -56,7 +56,7 @@ pub struct Workshop {
 
 ### 2. Page types built in the admin — the Page Builder
 
-A site manager (or a developer) designs the page type in the admin: **Utilities → Page types → + New page type**, then **Build fields**. There is no code and no new database table — the values of all pages of the type are saved together as JSON.
+A site manager (or a developer) designs the page type in the admin: **Design → Page types → + New page type**, then **Build fields**. There is no code and no new database table — the values of all pages of the type are saved together as JSON.
 
 The builder has more than simple fields:
 
@@ -67,7 +67,7 @@ The builder has more than simple fields:
 | **Group** | Fields that belong together, with a title — for example "Dimensions". |
 | **Repeater** | A group that editors can add many times — for example "Questions and answers". |
 | **Flexible zone** | A place where editors add blocks freely (see flavour 3). |
-| **Component** | A group you design once (**Utilities → Components**) and reuse in many page types. |
+| **Component** | A group you design once (**Design → Components**) and reuse in many page types. |
 
 ![The Page Builder with four fields: Price (number), Glaze (select), Photo (mediapicker) and Description (richtext)](img/shop/product-type-06.png)
 

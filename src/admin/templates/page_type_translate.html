@@ -12,7 +12,7 @@
 {#- #863 — the labels of the type's choice options (select, radio,
     checkboxes) in another language: one group per field, the original
     label left, this language right. -#}
-<form method="post" action="{{ translate_url }}?locale={{ editing_locale.code }}" class="rcms-card rcms-maxw-760">
+<form method="post" action="{{ translate_url }}?locale={{ editing_locale.code }}" class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     <div class="rcms-page-form-notice rcms-page-form-notice--translation">
         <strong><span class="material-symbols-rounded sm">info</span> {{ "Translation mode." | translate(locale=LANG) }}</strong>

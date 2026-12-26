@@ -13,13 +13,13 @@
 
 {% block content %}
 {% if errors["_form"] %}
-<div class="rcms-alert rcms-alert--error rcms-mb-3 rcms-maxw-760" role="alert">
+<div class="rcms-alert rcms-alert--error rcms-mb-3" role="alert">
     <span class="material-symbols-rounded">error</span>
     <div class="rcms-alert-body">{% for m in errors["_form"] %}{{ m | translate(locale=LANG) }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>
 </div>
 {% endif %}
 
-<form method="post" action="{{ meta.url }}/{% if record_id %}edit{% else %}new{% endif %}" class="rcms-card rcms-maxw-760">
+<form method="post" action="{{ meta.url }}/{% if record_id %}edit{% else %}new{% endif %}" class="rcms-card">
     {{ csrf_token | csrf_input | safe }}
     {% if record_id %}<input type="hidden" name="id" value="{{ record_id }}">{% endif %}
     {% for w in fields %}
@@ -38,7 +38,7 @@
 </form>
 
 {% if can_delete %}
-<form method="post" action="{{ meta.url }}/delete" class="rcms-maxw-760 rcms-mt-3"
+<form method="post" action="{{ meta.url }}/delete" class="rcms-mt-3"
       data-confirm="{{ "Delete “{name}”?" | translate(locale=LANG, name=record_title) }}" data-confirm-style="danger">
     {{ csrf_token | csrf_input | safe }}
     <input type="hidden" name="id" value="{{ record_id }}">

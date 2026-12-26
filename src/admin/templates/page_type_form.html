@@ -18,7 +18,7 @@
 </div>
 {% endif %}
 
-<div class="rcms-card" style="max-width: 640px;">
+<div class="rcms-card">
     {% if not edit_id %}
     <p class="rcms-text-sm rcms-text-muted-2 rcms-mb-3">
         {{ "Create a page type from the UI — no code needed. After creating it you'll design its body in the field builder, then Publish so editors can add pages of this type." | translate(locale=LANG) }}
@@ -57,7 +57,7 @@
                     <option value="{{ w }}"{% if form_workflow | default(value="") == w %} selected{% endif %}>{{ w }}</option>
                 {% endfor %}
             </select>
-            <div class="rcms-text-xs rcms-text-muted">{{ "Pages of this type go through this approval workflow before they are published. Manage workflows under Utilities → Workflows." | translate(locale=LANG) }}</div>
+            <div class="rcms-text-xs rcms-text-muted">{{ "Pages of this type go through this approval workflow before they are published. Manage workflows under Admin → Workflows." | translate(locale=LANG) }}</div>
         </div>
         <div class="rcms-flex rcms-gap-2 rcms-mt-3">
             {% if edit_id %}

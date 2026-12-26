@@ -11,7 +11,7 @@ This is chapter 13 of [Build a ceramics shop, step by step](shop-overview.md).
 ## Before you start
 
 - You did chapters [1](shop-brand.md) to [8](shop-menu.md).
-- You can see **Management → Users** and **Management → Roles** in the menu on the left. If you cannot, ask the person who manages your site.
+- You can see **Users & roles → Users** and **Users & roles → Roles** in the menu on the left. If you cannot, ask the person who manages your site.
 
 ## Words you will see
 
@@ -35,7 +35,7 @@ People who sign up get **no** access to the admin. A role gives them access to p
 
 ### 1. Make the role
 
-1. In the menu on the left, open **Management → Roles** and click **+ New role**.
+1. In the menu on the left, open **Users & roles → Roles** and click **+ New role**.
 2. **Name:** `Trade customer`.
 3. **Description:** `Cafés and shops that buy for resale. Can see the trade prices page. No access to the admin.`
 4. Leave every permission **unticked**. Trade customers only read a page; they do not work in the admin.
@@ -82,11 +82,11 @@ Once a page is private, only people who may publish it can change who sees it, o
 
 Visitors who open the page are sent to a sign-in page. It shows your site's name:
 
-1. Open **Management → Settings** (the **Settings** link under **Management**).
+1. Open **Site settings** (under **Site**).
 2. Under **Branding**, type **Site name**: `Clay & Kiln`.
 3. Click **Save branding**. You can also upload your logo here.
 
-![Settings → Branding with the Site name Clay & Kiln](img/shop/mem-10.png)
+![Site settings → Branding with the Site name Clay & Kiln](img/shop/mem-10.png)
 
 ### 5. What a café owner sees
 
@@ -119,7 +119,7 @@ Now a signed-in visitor without the role sees your page, in your shop's design:
 
 ### 7. Give the café the role
 
-1. Open **Management → Users**. New members are in the list, with their email and no role.
+1. Open **Users & roles → Users**. New members are in the list, with their email and no role.
 
 ![The Users list: bonjour@bistro-soleil.example with no role, hello@cafe-lune.example with Trade customer, and owner](img/shop/mem-07.png)
 
@@ -153,7 +153,7 @@ Visitors do not see this menu item: a menu leaves out pages the visitor may not 
 |---|---|
 | The café still sees **Trade customers only**. | Check that **Trade customer** is ticked under **Roles** on their user, and that you clicked **Save**. They may need to reload the page. |
 | Everyone can see the page. | Open the **Privacy** tab: it must say **Members of specific roles**, with **Trade customer** ticked. Click **Save privacy** again. |
-| The sign-in page shows the wrong name. | Set **Site name** under **Management → Settings → Branding**. |
+| The sign-in page shows the wrong name. | Set **Site name** under **Site settings → Branding**. |
 | A member can open the admin. | Only people with a role that has **Access the CMS admin**, or **Tenant superuser**, can. Remove that role or untick **Tenant superuser**. |
 | You want to lock someone out. | Open their user and click **Deactivate**. They are signed out everywhere, and have to sign in again if you activate them later. Their MCP keys are deleted for good. |
 
